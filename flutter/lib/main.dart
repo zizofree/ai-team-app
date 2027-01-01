@@ -7,13 +7,146 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-void main() => runApp(const AiTeamApp());
+final langNotifier = ValueNotifier<String>('ar');
+String t(String ar) => langNotifier.value == 'en' ? (_en[ar] ?? ar) : ar;
+Future<void> setLang(String v) async {
+  langNotifier.value = v;
+  final p = await SharedPreferences.getInstance();
+  await p.setString('lang', v);
+}
+Widget langButton() => ValueListenableBuilder<String>(
+      valueListenable: langNotifier,
+      builder: (_, v, __) => TextButton.icon(
+        onPressed: () => setLang(v == 'ar' ? 'en' : 'ar'),
+        icon: Icon(Icons.language),
+        label: Text(v == 'ar' ? 'English' : 'العربية'),
+      ),
+    );
+const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Account agent (Muse/Instinct)',
+  'إرسال': 'Send',
+  'إضافة': 'Add',
+  'إضافة AI': 'Add AI',
+  'إلغاء': 'Cancel',
+  'إنشاء': 'Create',
+  'إنشاء حساب': 'Create account',
+  'إيميل الشخص': 'Person\'s email',
+  'ابحث في كل الرسائل…': 'Search all messages…',
+  'اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد': 'Saved. Close and reopen the app to connect to the new server',
+  'اختار الـAI اللي في المحادثة': 'Choose the AIs in this conversation',
+  'اسم السر (مفتاح OpenAI، باسورد الموقع…)': 'Secret name (OpenAI key, website password…)',
+  'اسم المحادثة': 'Conversation name',
+  'اسم النموذج (اختياري)': 'Model name (optional)',
+  'اعمل محادثة الأول': 'Create a conversation first',
+  'اكتب رسالة… استخدم @ لمنشن AI': 'Write a message… use @ to mention an AI',
+  'الإعدادات': 'Settings',
+  'الإيميل': 'Email',
+  'الاسم': 'Name',
+  'الباسورد': 'Password',
+  'الجدولة': 'Schedule',
+  'الخزنة': 'Vault',
+  'الخزنة فاضية، ضيف باسورد أو مفتاح API': 'Vault is empty. Add a password or API key',
+  'الدور (قائد، منفذ، مراجع…)': 'Role (leader, executor, reviewer…)',
+  'الرسالة اللي هتتبعت للفريق': 'Message to send to the team',
+  'الشاتات': 'Chats',
+  'الصلاحية': 'Permission',
+  'الظهور والإعدادات': 'Visibility & settings',
+  'الـAI': 'AI',
+  'القيمة (هتتخفى بعد الحفظ)': 'Value (hidden after saving)',
+  'الكل يرد': 'Everyone replies',
+  'اللي يتعمله منشن بس': 'Mentioned only',
+  'المحادثة': 'Conversation',
+  'المزود': 'Provider',
+  'الموافقات': 'Approvals',
+  'النوع': 'Type',
+  'باسورد': 'Password',
+  'بحث': 'Search',
+  'بيرد دلوقتي…': 'Replying now…',
+  'بيشتغل': 'Working',
+  'تجريبي': 'Demo',
+  'تسجيل خروج': 'Log out',
+  'تكرار كل كام دقيقة؟ (فاضي = مرة واحدة)': 'Repeat every how many minutes? (empty = once)',
+  'تمام': 'OK',
+  'تمت المشاركة': 'Shared',
+  'توكن': 'Token',
+  'جدولة': 'Schedule',
+  'حذف': 'Delete',
+  'حفظ': 'Save',
+  'حفظ عنوان السيرفر': 'Save server address',
+  'حفظ مشفر': 'Save encrypted',
+  'خاص بيا بس': 'Private, only me',
+  'دخول': 'Log in',
+  'رسالة التوصيل': 'Connection message',
+  'رفض': 'Reject',
+  'سجل الاستخدام': 'Usage log',
+  'سجل النشاط': 'Activity log',
+  'سر': 'Secret',
+  'سر جديد في الخزنة': 'New vault secret',
+  'ظاهر للفريق كله': 'Visible to whole team',
+  'على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر': 'Same device: http://localhost:8790 — on mobile use the computer IP',
+  'عندي حساب، دخول': 'I have an account, log in',
+  'عنوان السيرفر': 'Server address',
+  'عنوان المهمة': 'Task title',
+  'غير متصل': 'Offline',
+  'فريق الـAI': 'AI Team',
+  'قائد يوزع الشغل': 'Leader assigns work',
+  'كل مساعدينك في شات واحد': 'All your assistants in one chat',
+  'لسه ما استخدمش': 'Not used yet',
+  'متصل': 'Online',
+  'محادثة': 'Chat',
+  'محادثة جديدة': 'New conversation',
+  'مشاركة': 'Share',
+  'مشاركة مع شخص': 'Share with a person',
+  'مشترك مع ناس معينة': 'Shared with specific people',
+  'معنديش حساب، إنشاء حساب': 'I don\'t have an account, sign up',
+  'مفتاح API': 'API key',
+  'مفتاح API من الخزنة': 'API key from vault',
+  'مفعّل': 'Enabled',
+  'مفيش AI لسه، ضيف أول واحد': 'No AI yet. Add the first one',
+  'مفيش طلبات موافقة': 'No approval requests',
+  'مفيش محادثات لسه، اعمل أول محادثة': 'No conversations yet. Create the first one',
+  'مفيش مهام مجدولة': 'No scheduled tasks',
+  'مفيش نتائج': 'No results',
+  'من غير مفتاح': 'No key',
+  'منفذ ومراجع': 'Executor & reviewer',
+  'مهمة': 'Task',
+  'مهمة مجدولة': 'Scheduled task',
+  'موافقة': 'Approve',
+  'مين من الـAI يقدر يستخدمه؟': 'Which AIs can use it?',
+  'مين يرد؟': 'Who replies?',
+  'مين يشوفه؟': 'Who can see it?',
+  'نفس الجهاز http://localhost:8790 — موبايل على نفس الشبكة حط IP الكمبيوتر، ومحاكي أندرويد 10.0.2.2': 'Same device http://localhost:8790 — phone on same network: use computer IP; Android emulator: 10.0.2.2',
+  'نموذج API (رد فوري)': 'API model (instant reply)',
+  'يشوف بس': 'View only',
+  'يشوف ويكلم': 'View & chat',
+  'يشوف ويكلم ويكلّف بمهام': 'View, chat & assign tasks',
+  'اللغة': 'Language',
+  'العربية': 'العربية',
+  'English': 'English',
+  'خطأ': 'Error',
+  'بيكتب…': 'is typing…',
+  'إعدادات': 'Settings',
+  'سجل استخدام': 'Usage log for',
+  'الحساب': 'Account',
+  'الوقت': 'Time',
+  'الحالة': 'Status',
+  'القيمة مخفية • بيستخدمه:': 'Value hidden • Used by:',
+  'ولا حد': 'nobody',
+  'كل': 'every',
+  'دقيقة': 'minutes',
+  'شغالة': 'Active',
+  'خلصت': 'Done'};
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final p = await SharedPreferences.getInstance();
+  langNotifier.value = p.getString('lang') ?? 'ar';
+  runApp(AiTeamApp());
+}
 
 class AiTeamApp extends StatelessWidget {
-  const AiTeamApp({super.key});
+  AiTeamApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'فريق الـAI',
+        title: 'AI Team',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           useMaterial3: true,
@@ -25,11 +158,15 @@ class AiTeamApp extends StatelessWidget {
           colorSchemeSeed: Colors.deepOrange,
           brightness: Brightness.dark,
         ),
-        builder: (context, child) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: child ?? const SizedBox.shrink(),
+        builder: (context, child) => ValueListenableBuilder<String>(
+          valueListenable: langNotifier,
+          child: child,
+          builder: (_, lang, child) => Directionality(
+            textDirection: lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+            child: child ?? SizedBox.shrink(),
+          ),
         ),
-        home: const BootPage(),
+        home: BootPage(),
       );
 }
 
@@ -65,7 +202,7 @@ class Api {
     final data = r.body.isEmpty ? null : jsonDecode(r.body);
     if (r.statusCode >= 400) {
       throw Exception(
-          (data is Map && data['error'] != null) ? data['error'] : 'خطأ ${r.statusCode}');
+          (data is Map && data['error'] != null) ? data['error'] : '${t('خطأ')} ${r.statusCode}');
     }
     return data;
   }
@@ -89,9 +226,9 @@ void snack(BuildContext c, String msg) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(msg)));
 
 String statusAr(String? s) => switch (s) {
-      'online' => 'متصل',
-      'busy' => 'بيشتغل',
-      _ => 'غير متصل',
+      'online' => t('متصل'),
+      'busy' => t('بيشتغل'),
+      _ => t('غير متصل'),
     };
 Color statusColor(String? s) => switch (s) {
       'online' => Colors.green,
@@ -99,19 +236,19 @@ Color statusColor(String? s) => switch (s) {
       _ => Colors.grey,
     };
 String visibilityAr(String? v) => switch (v) {
-      'team' => 'ظاهر للفريق كله',
-      'shared' => 'مشترك مع ناس معينة',
-      _ => 'خاص بيا بس',
+      'team' => t('ظاهر للفريق كله'),
+      'shared' => t('مشترك مع ناس معينة'),
+      _ => t('خاص بيا بس'),
     };
 String templateAr(String? t) => switch (t) {
-      'leader' => 'قائد يوزع الشغل',
-      'executor_reviewer' => 'منفذ ومراجع',
-      'all' => 'الكل يرد',
-      _ => 'اللي يتعمله منشن بس',
+      'leader' => t('قائد يوزع الشغل'),
+      'executor_reviewer' => t('منفذ ومراجع'),
+      'all' => t('الكل يرد'),
+      _ => t('اللي يتعمله منشن بس'),
     };
 
 class BootPage extends StatefulWidget {
-  const BootPage({super.key});
+  BootPage({super.key});
   @override
   State<BootPage> createState() => _BootPageState();
 }
@@ -132,7 +269,7 @@ class _BootPageState extends State<BootPage> {
         api.user = me['user'];
         if (!mounted) return;
         Navigator.pushReplacement(
-            context, MaterialPageRoute(builder: (_) => const HomePage()));
+            context, MaterialPageRoute(builder: (_) => HomePage()));
         return;
       } catch (_) {
         api.token = null;
@@ -141,16 +278,16 @@ class _BootPageState extends State<BootPage> {
     }
     if (!mounted) return;
     Navigator.pushReplacement(
-        context, MaterialPageRoute(builder: (_) => const LoginPage()));
+        context, MaterialPageRoute(builder: (_) => LoginPage()));
   }
 
   @override
   Widget build(BuildContext context) =>
-      const Scaffold(body: Center(child: CircularProgressIndicator()));
+      Scaffold(body: Center(child: CircularProgressIndicator()));
 }
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  LoginPage({super.key});
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -163,6 +300,11 @@ class _LoginPageState extends State<LoginPage> {
   bool register = false;
   bool busy = false;
   String? error;
+  void _langChanged() { if (mounted) setState(() {}); }
+  @override
+  void initState() { super.initState(); langNotifier.addListener(_langChanged); }
+  @override
+  void dispose() { langNotifier.removeListener(_langChanged); super.dispose(); }
 
   Future<void> submit() async {
     setState(() {
@@ -182,7 +324,7 @@ class _LoginPageState extends State<LoginPage> {
       await api.save();
       if (!mounted) return;
       Navigator.pushReplacement(
-          context, MaterialPageRoute(builder: (_) => const HomePage()));
+          context, MaterialPageRoute(builder: (_) => HomePage()));
     } catch (e) {
       setState(() => error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
@@ -194,57 +336,58 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) => Scaffold(
         body: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: BoxConstraints(maxWidth: 420),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.groups, size: 64, color: Colors.deepOrange),
-                  const SizedBox(height: 8),
-                  Text('فريق الـAI',
+                  Align(alignment: AlignmentDirectional.centerEnd, child: langButton()),
+                  Icon(Icons.groups, size: 64, color: Colors.deepOrange),
+                  SizedBox(height: 8),
+                  Text(t('فريق الـAI'),
                       style: Theme.of(context).textTheme.headlineMedium),
-                  const Text('كل مساعدينك في شات واحد'),
-                  const SizedBox(height: 24),
+                  Text(t('كل مساعدينك في شات واحد')),
+                  SizedBox(height: 24),
                   if (register)
                     TextField(
                         controller: name,
-                        decoration: const InputDecoration(
-                            labelText: 'الاسم', border: OutlineInputBorder())),
-                  if (register) const SizedBox(height: 12),
+                        decoration: InputDecoration(
+                            labelText: t('الاسم'), border: OutlineInputBorder())),
+                  if (register) SizedBox(height: 12),
                   TextField(
                       controller: email,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                          labelText: 'الإيميل', border: OutlineInputBorder())),
-                  const SizedBox(height: 12),
+                      decoration: InputDecoration(
+                          labelText: t('الإيميل'), border: OutlineInputBorder())),
+                  SizedBox(height: 12),
                   TextField(
                       controller: password,
                       obscureText: true,
                       onSubmitted: (_) => submit(),
-                      decoration: const InputDecoration(
-                          labelText: 'الباسورد', border: OutlineInputBorder())),
-                  const SizedBox(height: 12),
+                      decoration: InputDecoration(
+                          labelText: t('الباسورد'), border: OutlineInputBorder())),
+                  SizedBox(height: 12),
                   TextField(
                       controller: server,
-                      decoration: const InputDecoration(
-                          labelText: 'عنوان السيرفر',
+                      decoration: InputDecoration(
+                          labelText: t('عنوان السيرفر'),
                           helperText:
-                              'على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر',
+                              t('على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر'),
                           border: OutlineInputBorder())),
                   if (error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(error!, style: const TextStyle(color: Colors.red)),
+                    SizedBox(height: 12),
+                    Text(error!, style: TextStyle(color: Colors.red)),
                   ],
-                  const SizedBox(height: 16),
+                  SizedBox(height: 16),
                   FilledButton(
                       onPressed: busy ? null : submit,
-                      child: Text(register ? 'إنشاء حساب' : 'دخول')),
+                      child: Text(register ? t('إنشاء حساب') : t('دخول'))),
                   TextButton(
                       onPressed: () => setState(() => register = !register),
                       child: Text(register
-                          ? 'عندي حساب، دخول'
-                          : 'معنديش حساب، إنشاء حساب')),
+                          ? t('عندي حساب، دخول')
+                          : t('معنديش حساب، إنشاء حساب'))),
                 ],
               ),
             ),
@@ -254,7 +397,7 @@ class _LoginPageState extends State<LoginPage> {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  HomePage({super.key});
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -267,8 +410,11 @@ class _HomePageState extends State<HomePage> {
   final _events = StreamController<Map<String, dynamic>>.broadcast();
 
   @override
+  void _langChanged() { if (mounted) setState(() {}); }
+  @override
   void initState() {
     super.initState();
+    langNotifier.addListener(_langChanged);
     load();
     _connectWs();
   }
@@ -284,7 +430,7 @@ class _HomePageState extends State<HomePage> {
         } catch (_) {}
       }, onDone: () {
         // إعادة اتصال بعد 5 ثواني
-        Future.delayed(const Duration(seconds: 5), () {
+        Future.delayed(Duration(seconds: 5), () {
           if (mounted && api.token != null) _connectWs();
         });
       }, onError: (_) {});
@@ -305,6 +451,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    langNotifier.removeListener(_langChanged);
     channel?.sink.close();
     _events.close();
     super.dispose();
@@ -317,31 +464,32 @@ class _HomePageState extends State<HomePage> {
       AgentsPage(agents: agents, reload: load),
       VaultPage(agents: agents),
       SchedulesPage(conversations: conversations),
-      const ApprovalsPage(),
-      const SearchPage(),
+      ApprovalsPage(),
+      SearchPage(),
       SettingsPage(onLogout: () async {
         api.token = null;
         await api.save();
         if (!mounted) return;
         Navigator.pushReplacement(
-            context, MaterialPageRoute(builder: (_) => const LoginPage()));
+            context, MaterialPageRoute(builder: (_) => LoginPage()));
       }),
     ];
-    final dests = const [
-      (Icons.chat, 'الشاتات'),
-      (Icons.smart_toy, 'الـAI'),
-      (Icons.lock, 'الخزنة'),
-      (Icons.schedule, 'الجدولة'),
-      (Icons.verified, 'الموافقات'),
-      (Icons.search, 'بحث'),
-      (Icons.settings, 'الإعدادات'),
+    final dests = [
+      (Icons.chat, t('الشاتات')),
+      (Icons.smart_toy, t('الـAI')),
+      (Icons.lock, t('الخزنة')),
+      (Icons.schedule, t('الجدولة')),
+      (Icons.verified, t('الموافقات')),
+      (Icons.search, t('بحث')),
+      (Icons.settings, t('الإعدادات')),
     ];
     final wide = MediaQuery.of(context).size.width >= 800;
     return Scaffold(
       appBar: AppBar(
-        title: Text('فريق الـAI — ${api.user?['name'] ?? ''}'),
+        title: Text('${t('فريق الـAI')} — ${api.user?['name'] ?? ''}'),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: load),
+          langButton(),
+          IconButton(icon: Icon(Icons.refresh), onPressed: load),
         ],
       ),
       body: wide
@@ -356,7 +504,7 @@ class _HomePageState extends State<HomePage> {
                         icon: Icon(d.$1), label: Text(d.$2)),
                 ],
               ),
-              const VerticalDivider(width: 1),
+              VerticalDivider(width: 1),
               Expanded(child: pages[tab]),
             ])
           : pages[tab],
@@ -380,7 +528,7 @@ class ChatsPage extends StatelessWidget {
   final List<dynamic> agents;
   final Future<void> Function() reload;
   final Stream<Map<String, dynamic>> events;
-  const ChatsPage(
+  ChatsPage(
       {super.key,
       required this.conversations,
       required this.agents,
@@ -395,26 +543,26 @@ class ChatsPage extends StatelessWidget {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => AlertDialog(
-          title: const Text('محادثة جديدة'),
+          title: Text(t(t('محادثة جديدة'))),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
                   controller: title,
-                  decoration: const InputDecoration(labelText: 'اسم المحادثة')),
-              const SizedBox(height: 12),
+                  decoration: InputDecoration(labelText: t('اسم المحادثة'))),
+              SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: template,
-                decoration: const InputDecoration(labelText: 'مين يرد؟'),
+                decoration: InputDecoration(labelText: t('مين يرد؟')),
                 items: [
                   for (final t in ['mention', 'leader', 'executor_reviewer', 'all'])
                     DropdownMenuItem(value: t, child: Text(templateAr(t))),
                 ],
                 onChanged: (v) => setS(() => template = v ?? 'mention'),
               ),
-              const SizedBox(height: 12),
-              const Align(
+              SizedBox(height: 12),
+              Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: Text('اختار الـAI اللي في المحادثة')),
+                  child: Text(t('اختار الـAI اللي في المحادثة'))),
               for (final a in agents)
                 CheckboxListTile(
                   dense: true,
@@ -428,10 +576,10 @@ class ChatsPage extends StatelessWidget {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(c, false),
-                child: const Text('إلغاء')),
+                child: Text(t('إلغاء'))),
             FilledButton(
                 onPressed: () => Navigator.pop(c, true),
-                child: const Text('إنشاء')),
+                child: Text(t('إنشاء'))),
           ],
         ),
       ),
@@ -439,7 +587,7 @@ class ChatsPage extends StatelessWidget {
     if (ok != true || !context.mounted) return;
     try {
       await api.post('/api/conversations', {
-        'title': title.text.trim().isEmpty ? 'محادثة' : title.text.trim(),
+        'title': title.text.trim().isEmpty ? t(t('محادثة')) : title.text.trim(),
         'template': template,
         'agent_ids': selected.toList(),
       });
@@ -452,7 +600,7 @@ class ChatsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: conversations.isEmpty
-            ? const Center(child: Text('مفيش محادثات لسه، اعمل أول محادثة'))
+            ? Center(child: Text(t('مفيش محادثات لسه، اعمل أول محادثة')))
             : RefreshIndicator(
                 onRefresh: reload,
                 child: ListView.builder(
@@ -460,8 +608,8 @@ class ChatsPage extends StatelessWidget {
                   itemBuilder: (_, i) {
                     final cv = conversations[i];
                     return ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.group)),
-                      title: Text(cv['title'] ?? 'محادثة'),
+                      leading: CircleAvatar(child: Icon(Icons.group)),
+                      title: Text(cv['title'] ?? t(t('محادثة'))),
                       subtitle: Text(templateAr(cv['template'])),
                       onTap: () => Navigator.push(
                           context,
@@ -476,8 +624,8 @@ class ChatsPage extends StatelessWidget {
               ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _newChat(context),
-          icon: const Icon(Icons.add),
-          label: const Text('محادثة'),
+          icon: Icon(Icons.add),
+          label: Text(t('محادثة')),
         ),
       );
 }
@@ -486,7 +634,7 @@ class ChatPage extends StatefulWidget {
   final Map<String, dynamic> conversation;
   final List<dynamic> agents;
   final Stream<Map<String, dynamic>> events;
-  const ChatPage(
+  ChatPage(
       {super.key,
       required this.conversation,
       required this.agents,
@@ -506,8 +654,11 @@ class _ChatPageState extends State<ChatPage> {
   int get convId => widget.conversation['id'];
 
   @override
+  void _langChanged() { if (mounted) setState(() {}); }
+  @override
   void initState() {
     super.initState();
+    langNotifier.addListener(_langChanged);
     load();
     sub = widget.events.listen((e) {
       if (e['conversation_id'] != convId) return;
@@ -518,7 +669,7 @@ class _ChatPageState extends State<ChatPage> {
         });
         load();
       } else if (e['type'] == 'typing') {
-        setState(() => typing = '${e['agent_name']} بيكتب…');
+        setState(() => typing = '${e['agent_name']} ${t('بيكتب…')}');
       } else if (e['type'] == 'delta') {
         setState(() => streaming += e['text'] ?? '');
         _toBottom();
@@ -555,6 +706,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    langNotifier.removeListener(_langChanged);
     sub?.cancel();
     super.dispose();
   }
@@ -573,16 +725,16 @@ class _ChatPageState extends State<ChatPage> {
             .where((a) => (a['name'] as String).contains(mentionQuery))
             .toList();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.conversation['title'] ?? 'محادثة')),
+      appBar: AppBar(title: Text(widget.conversation['title'] ?? t(t('محادثة')))),
       body: Column(children: [
         Expanded(
           child: ListView.builder(
             controller: scroll,
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(12),
             itemCount: messages.length + (streaming.isNotEmpty ? 1 : 0),
             itemBuilder: (_, i) {
               if (i == messages.length) {
-                return _bubble(context, 'بيرد دلوقتي…', streaming, false);
+                return _bubble(context, t(t('بيرد دلوقتي…')), streaming, false);
               }
               final m = messages[i];
               final mine = m['sender_type'] == 'user';
@@ -593,11 +745,11 @@ class _ChatPageState extends State<ChatPage> {
         ),
         if (typing.isNotEmpty)
           Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(typing,
-                      style: const TextStyle(fontStyle: FontStyle.italic)))),
+                      style: TextStyle(fontStyle: FontStyle.italic)))),
         if (suggestions.isNotEmpty)
           SizedBox(
             height: 44,
@@ -606,7 +758,7 @@ class _ChatPageState extends State<ChatPage> {
               children: [
                 for (final a in suggestions)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    padding: EdgeInsets.symmetric(horizontal: 4),
                     child: ActionChip(
                       label: Text('@${a['name']}'),
                       onPressed: () {
@@ -624,20 +776,20 @@ class _ChatPageState extends State<ChatPage> {
           ),
         SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(8),
+            padding: EdgeInsets.all(8),
             child: Row(children: [
               Expanded(
                 child: TextField(
                   controller: input,
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => send(),
-                  decoration: const InputDecoration(
-                      hintText: 'اكتب رسالة… استخدم @ لمنشن AI',
+                  decoration: InputDecoration(
+                      hintText: t('اكتب رسالة… استخدم @ لمنشن AI'),
                       border: OutlineInputBorder()),
                 ),
               ),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: send, child: const Text('إرسال')),
+              SizedBox(width: 8),
+              FilledButton(onPressed: send, child: Text(t('إرسال'))),
             ]),
           ),
         ),
@@ -652,8 +804,8 @@ class _ChatPageState extends State<ChatPage> {
       alignment:
           mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.all(10),
+        margin: EdgeInsets.symmetric(vertical: 4),
+        padding: EdgeInsets.all(10),
         constraints:
             BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
         decoration: BoxDecoration(
@@ -666,8 +818,8 @@ class _ChatPageState extends State<ChatPage> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-          const SizedBox(height: 2),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          SizedBox(height: 2),
           SelectableText(text),
         ]),
       ),
@@ -679,7 +831,7 @@ class _ChatPageState extends State<ChatPage> {
 class AgentsPage extends StatelessWidget {
   final List<dynamic> agents;
   final Future<void> Function() reload;
-  const AgentsPage({super.key, required this.agents, required this.reload});
+  AgentsPage({super.key, required this.agents, required this.reload});
 
   Future<void> _add(BuildContext context) async {
     final name = TextEditingController();
@@ -698,36 +850,36 @@ class AgentsPage extends StatelessWidget {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => AlertDialog(
-          title: const Text('إضافة AI'),
+          title: Text(t('إضافة AI')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
                   controller: name,
-                  decoration: const InputDecoration(labelText: 'الاسم')),
+                  decoration: InputDecoration(labelText: t('الاسم'))),
               TextField(
                   controller: role,
-                  decoration: const InputDecoration(
-                      labelText: 'الدور (قائد، منفذ، مراجع…)')),
-              const SizedBox(height: 12),
+                  decoration: InputDecoration(
+                      labelText: t('الدور (قائد، منفذ، مراجع…)'))),
+              SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: type,
-                decoration: const InputDecoration(labelText: 'النوع'),
-                items: const [
-                  DropdownMenuItem(value: 'demo', child: Text('تجريبي')),
+                decoration: InputDecoration(labelText: t('النوع')),
+                items: [
+                  DropdownMenuItem(value: 'demo', child: Text(t('تجريبي'))),
                   DropdownMenuItem(
-                      value: 'api', child: Text('نموذج API (رد فوري)')),
+                      value: 'api', child: Text(t('نموذج API (رد فوري)'))),
                   DropdownMenuItem(
                       value: 'bridge',
-                      child: Text('Agent صاحب حساب (Muse/Instinct)')),
+                      child: Text(t('Agent صاحب حساب (Muse/Instinct)'))),
                 ],
                 onChanged: (v) => setS(() => type = v ?? 'demo'),
               ),
               if (type == 'api') ...[
-                const SizedBox(height: 12),
+                SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   value: provider,
-                  decoration: const InputDecoration(labelText: 'المزود'),
-                  items: const [
+                  decoration: InputDecoration(labelText: t('المزود')),
+                  items: [
                     DropdownMenuItem(value: 'openai', child: Text('OpenAI / ChatGPT')),
                     DropdownMenuItem(value: 'claude', child: Text('Claude')),
                     DropdownMenuItem(value: 'gemini', child: Text('Gemini')),
@@ -736,25 +888,25 @@ class AgentsPage extends StatelessWidget {
                 ),
                 TextField(
                     controller: model,
-                    decoration: const InputDecoration(
-                        labelText: 'اسم النموذج (اختياري)')),
-                const SizedBox(height: 12),
+                    decoration: InputDecoration(
+                        labelText: t('اسم النموذج (اختياري)'))),
+                SizedBox(height: 12),
                 DropdownButtonFormField<int?>(
                   value: secretId,
-                  decoration: const InputDecoration(
-                      labelText: 'مفتاح API من الخزنة'),
+                  decoration: InputDecoration(
+                      labelText: t('مفتاح API من الخزنة')),
                   items: [
-                    const DropdownMenuItem(value: null, child: Text('من غير مفتاح')),
+                    DropdownMenuItem(value: null, child: Text(t('من غير مفتاح'))),
                     for (final s in secrets)
                       DropdownMenuItem(value: s['id'] as int, child: Text(s['name'])),
                   ],
                   onChanged: (v) => setS(() => secretId = v),
                 ),
               ],
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: visibility,
-                decoration: const InputDecoration(labelText: 'مين يشوفه؟'),
+                decoration: InputDecoration(labelText: t('مين يشوفه؟')),
                 items: [
                   for (final v in ['private', 'shared', 'team'])
                     DropdownMenuItem(value: v, child: Text(visibilityAr(v))),
@@ -766,10 +918,10 @@ class AgentsPage extends StatelessWidget {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(c, false),
-                child: const Text('إلغاء')),
+                child: Text(t('إلغاء'))),
             FilledButton(
                 onPressed: () => Navigator.pop(c, true),
-                child: const Text('إضافة')),
+                child: Text(t('إضافة'))),
           ],
         ),
       ),
@@ -791,11 +943,11 @@ class AgentsPage extends StatelessWidget {
         showDialog(
           context: context,
           builder: (c) => AlertDialog(
-            title: const Text('رسالة التوصيل'),
+            title: Text(t('رسالة التوصيل')),
             content: SelectableText(a['connect_message']),
             actions: [
               FilledButton(
-                  onPressed: () => Navigator.pop(c), child: const Text('تمام')),
+                  onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
             ],
           ),
         );
@@ -812,11 +964,11 @@ class AgentsPage extends StatelessWidget {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => AlertDialog(
-          title: Text('إعدادات ${a['name']}'),
+          title: Text('${t('إعدادات')} ${a['name']}'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<String>(
               value: visibility,
-              decoration: const InputDecoration(labelText: 'مين يشوفه؟'),
+              decoration: InputDecoration(labelText: t('مين يشوفه؟')),
               items: [
                 for (final v in ['private', 'shared', 'team'])
                   DropdownMenuItem(value: v, child: Text(visibilityAr(v))),
@@ -824,7 +976,7 @@ class AgentsPage extends StatelessWidget {
               onChanged: (v) => setS(() => visibility = v ?? 'private'),
             ),
             SwitchListTile(
-              title: const Text('مفعّل'),
+              title: Text(t('مفعّل')),
               value: enabled,
               onChanged: (v) => setS(() => enabled = v),
             ),
@@ -832,10 +984,10 @@ class AgentsPage extends StatelessWidget {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(c, false),
-                child: const Text('إلغاء')),
+                child: Text(t('إلغاء'))),
             FilledButton(
                 onPressed: () => Navigator.pop(c, true),
-                child: const Text('حفظ')),
+                child: Text(t('حفظ'))),
           ],
         ),
       ),
@@ -857,21 +1009,21 @@ class AgentsPage extends StatelessWidget {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => AlertDialog(
-          title: Text('مشاركة ${a['name']}'),
+          title: Text('${t('مشاركة')} ${a['name']}'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
                 controller: email,
                 decoration:
-                    const InputDecoration(labelText: 'إيميل الشخص')),
-            const SizedBox(height: 12),
+                    InputDecoration(labelText: t('إيميل الشخص'))),
+            SizedBox(height: 12),
             DropdownButtonFormField<String>(
               value: permission,
-              decoration: const InputDecoration(labelText: 'الصلاحية'),
-              items: const [
-                DropdownMenuItem(value: 'view', child: Text('يشوف بس')),
-                DropdownMenuItem(value: 'chat', child: Text('يشوف ويكلم')),
+              decoration: InputDecoration(labelText: t('الصلاحية')),
+              items: [
+                DropdownMenuItem(value: 'view', child: Text(t('يشوف بس'))),
+                DropdownMenuItem(value: 'chat', child: Text(t('يشوف ويكلم'))),
                 DropdownMenuItem(
-                    value: 'task', child: Text('يشوف ويكلم ويكلّف بمهام')),
+                    value: 'task', child: Text(t('يشوف ويكلم ويكلّف بمهام'))),
               ],
               onChanged: (v) => setS(() => permission = v ?? 'chat'),
             ),
@@ -879,10 +1031,10 @@ class AgentsPage extends StatelessWidget {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(c, false),
-                child: const Text('إلغاء')),
+                child: Text(t('إلغاء'))),
             FilledButton(
                 onPressed: () => Navigator.pop(c, true),
-                child: const Text('مشاركة')),
+                child: Text(t('مشاركة'))),
           ],
         ),
       ),
@@ -892,7 +1044,7 @@ class AgentsPage extends StatelessWidget {
       await api.post('/api/agents/${a['id']}/share',
           {'email': email.text.trim(), 'permission': permission});
       await reload();
-      if (context.mounted) snack(context, 'تمت المشاركة');
+      if (context.mounted) snack(context, t('تمت المشاركة'));
     } catch (e) {
       if (context.mounted) snack(context, '$e');
     }
@@ -901,7 +1053,7 @@ class AgentsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: agents.isEmpty
-            ? const Center(child: Text('مفيش AI لسه، ضيف أول واحد'))
+            ? Center(child: Text(t('مفيش AI لسه، ضيف أول واحد')))
             : RefreshIndicator(
                 onRefresh: reload,
                 child: ListView.builder(
@@ -911,7 +1063,7 @@ class AgentsPage extends StatelessWidget {
                     final mine = a['permission'] == 'owner';
                     return ListTile(
                       leading: Stack(children: [
-                        const CircleAvatar(child: Icon(Icons.smart_toy)),
+                        CircleAvatar(child: Icon(Icons.smart_toy)),
                         PositionedDirectional(
                           end: 0,
                           bottom: 0,
@@ -940,13 +1092,13 @@ class AgentsPage extends StatelessWidget {
                                       .then((_) => reload());
                                 }
                               },
-                              itemBuilder: (_) => const [
+                              itemBuilder: (_) => [
                                 PopupMenuItem(
                                     value: 'edit',
-                                    child: Text('الظهور والإعدادات')),
+                                    child: Text(t('الظهور والإعدادات'))),
                                 PopupMenuItem(
-                                    value: 'share', child: Text('مشاركة مع شخص')),
-                                PopupMenuItem(value: 'delete', child: Text('حذف')),
+                                    value: 'share', child: Text(t('مشاركة مع شخص'))),
+                                PopupMenuItem(value: 'delete', child: Text(t('حذف'))),
                               ],
                             )
                           : null,
@@ -956,8 +1108,8 @@ class AgentsPage extends StatelessWidget {
               ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _add(context),
-          icon: const Icon(Icons.add),
-          label: const Text('AI'),
+          icon: Icon(Icons.add),
+          label: Text('AI'),
         ),
       );
 }
@@ -965,7 +1117,7 @@ class AgentsPage extends StatelessWidget {
 // ---------- الخزنة ----------
 class VaultPage extends StatefulWidget {
   final List<dynamic> agents;
-  const VaultPage({super.key, required this.agents});
+  VaultPage({super.key, required this.agents});
   @override
   State<VaultPage> createState() => _VaultPageState();
 }
@@ -995,33 +1147,33 @@ class _VaultPageState extends State<VaultPage> {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => AlertDialog(
-          title: const Text('سر جديد في الخزنة'),
+          title: Text(t('سر جديد في الخزنة')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
                   controller: name,
-                  decoration: const InputDecoration(
-                      labelText: 'اسم السر (مفتاح OpenAI، باسورد الموقع…)')),
+                  decoration: InputDecoration(
+                      labelText: t('اسم السر (مفتاح OpenAI، باسورد الموقع…)'))),
               TextField(
                   controller: value,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                      labelText: 'القيمة (هتتخفى بعد الحفظ)')),
-              const SizedBox(height: 12),
+                  decoration: InputDecoration(
+                      labelText: t('القيمة (هتتخفى بعد الحفظ)'))),
+              SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: kind,
-                decoration: const InputDecoration(labelText: 'النوع'),
-                items: const [
-                  DropdownMenuItem(value: 'password', child: Text('باسورد')),
-                  DropdownMenuItem(value: 'api_key', child: Text('مفتاح API')),
-                  DropdownMenuItem(value: 'token', child: Text('توكن')),
+                decoration: InputDecoration(labelText: t('النوع')),
+                items: [
+                  DropdownMenuItem(value: 'password', child: Text(t('باسورد'))),
+                  DropdownMenuItem(value: 'api_key', child: Text(t('مفتاح API'))),
+                  DropdownMenuItem(value: 'token', child: Text(t('توكن'))),
                 ],
                 onChanged: (v) => setS(() => kind = v ?? 'password'),
               ),
-              const SizedBox(height: 12),
-              const Align(
+              SizedBox(height: 12),
+              Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: Text('مين من الـAI يقدر يستخدمه؟')),
+                  child: Text(t('مين من الـAI يقدر يستخدمه؟'))),
               for (final a in widget.agents)
                 CheckboxListTile(
                   dense: true,
@@ -1035,10 +1187,10 @@ class _VaultPageState extends State<VaultPage> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(c, false),
-                child: const Text('إلغاء')),
+                child: Text(t('إلغاء'))),
             FilledButton(
                 onPressed: () => Navigator.pop(c, true),
-                child: const Text('حفظ مشفر')),
+                child: Text(t('حفظ مشفر'))),
           ],
         ),
       ),
@@ -1064,11 +1216,11 @@ class _VaultPageState extends State<VaultPage> {
       showDialog(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text('سجل استخدام ${s['name']}'),
+          title: Text('${t('سجل استخدام')} ${s['name']}'),
           content: SizedBox(
             width: 400,
             child: (data as List).isEmpty
-                ? const Text('لسه ما استخدمش')
+                ? Text(t('لسه ما استخدمش'))
                 : ListView(
                     shrinkWrap: true,
                     children: [
@@ -1083,7 +1235,7 @@ class _VaultPageState extends State<VaultPage> {
           ),
           actions: [
             FilledButton(
-                onPressed: () => Navigator.pop(c), child: const Text('تمام')),
+                onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
           ],
         ),
       );
@@ -1095,8 +1247,8 @@ class _VaultPageState extends State<VaultPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: secrets.isEmpty
-            ? const Center(
-                child: Text('الخزنة فاضية، ضيف باسورد أو مفتاح API'))
+            ? Center(
+                child: Text(t('الخزنة فاضية، ضيف باسورد أو مفتاح API')))
             : RefreshIndicator(
                 onRefresh: load,
                 child: ListView.builder(
@@ -1107,12 +1259,12 @@ class _VaultPageState extends State<VaultPage> {
                         .where((a) =>
                             (s['agent_ids'] as List? ?? []).contains(a['id']))
                         .map((a) => a['name'])
-                        .join('، ');
+                        .join(langNotifier.value == 'ar' ? t('، ') : ', ');
                     return ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.key)),
+                      leading: CircleAvatar(child: Icon(Icons.key)),
                       title: Text(s['name']),
                       subtitle: Text(
-                          '${s['kind']} • القيمة مخفية • بيستخدمه: ${names.isEmpty ? 'ولا حد' : names}'),
+                          '${s['kind']} • ${t('القيمة مخفية • بيستخدمه:')} ${names.isEmpty ? t('ولا حد') : names}'),
                       trailing: PopupMenuButton<String>(
                         onSelected: (v) {
                           if (v == 'log') _log(s);
@@ -1120,9 +1272,9 @@ class _VaultPageState extends State<VaultPage> {
                             api.delete('/api/vault/${s['id']}').then((_) => load());
                           }
                         },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'log', child: Text('سجل الاستخدام')),
-                          PopupMenuItem(value: 'delete', child: Text('حذف')),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(value: 'log', child: Text(t('سجل الاستخدام'))),
+                          PopupMenuItem(value: 'delete', child: Text(t('حذف'))),
                         ],
                       ),
                     );
@@ -1131,8 +1283,8 @@ class _VaultPageState extends State<VaultPage> {
               ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: _add,
-          icon: const Icon(Icons.add),
-          label: const Text('سر'),
+          icon: Icon(Icons.add),
+          label: Text(t('سر')),
         ),
       );
 }
@@ -1140,7 +1292,7 @@ class _VaultPageState extends State<VaultPage> {
 // ---------- الجدولة ----------
 class SchedulesPage extends StatefulWidget {
   final List<dynamic> conversations;
-  const SchedulesPage({super.key, required this.conversations});
+  SchedulesPage({super.key, required this.conversations});
   @override
   State<SchedulesPage> createState() => _SchedulesPageState();
 }
@@ -1163,33 +1315,33 @@ class _SchedulesPageState extends State<SchedulesPage> {
 
   Future<void> _add() async {
     if (widget.conversations.isEmpty) {
-      snack(context, 'اعمل محادثة الأول');
+      snack(context, t('اعمل محادثة الأول'));
       return;
     }
     final title = TextEditingController();
     final text = TextEditingController();
     final repeat = TextEditingController();
     int convId = widget.conversations.first['id'];
-    DateTime when = DateTime.now().add(const Duration(hours: 1));
+    DateTime when = DateTime.now().add(Duration(hours: 1));
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => AlertDialog(
-          title: const Text('مهمة مجدولة'),
+          title: Text(t('مهمة مجدولة')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
                   controller: title,
-                  decoration: const InputDecoration(labelText: 'عنوان المهمة')),
+                  decoration: InputDecoration(labelText: t('عنوان المهمة'))),
               TextField(
                   controller: text,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                      labelText: 'الرسالة اللي هتتبعت للفريق')),
-              const SizedBox(height: 12),
+                  decoration: InputDecoration(
+                      labelText: t('الرسالة اللي هتتبعت للفريق'))),
+              SizedBox(height: 12),
               DropdownButtonFormField<int>(
                 value: convId,
-                decoration: const InputDecoration(labelText: 'المحادثة'),
+                decoration: InputDecoration(labelText: t('المحادثة')),
                 items: [
                   for (final cv in widget.conversations)
                     DropdownMenuItem(
@@ -1197,17 +1349,17 @@ class _SchedulesPageState extends State<SchedulesPage> {
                 ],
                 onChanged: (v) => setS(() => convId = v ?? convId),
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('الوقت: ${when.toLocal()}'),
-                trailing: const Icon(Icons.calendar_month),
+                title: Text('${t('الوقت')}: ${when.toLocal()}'),
+                trailing: Icon(Icons.calendar_month),
                 onTap: () async {
                   final d = await showDatePicker(
                       context: c,
                       initialDate: when,
                       firstDate: DateTime.now(),
-                      lastDate: DateTime.now().add(const Duration(days: 365)));
+                      lastDate: DateTime.now().add(Duration(days: 365)));
                   if (d == null || !c.mounted) return;
                   final t = await showTimePicker(
                       context: c, initialTime: TimeOfDay.fromDateTime(when));
@@ -1219,17 +1371,17 @@ class _SchedulesPageState extends State<SchedulesPage> {
               TextField(
                   controller: repeat,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: 'تكرار كل كام دقيقة؟ (فاضي = مرة واحدة)')),
+                  decoration: InputDecoration(
+                      labelText: t('تكرار كل كام دقيقة؟ (فاضي = مرة واحدة)'))),
             ]),
           ),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(c, false),
-                child: const Text('إلغاء')),
+                child: Text(t('إلغاء'))),
             FilledButton(
                 onPressed: () => Navigator.pop(c, true),
-                child: const Text('جدولة')),
+                child: Text(t('جدولة'))),
           ],
         ),
       ),
@@ -1237,7 +1389,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
     if (ok != true || !mounted) return;
     try {
       await api.post('/api/schedules', {
-        'title': title.text.trim().isEmpty ? 'مهمة' : title.text.trim(),
+        'title': title.text.trim().isEmpty ? t(t('مهمة')) : title.text.trim(),
         'conversation_id': convId,
         'text': text.text.trim(),
         'run_at': when.toUtc().toIso8601String(),
@@ -1253,7 +1405,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: schedules.isEmpty
-            ? const Center(child: Text('مفيش مهام مجدولة'))
+            ? Center(child: Text(t('مفيش مهام مجدولة')))
             : RefreshIndicator(
                 onRefresh: load,
                 child: ListView.builder(
@@ -1261,13 +1413,13 @@ class _SchedulesPageState extends State<SchedulesPage> {
                   itemBuilder: (_, i) {
                     final s = schedules[i];
                     return ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.schedule)),
+                      leading: CircleAvatar(child: Icon(Icons.schedule)),
                       title: Text(s['title'] ?? ''),
                       subtitle: Text(
-                          '${s['text']}\n${s['run_at']}${s['repeat_minutes'] != null ? ' • كل ${s['repeat_minutes']} دقيقة' : ''} • ${s['enabled'] == 1 ? 'شغالة' : 'خلصت'}'),
+                          '${s['text']}\n${s['run_at']}${s['repeat_minutes'] != null ? ' • ${t(t('كل'))} ${s['repeat_minutes']} ${t(t('دقيقة'))}' : ''} • ${s['enabled'] == 1 ? t('شغالة') : t('خلصت')}'),
                       isThreeLine: true,
                       trailing: IconButton(
-                        icon: const Icon(Icons.delete),
+                        icon: Icon(Icons.delete),
                         onPressed: () =>
                             api.delete('/api/schedules/${s['id']}').then((_) => load()),
                       ),
@@ -1277,15 +1429,15 @@ class _SchedulesPageState extends State<SchedulesPage> {
               ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: _add,
-          icon: const Icon(Icons.add),
-          label: const Text('مهمة'),
+          icon: Icon(Icons.add),
+          label: Text(t('مهمة')),
         ),
       );
 }
 
 // ---------- الموافقات ----------
 class ApprovalsPage extends StatefulWidget {
-  const ApprovalsPage({super.key});
+  ApprovalsPage({super.key});
   @override
   State<ApprovalsPage> createState() => _ApprovalsPageState();
 }
@@ -1318,7 +1470,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: approvals.isEmpty
-            ? const Center(child: Text('مفيش طلبات موافقة'))
+            ? Center(child: Text(t('مفيش طلبات موافقة')))
             : RefreshIndicator(
                 onRefresh: load,
                 child: ListView.builder(
@@ -1327,26 +1479,26 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
                     final a = approvals[i];
                     final pending = a['status'] == 'pending';
                     return Card(
-                      margin: const EdgeInsets.all(8),
+                      margin: EdgeInsets.all(8),
                       child: ListTile(
                         leading: Icon(
                             pending ? Icons.pending : Icons.check_circle,
                             color: pending ? Colors.orange : Colors.green),
                         title: Text(a['title'] ?? ''),
                         subtitle: Text(
-                            '${a['detail'] ?? ''}\nالحالة: ${a['status']}'),
+                            '${a['detail'] ?? ''}\n${t('الحالة')}: ${a['status']}'),
                         isThreeLine: true,
                         trailing: pending
                             ? Row(mainAxisSize: MainAxisSize.min, children: [
                                 FilledButton(
                                     onPressed: () =>
                                         decide(a['id'], 'approved'),
-                                    child: const Text('موافقة')),
-                                const SizedBox(width: 8),
+                                    child: Text(t('موافقة'))),
+                                SizedBox(width: 8),
                                 OutlinedButton(
                                     onPressed: () =>
                                         decide(a['id'], 'rejected'),
-                                    child: const Text('رفض')),
+                                    child: Text(t('رفض'))),
                               ])
                             : null,
                       ),
@@ -1359,7 +1511,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
 
 // ---------- بحث ----------
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  SearchPage({super.key});
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
@@ -1382,30 +1534,30 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) => Scaffold(
         body: Column(children: [
           Padding(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(12),
             child: Row(children: [
               Expanded(
                 child: TextField(
                   controller: q,
                   onSubmitted: (_) => search(),
-                  decoration: const InputDecoration(
-                      hintText: 'ابحث في كل الرسائل…',
+                  decoration: InputDecoration(
+                      hintText: t('ابحث في كل الرسائل…'),
                       border: OutlineInputBorder()),
                 ),
               ),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: search, child: const Text('بحث')),
+              SizedBox(width: 8),
+              FilledButton(onPressed: search, child: Text(t('بحث'))),
             ]),
           ),
           Expanded(
             child: results.isEmpty
-                ? const Center(child: Text('مفيش نتائج'))
+                ? Center(child: Text(t('مفيش نتائج')))
                 : ListView.builder(
                     itemCount: results.length,
                     itemBuilder: (_, i) {
                       final m = results[i];
                       return ListTile(
-                        leading: const Icon(Icons.message),
+                        leading: Icon(Icons.message),
                         title: Text(m['sender_name'] ?? ''),
                         subtitle: Text(m['text'] ?? ''),
                       );
@@ -1419,7 +1571,7 @@ class _SearchPageState extends State<SearchPage> {
 // ---------- الإعدادات ----------
 class SettingsPage extends StatefulWidget {
   final Future<void> Function() onLogout;
-  const SettingsPage({super.key, required this.onLogout});
+  SettingsPage({super.key, required this.onLogout});
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
@@ -1444,40 +1596,41 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(16),
           children: [
-            Text('الحساب: ${api.user?['name'] ?? ''} (${api.user?['email'] ?? ''})'),
-            const SizedBox(height: 16),
+            ListTile(title: Text(t('اللغة')), trailing: langButton()),
+            Text('${t('الحساب')}: ${api.user?['name'] ?? ''} (${api.user?['email'] ?? ''})'),
+            SizedBox(height: 16),
             TextField(
               controller: server,
-              decoration: const InputDecoration(
-                  labelText: 'عنوان السيرفر',
+              decoration: InputDecoration(
+                  labelText: t('عنوان السيرفر'),
                   helperText:
-                      'نفس الجهاز http://localhost:8790 — موبايل على نفس الشبكة حط IP الكمبيوتر، ومحاكي أندرويد 10.0.2.2',
+                      t('نفس الجهاز http://localhost:8790 — موبايل على نفس الشبكة حط IP الكمبيوتر، ومحاكي أندرويد 10.0.2.2'),
                   border: OutlineInputBorder()),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: 8),
             FilledButton(
               onPressed: () async {
                 api.baseUrl =
                     server.text.trim().replaceAll(RegExp(r'/$'), '');
                 await api.save();
                 if (context.mounted) {
-                  snack(context, 'اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد');
+                  snack(context, t('اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد'));
                 }
               },
-              child: const Text('حفظ عنوان السيرفر'),
+              child: Text(t('حفظ عنوان السيرفر')),
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: 24),
             OutlinedButton(
-                onPressed: widget.onLogout, child: const Text('تسجيل خروج')),
-            const SizedBox(height: 24),
-            Text('سجل النشاط',
+                onPressed: widget.onLogout, child: Text(t('تسجيل خروج'))),
+            SizedBox(height: 24),
+            Text(t('سجل النشاط'),
                 style: Theme.of(context).textTheme.titleMedium),
             for (final a in activity)
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.history),
+                leading: Icon(Icons.history),
                 title: Text(a['text'] ?? ''),
                 subtitle: Text(a['created_at'] ?? ''),
               ),
