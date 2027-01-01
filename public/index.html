@@ -3,7 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#ea6a12">
 <title>فريق AI</title>
+<script>
+/* apply saved theme before first paint (no flash) */
+try{var t=localStorage.getItem('ai_team_theme')||'system';
+ var dark=t==='dark'||(t==='system'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);
+ document.documentElement.dataset.theme=dark?'dark':'light';
+ document.documentElement.dataset.themePref=t;}catch(e){document.documentElement.dataset.theme='light';}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 48 48%27%3E%3Crect x=%273%27 y=%276%27 width=%2727%27 height=%2720%27 rx=%2710%27 fill=%27%23f97316%27/%3E%3Crect x=%2719%27 y=%2723%27 width=%2726%27 height=%2719%27 rx=%279%27 fill=%27%230f766e%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,6 +20,9 @@
 <!-- ===== شاشة الدخول / التسجيل ===== -->
 <section id="authScreen" class="auth-screen">
   <div class="auth-card">
+    <div class="auth-tools">
+      <button type="button" class="icon-btn theme-toggle" title="الوضع الليلي" aria-label="الوضع الليلي">🌙</button>
+    </div>
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 48 48" width="34" height="34" fill="none" aria-hidden="true"><rect x="3" y="6" width="27" height="20" rx="10" fill="#f97316"/><path d="M12 24l-2 9 11-7z" fill="#f97316"/><circle cx="12" cy="16" r="2.6" fill="#fff7ed"/><circle cx="19" cy="16" r="2.6" fill="#fff7ed"/><circle cx="26" cy="16" r="2.6" fill="#fff7ed"/><rect x="19" y="23" width="26" height="19" rx="9.5" fill="#0f766e"/><path d="M37 40l1 7-9-5z" fill="#0f766e"/><circle cx="27" cy="32.5" r="2.4" fill="#ecfdf5"/><circle cx="34" cy="32.5" r="2.4" fill="#ecfdf5"/></svg>
@@ -59,6 +70,18 @@
       <button type="button" id="closeSidebar" class="icon-btn only-mobile" aria-label="إغلاق القائمة">✕</button>
     </div>
 
+    <nav class="side-nav" aria-label="أقسام التطبيق">
+      <button type="button" class="side-nav-item active" data-view="chat"><span class="nav-ico">💬</span>المحادثة</button>
+      <button type="button" class="side-nav-item" data-view="tasks"><span class="nav-ico">✅</span>المهام</button>
+      <button type="button" class="side-nav-item" data-view="vault"><span class="nav-ico">🔐</span>الخزنة</button>
+      <button type="button" class="side-nav-item" data-view="schedule"><span class="nav-ico">🗓️</span>الجدولة</button>
+      <button type="button" class="side-nav-item" data-view="approvals"><span class="nav-ico">🛡️</span>الموافقات <span id="approvalsBadge" class="badge" hidden>0</span></button>
+      <button type="button" class="side-nav-item" data-view="search"><span class="nav-ico">🔎</span>البحث</button>
+      <button type="button" class="side-nav-item" data-view="notifications"><span class="nav-ico">🔔</span>الإشعارات <span id="notificationsBadge" class="badge" hidden>0</span></button>
+      <button type="button" class="side-nav-item" data-view="activity"><span class="nav-ico">🧭</span>النشاط</button>
+      <button type="button" class="side-nav-item" data-view="settings"><span class="nav-ico">⚙️</span>الإعدادات</button>
+    </nav>
+
     <div class="sidebar-scroll">
       <div class="side-section">
         <div class="side-section-head">
@@ -105,21 +128,9 @@
   <main class="main">
     <header class="topbar">
       <button type="button" id="openSidebar" class="icon-btn only-mobile" aria-label="فتح القائمة">☰</button>
-      <nav class="tabs" aria-label="أقسام التطبيق">
-        <button type="button" class="tab active" data-view="chat">المحادثة</button>
-        <button type="button" class="tab" data-view="tasks">المهام</button>
-        <button type="button" class="tab" data-view="schedule">الجدولة</button>
-        <button type="button" class="tab" data-view="approvals">الموافقات <span id="approvalsBadge" class="badge" hidden>0</span></button>
-        <button type="button" class="tab" data-view="notifications">الإشعارات <span id="notificationsBadge" class="badge" hidden>0</span></button>
-        <span class="more-wrap">
-          <button type="button" id="moreBtn" class="tab" aria-haspopup="true" aria-expanded="false">المزيد ▾</button>
-          <span id="moreMenu" class="more-menu" hidden>
-            <button type="button" class="tab more-item" data-view="vault">الخزنة</button>
-            <button type="button" class="tab more-item" data-view="activity">النشاط</button>
-            <button type="button" class="tab more-item" data-view="search">البحث</button>
-          </span>
-        </span>
-      </nav>
+      <h2 id="viewTitle" class="view-title">المحادثة</h2>
+      <span class="topbar-spacer"></span>
+      <button type="button" class="icon-btn theme-toggle" title="الوضع الليلي" aria-label="الوضع الليلي">🌙</button>
       <span id="wsStatus" class="ws-status" title="حالة الاتصال المباشر"><span class="dot dot-off"></span><span class="ws-label">غير متصل</span></span>
     </header>
 
@@ -157,6 +168,9 @@
             <button type="button" id="membersBtn" class="btn btn-soft btn-sm">👥 الأعضاء</button>
             <button type="button" id="notesBtn" class="btn btn-soft btn-sm">📝 الملاحظات</button>
             <button type="button" id="filesBtn" class="btn btn-soft btn-sm">📁 الملفات</button>
+            <button type="button" id="shareConvBtn" class="btn btn-soft btn-sm">🔗 مشاركة</button>
+            <button type="button" id="editConvBtn" class="btn btn-soft btn-sm">✎ تعديل</button>
+            <button type="button" id="deleteConvBtn" class="btn btn-danger btn-sm">🗑 حذف</button>
           </div>
         </div>
 
@@ -258,6 +272,62 @@
         <button type="submit" class="btn btn-primary">بحث</button>
       </form>
       <div id="searchResults" class="cards"></div>
+    </section>
+
+    <!-- الإعدادات -->
+    <section id="view-settings" class="view">
+      <div class="view-head">
+        <div><h2>الإعدادات</h2><p>حسابك والمظهر واللغة والبيانات.</p></div>
+      </div>
+      <div class="cards settings-cards">
+        <form id="profileForm" class="card">
+          <h3>بيانات الحساب</h3>
+          <div class="grid-2" style="margin-top:12px">
+            <div class="field"><label for="profileName">الاسم</label>
+              <input id="profileName" type="text" autocomplete="name"></div>
+            <div class="field"><label for="profileEmail">البريد الإلكتروني</label>
+              <input id="profileEmail" type="email" dir="ltr" autocomplete="email"></div>
+          </div>
+          <p class="form-error" id="profileError" hidden></p>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary">حفظ البيانات</button>
+            <button type="button" class="btn btn-soft" data-action="change-password">🔑 تغيير كلمة المرور</button>
+          </div>
+        </form>
+
+        <div class="card">
+          <h3>المظهر</h3>
+          <p class="meta">الوضع الليلي بيتحفظ على الجهاز ده.</p>
+          <div class="method-choice theme-choice" role="group" aria-label="المظهر">
+            <button type="button" data-theme-pref="light">☀️ فاتح</button>
+            <button type="button" data-theme-pref="dark">🌙 ليلي</button>
+            <button type="button" data-theme-pref="system">🖥️ حسب الجهاز</button>
+          </div>
+          <h3 style="margin-top:18px">اللغة</h3>
+          <p class="meta">العربية / English — الاختيار بيتحفظ.</p>
+          <div class="method-choice lang-choice" role="group" aria-label="اللغة">
+            <button type="button" data-lang-pref="ar">العربية</button>
+            <button type="button" data-lang-pref="en">English</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>بياناتك</h3>
+          <p class="meta">نزّل نسخة JSON من محادثاتك ومهامك وملاحظاتك (من غير أي أسرار).</p>
+          <div class="actions">
+            <button type="button" id="exportBtn" class="btn btn-soft">⬇️ تصدير البيانات</button>
+            <button type="button" id="settingsLogoutBtn" class="btn btn-ghost">خروج</button>
+          </div>
+        </div>
+
+        <div class="card danger-card">
+          <h3>حذف الحساب</h3>
+          <p class="meta">هيتمسح حسابك ومحادثاتك ومساعدينك وخزنتك نهائيًا. هنطلب باسوردك للتأكيد.</p>
+          <div class="actions">
+            <button type="button" id="deleteAccountBtn" class="btn btn-danger">🗑 حذف حسابي نهائيًا</button>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 </div>
