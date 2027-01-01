@@ -241,11 +241,16 @@ def windows(img):
     cmake = os.path.join(base, "CMakeLists.txt")
     if os.path.exists(cmake):
         s = read(cmake)
+        # No space in the exe name: Flutter's Windows target lookup fails with
+        # 'Target file "build\windows\x64\runner\Release\AI Team.exe" not found'
+        # when BINARY_NAME contains a space. Title/ProductName stay "AI Team".
         s2 = s.replace("set(BINARY_NAME \"ai_team_app\")",
-                       f'set(BINARY_NAME "{NAME_EN}")')
+                       'set(BINARY_NAME "AI_Team")')
+        s2 = s2.replace('set(BINARY_NAME "AI Team")',
+                        'set(BINARY_NAME "AI_Team")')
         if s2 != s:
             write(cmake, s2)
-            note("Windows BINARY_NAME = AI Team (AI Team.exe)")
+            note("Windows BINARY_NAME = AI_Team (AI_Team.exe, no space)")
     ico = os.path.join(base, "runner", "resources", "app_icon.ico")
     if img is not None and os.path.exists(ico):
         img.save(ico, format="ICO",
