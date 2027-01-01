@@ -30,6 +30,7 @@ function addCol(table,col,def){const cols=db.prepare(`PRAGMA table_info(${table}
  if(!cols.includes(col))db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);}
 addCol('sessions','expires_at','TEXT');addCol('conversations','invite_code','TEXT');
 addCol('agents','service','TEXT');addCol('agents','base_url','TEXT');
+addCol('agents','health','TEXT');addCol('agents','health_detail','TEXT');addCol('agents','health_at','TEXT');
 for(const s of db.prepare('SELECT token,created_at FROM sessions WHERE expires_at IS NULL').all()){
  const base=Date.parse(s.created_at)||Date.now();
  db.prepare('UPDATE sessions SET expires_at=? WHERE token=?')
@@ -367,32 +368,79 @@ function redactSecrets(text,key){
  if(key)t=t.split(key).join('•••');
  return t.replace(/sk-[A-Za-z0-9_-]{8,}/g,'sk-•••').replace(/AIza[A-Za-z0-9_-]{8,}/g,'AIza•••')
   .replace(/xai-[A-Za-z0-9_-]{8,}/g,'xai-•••').slice(0,500);}
-function providerErrorMessage(status,bodyText,agent,model,key){
+// v6: classify provider failures; short, clear, no duplication
+function providerErrorInfo(status,bodyText,agent,model,key){
  let detail='',code='';
- try{const j=JSON.parse(bodyText||'{}');
-  const e=j.error||j;
+ try{const j=JSON.parse(bodyText||'{}');const e=j.error||j;
   detail=(typeof e==='string'?e:(e.message||e.detail||''))||'';
   code=(e&&typeof e==='object'&&(e.code||e.type||e.status))||'';
  }catch(e){detail=String(bodyText||'').slice(0,300);}
  detail=redactSecrets(detail,key).trim();
+ const low=(detail+' '+code).toLowerCase();
  const entry=agent.service?catalogById(agent.service):null;
  const svcName=(entry&&entry.name)||agent.provider||'المزود';
- const suggested=(entry&&entry.default_model)||PROVIDER_DEFAULT_MODEL[agent.provider]||'';
- let hint='';
- const low=(detail+' '+code).toLowerCase();
- if(status===401||/api key|authentication|invalid.*key|unauthorized/.test(low))
-  hint='المفتاح غلط أو مش بتاع الخدمة دي — راجع مفتاح '+svcName+' من حسابك عند المزود.';
- else if(status===403||/permission|billing|quota|insufficient|credit/.test(low))
-  hint='الحساب عند المزود مالوش صلاحية/رصيد كفاية للموديل ده — راجع الفوترة والصلاحيات عند '+svcName+'.';
- else if(status===404||/model.*(not found|does not exist|not exist|invalid)|not_found/.test(low))
-  hint='الموديل «'+model+'» مش موجود في حسابك عند '+svcName+(suggested?' — جرّب الافتراضي الصحيح: '+suggested:'')+'، أو راجع base_url.';
- else if(status===400||/model|max_tokens|temperature|invalid_request|bad request/.test(low))
-  hint='المزود رفض الطلب (غالبًا اسم الموديل «'+model+'» غلط أو مش متاح لحسابك'+(suggested?' — الافتراضي الصحيح: '+suggested:'')+'). عدّل الموديل من تعديل الـAI.';
- else if(status===429||/rate limit|too many/.test(low))
-  hint='وصلت لحد الطلبات/الرصيد عند المزود — استنى شوية أو راجع خطتك عند '+svcName+'.';
- else if(status>=500)hint='المزود نفسه عنده عطل مؤقت — جرّب تاني بعد شوية.';
- else hint='راجع المفتاح والموديل وbase_url من تعديل الـAI.';
- return svcName+' رد بخطأ '+status+(detail?': '+detail:'')+' — '+hint;}
+ let kind='provider_error',ar='',en='';
+ if(/no credits|insufficient.*(credit|quota|balance)|credit balance|billing|quota exceeded|exceeded your current quota/.test(low)){
+  kind='no_credit';
+  ar='مفيش رصيد API عند '+svcName+' — ضيف رصيد، أو اربطه برسالة ربط بدل المفتاح.';
+  en='No API credit at '+svcName+' — add credit, or connect it with a connect message instead of a key.';}
+ else if(status===401||/api key|authentication|invalid.*key|unauthorized/.test(low)){
+  kind='key_error';
+  ar='المفتاح مش مقبول عند '+svcName+' — راجعه أو اعمل مفتاح جديد.';
+  en='The key was rejected by '+svcName+' — check it or create a new one.';}
+ else if(status===404||/model.*(not found|does not exist|not exist|invalid|not available)|not_found/.test(low)){
+  kind='model_error';
+  ar='الموديل «'+model+'» مش متاح في حسابك عند '+svcName+' — هنختار موديل متاح تلقائيًا في اختبار الاتصال.';
+  en='Model "'+model+'" is not available in your '+svcName+' account — connection test picks an available model automatically.';}
+ else if(status===429||/rate limit|too many/.test(low)){
+  kind='rate_limit';
+  ar='وصلت لحد الطلبات عند '+svcName+' — استنى شوية وجرّب تاني.';
+  en='Rate limit reached at '+svcName+' — wait a bit and try again.';}
+ else if(status===400){
+  kind='model_error';
+  ar='المزود رفض الطلب — غالبًا الموديل «'+model+'» مش متاح لحسابك. شغّل اختبار الاتصال عشان نختار موديل متاح.';
+  en='The provider rejected the request — model "'+model+'" is probably not available to your account. Run the connection test to pick an available model.';}
+ else if(status===403){kind='key_error';
+  ar='الحساب مالوش صلاحية عند '+svcName+' — راجع الصلاحيات والفوترة.';
+  en='The account has no permission at '+svcName+' — check permissions and billing.';}
+ else if(status>=500){ar=svcName+' عنده عطل مؤقت — جرّب تاني بعد شوية.';
+  en=svcName+' has a temporary outage — try again shortly.';}
+ else{ar='تعذر الرد من '+svcName+' ('+status+') — شغّل اختبار الاتصال.';
+  en='No reply from '+svcName+' ('+status+') — run the connection test.';}
+ return{kind,status,message_ar:ar,message_en:en,detail};}
+function providerErrorMessage(status,bodyText,agent,model,key){
+ return providerErrorInfo(status,bodyText,agent,model,key).message_ar;}
+function providerError(status,bodyText,agent,model,key){
+ const info=providerErrorInfo(status,bodyText,agent,model,key);
+ const e=new Error(info.message_ar);e.kind=info.kind;e.status=status;e.info=info;return e;}
+// v6: pick a model that actually exists in the account
+function pickAvailableModel(ids,agent,current){
+ if(!ids||!ids.length)return current||'';
+ if(current&&ids.includes(current))return current;
+ const svc=agent.service||'',prov=agent.provider||'';
+ const sorted=[...ids].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+ const prefs=
+  (svc==='claude'||prov==='claude')?[/^claude-sonnet-/,/^claude-haiku-/,/^claude-opus-/,/^claude-/]:
+  (svc==='chatgpt'||prov==='openai')?[/^gpt-[\d.]+-mini$/, /^gpt-4o-mini$/, /^gpt-[\d.]+$/, /^gpt-4o$/, /^gpt-/, /^o\d/]:
+  (svc==='gemini'||prov==='gemini')?[/^gemini-[\d.]+-flash$/, /^gemini-.*flash/, /^gemini-/]:
+  [/mini|flash|turbo|small/i,/.*/];
+ for(const re of prefs){const hit=sorted.find(id=>re.test(id));if(hit)return hit;}
+ return sorted[0];}
+async function fetchModelIds(agent,key){
+ const base=normalizeBaseUrl(agent.base_url);let url,headers={};
+ if(agent.provider==='claude'){url=(base||'https://api.anthropic.com/v1')+'/models';
+  headers={'x-api-key':key,'anthropic-version':'2023-06-01'};}
+ else if(agent.provider==='gemini'){url=(base||'https://generativelanguage.googleapis.com/v1beta')+'/models?key='+encodeURIComponent(key);}
+ else{url=(base||'https://api.openai.com/v1').replace(/\/chat\/completions$/,'')+'/models';
+  headers={Authorization:'Bearer '+key};}
+ const r=await fetch(url,{headers,signal:AbortSignal.timeout(8000)});
+ if(!r.ok){const b=await r.text().catch(()=>'');
+  throw providerError(r.status,b,agent,agent.model||'',key);}
+ const j=await r.json().catch(()=>({}));
+ return (j.data||j.models||[]).map(x=>String(x.id||x.name||'').replace(/^models\//,'')).filter(Boolean);}
+function setAgentHealth(agentId,health,detail){
+ db.prepare('UPDATE agents SET health=?,health_detail=?,health_at=? WHERE id=?')
+  .run(health||null,detail||null,now(),agentId);}
 
 function connectMessage(agent,serviceName,origin){
  const name=agent.name,code=agent.link_code;
@@ -535,9 +583,11 @@ function presentAgent(a,userId){if(!a)return a;const out={...a};
  // api_key is never stored on the agent row and never returned.
  if(a.type==='bridge'){const seen=a.last_seen?Date.parse(a.last_seen):0;
   if(!seen||Date.now()-seen>120000)out.status='offline';}
+ const badHealth=['no_credit','model_error','key_error','rate_limit','provider_error'].includes(a.health);
+ if(badHealth&&a.type==='api')out.status=a.health;
  out.connection_state=a.type==='demo'?'ready'
   :a.type==='bridge'?(out.status==='offline'?'waiting_link':'connected')
-  :(a.secret_id?'connected':'needs_key');
+  :(badHealth?a.health:(a.secret_id?'connected':'needs_key'));
  const av=avatarFor(a.service,a.provider,a.name);
  out.avatar_symbol=av.symbol;out.avatar_color=av.color;out.avatar_gradient=av.gradient;
  return out;}
@@ -611,13 +661,13 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
  try{r=await fetch(url,{method:'POST',headers,body:JSON.stringify(payload)});}
  catch(e){throw new Error('ما قدرناش نوصل لمزود الـAI ('+redactSecrets(e.message,key)+') — راجع base_url والاتصال، أو جرّب تاني.');}
  if(!r.ok){const errBody=await r.text().catch(()=>'');
-  throw new Error(providerErrorMessage(r.status,errBody,agent,effModel,key));}
+  throw providerError(r.status,errBody,agent,effModel,key);}
  let full='',streamError='';const decd=new TextDecoder();
  const reader=r.body&&r.body.getReader?r.body.getReader():null;
  const handleChunk=chunk=>{for(const line of decd.decode(chunk).split('\n')){
   if(!line.startsWith('data:'))continue;const d=line.slice(5).trim();if(!d||d==='[DONE]')continue;
   try{const j=JSON.parse(d);let t='';
-   if(j.error){streamError=providerErrorMessage(400,JSON.stringify(j),agent,effModel,key);return;}
+   if(j.error){streamError=providerError(400,JSON.stringify(j),agent,effModel,key);return;}
    if(agent.provider==='claude')t=j.delta?.text||'';
    else if(agent.provider==='gemini')t=j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'';
    else t=j.choices?.[0]?.delta?.content||'';
@@ -625,7 +675,7 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
  if(reader){while(true){if(shouldStop&&shouldStop()){try{await reader.cancel();}catch(e){}break;}
    const{done,value}=await reader.read();if(done)break;handleChunk(value);}}
  else for await(const chunk of r.body){if(shouldStop&&shouldStop())break;handleChunk(chunk);}
- if(streamError&&!full)throw new Error(streamError);
+ if(streamError&&!full)throw streamError;
  if(!full&&!(shouldStop&&shouldStop()))
   throw new Error('المزود رد من غير أي نص — غالبًا الموديل «'+effModel+'» مش متاح لحسابك أو الرد اتحجب. جرّب «اختبار الاتصال» من تعديل الـAI أو غيّر الموديل للافتراضي الصحيح.');
  return full;}
@@ -652,14 +702,38 @@ async function runAgent(agent,convId,triggerText,run){
     body:JSON.stringify({event:'new_message',agent:agent.name,conversation_id:convId})}).catch(()=>{});
   }else{
    const hist=db.prepare('SELECT * FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT 30').all(convId).reverse();
-   const full=await providerReply(agent,hist,t=>broadcast(users,
+   const attempt=ag=>providerReply(ag,hist,t=>broadcast(users,
     {type:'delta',conversation_id:convId,agent_id:agent.id,agent_name:agent.name,text:t}),
     convId,()=>run&&run.stopped);
+   let full;
+   try{full=await attempt(agent);}
+   catch(e){
+    if(e.kind==='model_error'&&agent.secret_id){
+     // model not in this account: pick one that is, save it, retry once
+     const sec=db.prepare('SELECT * FROM vault WHERE id=?').get(agent.secret_id);
+     let fixed=null;
+     if(sec){try{const ids=await fetchModelIds(agent,dec(sec.cipher));
+       fixed=pickAvailableModel(ids,agent,agent.model);}catch(e2){}}
+     if(fixed&&fixed!==agent.model){
+      db.prepare('UPDATE agents SET model=? WHERE id=?').run(fixed,agent.id);
+      agent={...agent,model:fixed};
+      full=await attempt(agent);
+     }else throw e;
+    }else throw e;}
+   setAgentHealth(agent.id,null,null);
    if(full&&!(run&&run.stopped)){out=full;addMessage(convId,'agent',agent.id,agent.name,full);}}
- }catch(e){if(!(run&&run.stopped))addMessage(convId,'system',null,'النظام','تعذر رد '+agent.name+': '+e.message);}
+ }catch(e){
+  const kind=e.kind||'provider_error';
+  const prev=db.prepare('SELECT health,health_at FROM agents WHERE id=?').get(agent.id);
+  setAgentHealth(agent.id,kind,e.message);
+  const recent=prev&&prev.health===kind&&prev.health_at&&(Date.now()-Date.parse(prev.health_at)<10*60000);
+  if(!(run&&run.stopped)&&!recent)
+   addMessage(convId,'system',null,'النظام','⚠️ '+agent.name+': '+e.message);}
  finally{
-  db.prepare("UPDATE agents SET status='online',last_seen=? WHERE id=?").run(now(),agent.id);
-  broadcast(users,{type:'presence',agent_id:agent.id,status:'online'});}
+  const cur=db.prepare('SELECT health FROM agents WHERE id=?').get(agent.id);
+  const st=(cur&&cur.health)||'online';
+  db.prepare("UPDATE agents SET status=?,last_seen=? WHERE id=?").run(st==='online'?'online':st,now(),agent.id);
+  broadcast(users,{type:'presence',agent_id:agent.id,status:st,health:(cur&&cur.health)||null});}
  return out;}
 
 function routeAgents(conv,user,text){
@@ -929,6 +1003,7 @@ const server=http.createServer(async(req,res)=>{
      'service' in b?(b.service||null):a.service,
      'base_url' in b?(b.base_url?String(b.base_url).trim().replace(/\/+$/,''):null):a.base_url,
      'model' in b?(b.model||null):a.model,'provider' in b?(b.provider||null):a.provider,a.id);
+   if(b.api_key||'model' in b)setAgentHealth(a.id,null,null);
    const patched=presentAgent(db.prepare('SELECT * FROM agents WHERE id=?').get(a.id),user.id);
    if(patchModelWarning)patched.model_warning={code:patchModelWarning.code,
     message_ar:patchModelWarning.message_ar,message_en:patchModelWarning.message_en,
@@ -957,33 +1032,22 @@ const server=http.createServer(async(req,res)=>{
    const mc=modelCheck(a.service,a.provider,effModel);
    if(mc.error)return send(res,200,{ok:false,connection_state:state,detail:mc.message_ar,
     code:mc.code,suggested_model:mc.suggested_model});
-   try{const key=dec(secret.cipher);let url,headers={};
-    if(a.provider==='claude'){url=(base||'https://api.anthropic.com/v1')+'/models';
-     headers={'x-api-key':key,'anthropic-version':'2023-06-01'};}
-    else if(a.provider==='gemini'){url=(base||'https://generativelanguage.googleapis.com/v1beta')+'/models?key='+encodeURIComponent(key);}
-    else{url=(base||'https://api.openai.com/v1').replace(/\/chat\/completions$/,'')+'/models';
-     headers={Authorization:'Bearer '+key};}
-    const r=await fetch(url,{headers,signal:AbortSignal.timeout(6000)});
-    if(!r.ok){const errBody=await r.text().catch(()=>'');
-     return send(res,200,{ok:false,connection_state:state,
-      detail:providerErrorMessage(r.status,errBody,a,effModel,key)});}
-    // key accepted — now verify the chosen model actually exists for it
-    let modelNote='';
-    try{const j=await r.json();
-     const ids=(j.data||j.models||[]).map(x=>String(x.id||x.name||'').replace(/^models\//,''));
-     if(ids.length&&effModel&&!ids.includes(effModel)){
-      const entry=a.service?catalogById(a.service):null;
-      const strict=entry&&['chatgpt','claude','gemini'].includes(entry.id);
-      modelNote='المفتاح شغال، بس الموديل «'+effModel+'» مش ظاهر في قائمة موديلات حسابك'+
-       (mc.suggested_model?' — الافتراضي الصحيح: '+mc.suggested_model:'')+
-       (ids.length?' (من المتاح: '+ids.slice(0,5).join('، ')+')':'')+'.';
-      if(strict)return send(res,200,{ok:false,connection_state:state,detail:modelNote,
-       code:'model_not_found',suggested_model:mc.suggested_model,available_models:ids.slice(0,20)});}
-    }catch(e){}
-    return send(res,200,{ok:true,connection_state:'connected',
-     detail:'الاتصال شغال والمفتاح مقبول'+(effModel?' والموديل «'+effModel+'» موجود':'')+(modelNote?' — '+modelNote:'')});
-   }catch(e){return send(res,200,{ok:false,connection_state:state,
-    detail:'ما قدرناش نوصل للمزود: '+e.message});}}
+   try{const key=dec(secret.cipher);
+    const ids=await fetchModelIds(a,key);
+    let model=effModel,changed=false;
+    if(ids.length&&(!model||!ids.includes(model))){
+     const picked=pickAvailableModel(ids,a,model);
+     if(picked&&picked!==model){model=picked;changed=true;
+      db.prepare('UPDATE agents SET model=? WHERE id=?').run(model,a.id);}}
+    setAgentHealth(a.id,null,null);
+    db.prepare("UPDATE agents SET status='online' WHERE id=?").run(a.id);
+    return send(res,200,{ok:true,connection_state:'connected',model,
+     model_changed:changed,available_models:ids.slice(0,20),
+     detail:changed?('تمام — اخترنا موديل متاح في حسابك: '+model)
+      :('الاتصال شغال والموديل «'+model+'» موجود في حسابك')});
+   }catch(e){const kind=e.kind||'provider_error';
+    setAgentHealth(a.id,kind,e.message);
+    return send(res,200,{ok:false,connection_state:kind,code:kind,detail:e.message});}}
   m=p.match(/^\/api\/agents\/(\d+)$/);
   if(m&&req.method==='DELETE'){
    const a=db.prepare('SELECT * FROM agents WHERE id=? AND owner_id=?').get(m[1],user.id);
