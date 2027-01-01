@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>فريق الذكاء الاصطناعي</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== شاشة الدخول / التسجيل ===== -->
+<section id="authScreen" class="auth-screen">
+  <div class="auth-card">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v1h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3V6a4 4 0 0 1 4-4z"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/><path d="M9.5 17.5h5"/></svg>
+      </div>
+      <h1>فريق الذكاء الاصطناعي</h1>
+      <p>مساعدوك في مكان واحد — محادثات جماعية، جدولة، وخزنة أسرار آمنة.</p>
+    </div>
+
+    <div class="auth-tabs" role="tablist">
+      <button type="button" id="tabLogin" class="auth-tab active">تسجيل الدخول</button>
+      <button type="button" id="tabRegister" class="auth-tab">حساب جديد</button>
+    </div>
+
+    <form id="authForm" novalidate>
+      <div class="field" id="nameField" hidden>
+        <label for="authName">الاسم</label>
+        <input id="authName" type="text" autocomplete="name" placeholder="اسمك">
+      </div>
+      <div class="field">
+        <label for="authEmail">البريد الإلكتروني</label>
+        <input id="authEmail" type="email" autocomplete="email" placeholder="name@example.com" dir="ltr" required>
+      </div>
+      <div class="field">
+        <label for="authPassword">كلمة المرور</label>
+        <input id="authPassword" type="password" autocomplete="current-password" placeholder="••••••••" required>
+      </div>
+      <p id="authError" class="form-error" hidden></p>
+      <button type="submit" id="authSubmit" class="btn btn-primary btn-block">دخول</button>
+    </form>
+  </div>
+</section>
+
+<!-- ===== التطبيق ===== -->
+<div id="appScreen" class="app" hidden>
+  <div id="sidebarOverlay" class="sidebar-overlay" hidden></div>
+
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-head">
+      <div class="brand brand-sm">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v1h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3V6a4 4 0 0 1 4-4z"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/><path d="M9.5 17.5h5"/></svg>
+        </div>
+        <strong>فريق الذكاء الاصطناعي</strong>
+      </div>
+      <button type="button" id="closeSidebar" class="icon-btn only-mobile" aria-label="إغلاق القائمة">✕</button>
+    </div>
+
+    <div class="sidebar-scroll">
+      <div class="side-section">
+        <div class="side-section-head">
+          <h2>المحادثات</h2>
+          <button type="button" id="newConversationBtn" class="btn btn-primary btn-sm">+ محادثة جديدة</button>
+        </div>
+        <ul id="conversationList" class="side-list"></ul>
+        <p id="conversationEmpty" class="empty-note" hidden>لا توجد محادثات بعد. أنشئ أول محادثة جماعية.</p>
+      </div>
+
+      <div class="side-section">
+        <div class="side-section-head">
+          <h2>المساعدون</h2>
+          <button type="button" id="newAgentBtn" class="btn btn-soft btn-sm">+ إضافة AI</button>
+        </div>
+        <ul id="agentList" class="side-list"></ul>
+        <p id="agentEmpty" class="empty-note" hidden>لا يوجد مساعدون بعد. أضف أول مساعد ذكاء اصطناعي.</p>
+      </div>
+    </div>
+
+    <div class="sidebar-foot">
+      <div class="user-chip">
+        <span id="userAvatar" class="avatar avatar-user">؟</span>
+        <span class="user-meta">
+          <strong id="userName">—</strong>
+          <small id="userEmail" dir="ltr">—</small>
+        </span>
+      </div>
+      <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">خروج</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <button type="button" id="openSidebar" class="icon-btn only-mobile" aria-label="فتح القائمة">☰</button>
+      <nav class="tabs" aria-label="أقسام التطبيق">
+        <button type="button" class="tab active" data-view="chat">المحادثة</button>
+        <button type="button" class="tab" data-view="schedule">الجدولة</button>
+        <button type="button" class="tab" data-view="approvals">الموافقات <span id="approvalsBadge" class="badge" hidden>0</span></button>
+        <button type="button" class="tab" data-view="vault">الخزنة</button>
+        <button type="button" class="tab" data-view="activity">النشاط</button>
+        <button type="button" class="tab" data-view="search">البحث</button>
+      </nav>
+      <span id="wsStatus" class="ws-status" title="حالة الاتصال المباشر"><span class="dot dot-off"></span><span class="ws-label">غير متصل</span></span>
+    </header>
+
+    <!-- المحادثة -->
+    <section id="view-chat" class="view view-chat active">
+      <div id="chatEmpty" class="chat-empty">
+        <div class="chat-empty-icon" aria-hidden="true">💬</div>
+        <h2>اختر محادثة أو أنشئ واحدة جديدة</h2>
+        <p>اجمع مساعديك في محادثة واحدة، ووجّه الكلام لأيٍّ منهم بعلامة <b dir="ltr">@</b>.</p>
+        <button type="button" class="btn btn-primary" data-action="new-conversation">+ محادثة جديدة</button>
+      </div>
+
+      <div id="chatPane" class="chat-pane" hidden>
+        <div class="chat-head">
+          <div class="chat-head-main">
+            <h2 id="chatTitle">—</h2>
+            <span id="chatTemplate" class="chip"></span>
+          </div>
+          <div id="chatAgents" class="chat-agents"></div>
+        </div>
+
+        <div id="messageList" class="message-list" aria-live="polite"></div>
+        <div id="typingBar" class="typing-bar" hidden></div>
+
+        <form id="composer" class="composer">
+          <div class="composer-box">
+            <div id="mentionMenu" class="mention-menu" hidden></div>
+            <textarea id="composerInput" rows="1" placeholder="اكتب رسالتك… استخدم @ لمناداة مساعد بعينه"></textarea>
+          </div>
+          <button type="button" id="mentionBtn" class="btn btn-soft" title="مناداة مساعد">@</button>
+          <button type="submit" id="sendBtn" class="btn btn-primary">إرسال</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- الجدولة -->
+    <section id="view-schedule" class="view">
+      <div class="view-head">
+        <div><h2>الجدولة</h2><p>رسائل ومهام تُرسل تلقائيًا في وقتها، مع إمكانية التكرار.</p></div>
+        <button type="button" id="newScheduleBtn" class="btn btn-primary">+ جدولة جديدة</button>
+      </div>
+      <div id="scheduleList" class="cards"></div>
+    </section>
+
+    <!-- الموافقات -->
+    <section id="view-approvals" class="view">
+      <div class="view-head">
+        <div><h2>الموافقات</h2><p>إجراءات يطلب المساعدون إذنك قبل تنفيذها.</p></div>
+        <button type="button" class="btn btn-soft" data-action="refresh-approvals">تحديث</button>
+      </div>
+      <div id="approvalList" class="cards"></div>
+    </section>
+
+    <!-- الخزنة -->
+    <section id="view-vault" class="view">
+      <div class="view-head">
+        <div><h2>خزنة الأسرار</h2><p>مفاتيح وأسرار محفوظة بأمان — لا تُعرض قيمتها أبدًا بعد الحفظ.</p></div>
+        <button type="button" id="newVaultBtn" class="btn btn-primary">+ إضافة سر</button>
+      </div>
+      <div id="vaultList" class="cards"></div>
+    </section>
+
+    <!-- النشاط -->
+    <section id="view-activity" class="view">
+      <div class="view-head">
+        <div><h2>سجل النشاط</h2><p>أحدث ما حدث في حسابك وفريقك.</p></div>
+        <button type="button" class="btn btn-soft" data-action="refresh-activity">تحديث</button>
+      </div>
+      <div id="activityList" class="cards"></div>
+    </section>
+
+    <!-- البحث -->
+    <section id="view-search" class="view">
+      <div class="view-head">
+        <div><h2>البحث</h2><p>ابحث في الرسائل والمحادثات والمساعدين.</p></div>
+      </div>
+      <form id="searchForm" class="search-bar">
+        <input id="searchInput" type="search" placeholder="اكتب كلمة للبحث…">
+        <button type="submit" class="btn btn-primary">بحث</button>
+      </form>
+      <div id="searchResults" class="cards"></div>
+    </section>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-root" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
