@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -134,7 +135,59 @@ const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Accou
   'كل': 'every',
   'دقيقة': 'minutes',
   'شغالة': 'Active',
-  'خلصت': 'Done'};
+  'خلصت': 'Done',
+  'الإشعارات': 'Notifications',
+  'المهام': 'Tasks',
+  'مفيش إشعارات': 'No notifications',
+  'تعليم الكل كمقروء': 'Mark all as read',
+  'غير مقروء': 'Unread',
+  'اتنسخ': 'Copied',
+  'نسخ': 'Copy',
+  'انضمام بكود': 'Join with a code',
+  'كود الدعوة': 'Invite code',
+  'انضمام': 'Join',
+  'تم الانضمام للمحادثة': 'Joined the conversation',
+  'أعضاء المحادثة': 'Conversation members',
+  'مفيش أعضاء لسه': 'No members yet',
+  'دعوة عضو': 'Invite a member',
+  'إنشاء كود دعوة': 'Create invite code',
+  'ابعت الكود ده للشخص عشان ينضم': 'Send this code to the person so they can join',
+  'رابط الدعوة': 'Invite link',
+  'عضو': 'Member',
+  'ملاحظات المحادثة': 'Conversation notes',
+  'مفيش ملاحظات لسه': 'No notes yet',
+  'اكتب ملاحظة…': 'Write a note…',
+  'إضافة ملاحظة': 'Add note',
+  'ملفات المحادثة': 'Conversation files',
+  'مفيش ملفات لسه': 'No files yet',
+  'تنزيل': 'Download',
+  'رابط التنزيل': 'Download link',
+  'تم التنزيل': 'Downloaded',
+  'حجم الملف': 'File size',
+  'معاينة': 'Preview',
+  'إيقاف': 'Stop',
+  'إيقاف الرد': 'Stop reply',
+  'اتوقف الرد': 'Reply stopped',
+  'بالتسلسل واحد ورا التاني': 'Sequential, one after another',
+  'مناظرة بين الـAI': 'AI debate',
+  'مفيش مهام لسه': 'No tasks yet',
+  'مهمة جديدة': 'New task',
+  'وصف المهمة': 'Task description',
+  'لسه ما بدأتش': 'Not started',
+  'قيد التنفيذ': 'In progress',
+  'المسؤول عنها': 'Assignee',
+  'من غير مسؤول': 'Unassigned',
+  'بدون محادثة': 'No conversation',
+  'تغيير الباسورد': 'Change password',
+  'الباسورد الحالي': 'Current password',
+  'الباسورد الجديد': 'New password',
+  'تأكيد الباسورد الجديد': 'Confirm new password',
+  'الباسورد الجديد مش زي التأكيد': 'New password does not match the confirmation',
+  'اكتب الباسورد الحالي والجديد': 'Enter your current and new password',
+  'اتغير الباسورد': 'Password changed',
+  'متأكد إنك عايز تسجل خروج؟': 'Are you sure you want to log out?',
+  'أيوه، خروج': 'Yes, log out',
+  '، ': ', '};
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final p = await SharedPreferences.getInstance();
@@ -216,6 +269,14 @@ class Api {
   Future<dynamic> delete(String path) =>
       _call(http.delete(Uri.parse('$baseUrl$path'), headers: _h));
 
+  /// تنزيل خام (ملفات) بنفس التوكن، من غير مكتبات إضافية
+  Future<http.Response> rawGetUrl(String url) =>
+      http.get(Uri.parse(url), headers: _h);
+
+  String absoluteUrl(String pathOrUrl) => pathOrUrl.startsWith('http')
+      ? pathOrUrl
+      : '$baseUrl${pathOrUrl.startsWith('/') ? '' : '/'}$pathOrUrl';
+
   String get wsUrl =>
       '${baseUrl.replaceFirst('http', 'ws')}/ws?token=${Uri.encodeQueryComponent(token ?? '')}';
 }
@@ -244,8 +305,48 @@ String templateAr(String? template) => switch (template) {
       'leader' => t('قائد يوزع الشغل'),
       'executor_reviewer' => t('منفذ ومراجع'),
       'all' => t('الكل يرد'),
+      'sequential' => t('بالتسلسل واحد ورا التاني'),
+      'debate' => t('مناظرة بين الـAI'),
       _ => t('اللي يتعمله منشن بس'),
     };
+
+// ---------- مساعدات قراءة ردود السيرفر بشكل مرن ----------
+List<dynamic> asList(dynamic data, [List<String> keys = const []]) {
+  if (data is List) return data;
+  if (data is Map) {
+    for (final k in [...keys, 'items', 'data', 'results']) {
+      if (data[k] is List) return data[k] as List<dynamic>;
+    }
+  }
+  return [];
+}
+
+int asInt(dynamic v) => v is int ? v : int.tryParse('${v ?? ''}') ?? 0;
+
+bool truthy(dynamic v) => v == true || v == 1 || v == '1' || v == 'true';
+
+String firstText(Map<dynamic, dynamic> m, List<String> keys) {
+  for (final k in keys) {
+    final v = m[k];
+    if (v != null && '$v'.trim().isNotEmpty) return '$v';
+  }
+  return '';
+}
+
+bool notifIsRead(Map<dynamic, dynamic> n) =>
+    truthy(n['is_read']) || truthy(n['read']) || n['read_at'] != null;
+
+int notifUnreadOf(dynamic data, List<dynamic> items) {
+  if (data is Map && data['unread_count'] != null) {
+    return asInt(data['unread_count']);
+  }
+  return items.where((n) => n is Map && !notifIsRead(n)).length;
+}
+
+Future<void> copyText(BuildContext c, String value) async {
+  await Clipboard.setData(ClipboardData(text: value));
+  if (c.mounted) snack(c, t('اتنسخ'));
+}
 
 class BootPage extends StatefulWidget {
   BootPage({super.key});
@@ -406,6 +507,7 @@ class _HomePageState extends State<HomePage> {
   int tab = 0;
   List<dynamic> conversations = [];
   List<dynamic> agents = [];
+  int notifUnread = 0;
   WebSocketChannel? channel;
   final _events = StreamController<Map<String, dynamic>>.broadcast();
 
@@ -426,7 +528,7 @@ class _HomePageState extends State<HomePage> {
         try {
           final e = jsonDecode(raw as String) as Map<String, dynamic>;
           _events.add(e);
-          if (e['type'] == 'presence' || e['type'] == 'message') load();
+          if (e['type'] == 'presence' || e['type'] == 'message' || e['type'] == 'notification') load();
         } catch (_) {}
       }, onDone: () {
         // إعادة اتصال بعد 5 ثواني
@@ -447,6 +549,13 @@ class _HomePageState extends State<HomePage> {
         agents = me['agents'] ?? [];
       });
     } catch (_) {}
+    // عدّاد الإشعارات غير المقروءة (لو السيرفر لسه ما دعموش، يفضل صفر)
+    try {
+      final data = await api.get('/api/notifications');
+      if (!mounted) return;
+      setState(() =>
+          notifUnread = notifUnreadOf(data, asList(data, ['notifications'])));
+    } catch (_) {}
   }
 
   @override
@@ -462,12 +571,18 @@ class _HomePageState extends State<HomePage> {
     final pages = [
       ChatsPage(conversations: conversations, agents: agents, reload: load, events: _events.stream),
       AgentsPage(agents: agents, reload: load),
+      TasksPage(conversations: conversations, agents: agents),
       VaultPage(agents: agents),
       SchedulesPage(conversations: conversations),
       ApprovalsPage(),
       SearchPage(),
       SettingsPage(onLogout: () async {
+        // خروج فعلي من السيرفر الأول، وبعدين مسح التوكن من الجهاز
+        try {
+          await api.post('/api/auth/logout', {});
+        } catch (_) {}
         api.token = null;
+        api.user = null;
         await api.save();
         if (!mounted) return;
         Navigator.pushReplacement(
@@ -477,6 +592,7 @@ class _HomePageState extends State<HomePage> {
     final dests = [
       (Icons.chat, t('الشاتات')),
       (Icons.smart_toy, t('الـAI')),
+      (Icons.task_alt, t('المهام')),
       (Icons.lock, t('الخزنة')),
       (Icons.schedule, t('الجدولة')),
       (Icons.verified, t('الموافقات')),
@@ -488,6 +604,22 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: Text('${t('فريق الـAI')} — ${api.user?['name'] ?? ''}'),
         actions: [
+          IconButton(
+            tooltip: t('الإشعارات'),
+            icon: Badge(
+              isLabelVisible: notifUnread > 0,
+              label: Text(notifUnread > 99 ? '99+' : '$notifUnread'),
+              child: Icon(Icons.notifications),
+            ),
+            onPressed: () async {
+              await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) =>
+                          NotificationsPage(onChanged: load)));
+              load();
+            },
+          ),
           langButton(),
           IconButton(icon: Icon(Icons.refresh), onPressed: load),
         ],
@@ -554,7 +686,7 @@ class ChatsPage extends StatelessWidget {
                 value: template,
                 decoration: InputDecoration(labelText: t('مين يرد؟')),
                 items: [
-                  for (final tmpl in ['mention', 'leader', 'executor_reviewer', 'all'])
+                  for (final tmpl in ['mention', 'leader', 'executor_reviewer', 'all', 'sequential', 'debate'])
                     DropdownMenuItem(value: tmpl, child: Text(templateAr(tmpl))),
                 ],
                 onChanged: (v) => setS(() => template = v ?? 'mention'),
@@ -597,31 +729,104 @@ class ChatsPage extends StatelessWidget {
     }
   }
 
+  Future<void> _joinByCode(BuildContext context) async {
+    final code = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('انضمام بكود')),
+        content: TextField(
+          controller: code,
+          decoration: InputDecoration(
+              labelText: t('كود الدعوة'), border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(t('إلغاء'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(t('انضمام'))),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted || code.text.trim().isEmpty) return;
+    try {
+      await api.post('/api/conversations/join',
+          {'code': code.text.trim(), 'invite_code': code.text.trim()});
+      await reload();
+      if (context.mounted) snack(context, t('تم الانضمام للمحادثة'));
+    } catch (e) {
+      if (context.mounted) snack(context, '$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: conversations.isEmpty
-            ? Center(child: Text(t('مفيش محادثات لسه، اعمل أول محادثة')))
-            : RefreshIndicator(
-                onRefresh: reload,
-                child: ListView.builder(
-                  itemCount: conversations.length,
-                  itemBuilder: (_, i) {
-                    final cv = conversations[i];
-                    return ListTile(
-                      leading: CircleAvatar(child: Icon(Icons.group)),
-                      title: Text(cv['title'] ?? t('محادثة')),
-                      subtitle: Text(templateAr(cv['template'])),
-                      onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => ChatPage(
-                                  conversation: cv,
-                                  agents: agents,
-                                  events: events))),
-                    );
-                  },
-                ),
+        body: Column(children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                onPressed: () => _joinByCode(context),
+                icon: Icon(Icons.group_add),
+                label: Text(t('انضمام بكود')),
               ),
+            ),
+          ),
+          Expanded(
+            child: conversations.isEmpty
+                ? Center(child: Text(t('مفيش محادثات لسه، اعمل أول محادثة')))
+                : RefreshIndicator(
+                    onRefresh: reload,
+                    child: ListView.builder(
+                      itemCount: conversations.length,
+                      itemBuilder: (_, i) {
+                        final cv = conversations[i];
+                        final unread = asInt(cv['unread_count']);
+                        return ListTile(
+                          leading: CircleAvatar(child: Icon(Icons.group)),
+                          title: Text(cv['title'] ?? t('محادثة'),
+                              style: unread > 0
+                                  ? TextStyle(fontWeight: FontWeight.bold)
+                                  : null),
+                          subtitle: Text(templateAr(cv['template'])),
+                          trailing: unread > 0
+                              ? Container(
+                                  padding: EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                      unread > 99 ? '99+' : '$unread',
+                                      style: TextStyle(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onPrimary,
+                                          fontWeight: FontWeight.bold)),
+                                )
+                              : null,
+                          onTap: () async {
+                            await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) => ChatPage(
+                                        conversation: cv,
+                                        agents: agents,
+                                        events: events)));
+                            reload();
+                          },
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ]),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _newChat(context),
           icon: Icon(Icons.add),
@@ -660,9 +865,11 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     langNotifier.addListener(_langChanged);
     load();
+    _markRead();
     sub = widget.events.listen((e) {
       if (e['conversation_id'] != convId) return;
       if (e['type'] == 'message') {
+        _markRead();
         setState(() {
           typing = '';
           streaming = '';
@@ -704,6 +911,364 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _markRead() async {
+    try {
+      await api.post('/api/conversations/$convId/read', {});
+    } catch (_) {}
+  }
+
+  Future<void> _stop() async {
+    try {
+      await api.post('/api/conversations/$convId/stop', {});
+      if (!mounted) return;
+      setState(() {
+        typing = '';
+        streaming = '';
+      });
+      snack(context, t('اتوقف الرد'));
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  Future<void> _members() async {
+    List<dynamic> members = [];
+    try {
+      final data = await api.get('/api/conversations/$convId/members');
+      members = asList(data, ['members']);
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    if (!mounted) return;
+    String inviteCode =
+        firstText(widget.conversation, ['invite_code', 'code']);
+    String inviteLink = '';
+    showDialog(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(t('أعضاء المحادثة')),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (members.isEmpty)
+                  Text(t('مفيش أعضاء لسه'))
+                else
+                  for (final member in members)
+                    ListTile(
+                      dense: true,
+                      leading: CircleAvatar(child: Icon(Icons.person)),
+                      title: Text(member is Map
+                          ? firstText(member, [
+                              'name',
+                              'user_name',
+                              'member_name',
+                              'email'
+                            ])
+                          : '$member'),
+                      subtitle: Text(member is Map
+                          ? firstText(member,
+                              ['email', 'role', 'permission'])
+                          : ''),
+                    ),
+                Divider(),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(t('دعوة عضو'),
+                      style: Theme.of(c).textTheme.titleSmall),
+                ),
+                SizedBox(height: 4),
+                Text(t('ابعت الكود ده للشخص عشان ينضم')),
+                SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: () async {
+                    try {
+                      dynamic data;
+                      try {
+                        data = await api
+                            .post('/api/conversations/$convId/invite-code', {});
+                      } catch (_) {
+                        data = await api
+                            .post('/api/conversations/$convId/invite-code', {});
+                      }
+                      if (data is Map) {
+                        inviteCode = firstText(
+                            data, ['invite_code', 'code', 'inviteCode']);
+                        inviteLink =
+                            firstText(data, ['invite_link', 'link', 'url']);
+                        final nested = data['invite'];
+                        if (inviteCode.isEmpty && nested is Map) {
+                          inviteCode = firstText(
+                              nested, ['invite_code', 'code']);
+                          inviteLink =
+                              firstText(nested, ['link', 'url']);
+                        }
+                      }
+                      setS(() {});
+                    } catch (e) {
+                      if (c.mounted) snack(c, '$e');
+                    }
+                  },
+                  icon: Icon(Icons.link),
+                  label: Text(t('إنشاء كود دعوة')),
+                ),
+                if (inviteCode.isNotEmpty) ...[
+                  SizedBox(height: 8),
+                  SelectableText('${t('كود الدعوة')}: $inviteCode',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 16)),
+                  TextButton.icon(
+                    onPressed: () => copyText(c, inviteCode),
+                    icon: Icon(Icons.copy),
+                    label: Text(t('نسخ')),
+                  ),
+                ],
+                if (inviteLink.isNotEmpty) ...[
+                  SelectableText('${t('رابط الدعوة')}: $inviteLink'),
+                  TextButton.icon(
+                    onPressed: () => copyText(c, inviteLink),
+                    icon: Icon(Icons.copy),
+                    label: Text(t('نسخ')),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+          actions: [
+            FilledButton(
+                onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _notes() async {
+    List<dynamic> notes = [];
+    try {
+      final data = await api.get('/api/conversations/$convId/notes');
+      notes = asList(data, ['notes']);
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    if (!mounted) return;
+    final noteInput = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(t('ملاحظات المحادثة')),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (notes.isEmpty)
+                  Text(t('مفيش ملاحظات لسه'))
+                else
+                  for (final note in notes)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(Icons.sticky_note_2),
+                      title: Text(note is Map
+                          ? firstText(note, ['text', 'body', 'content'])
+                          : '$note'),
+                      subtitle: Text(note is Map
+                          ? firstText(note, [
+                              'author_name',
+                              'sender_name',
+                              'user_name',
+                              'created_at'
+                            ])
+                          : ''),
+                      trailing: note is Map && note['id'] != null
+                          ? IconButton(
+                              icon: Icon(Icons.delete),
+                              onPressed: () async {
+                                try {
+                                  try {
+                                    await api.delete(
+                                        '/api/conversations/$convId/notes/${note['id']}');
+                                  } catch (_) {
+                                    await api
+                                        .delete('/api/notes/${note['id']}');
+                                  }
+                                  final data = await api.get(
+                                      '/api/conversations/$convId/notes');
+                                  setS(() => notes = asList(data, ['notes']));
+                                } catch (e) {
+                                  if (c.mounted) snack(c, '$e');
+                                }
+                              },
+                            )
+                          : null,
+                    ),
+                SizedBox(height: 12),
+                TextField(
+                  controller: noteInput,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                      hintText: t('اكتب ملاحظة…'),
+                      border: OutlineInputBorder()),
+                ),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: Text(t('إلغاء'))),
+            FilledButton(
+              onPressed: () async {
+                final value = noteInput.text.trim();
+                if (value.isEmpty) return;
+                try {
+                  await api.post('/api/conversations/$convId/notes',
+                      {'text': value, 'body': value, 'content': value});
+                  noteInput.clear();
+                  final data =
+                      await api.get('/api/conversations/$convId/notes');
+                  setS(() => notes = asList(data, ['notes']));
+                } catch (e) {
+                  if (c.mounted) snack(c, '$e');
+                }
+              },
+              child: Text(t('إضافة ملاحظة')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _files() async {
+    List<dynamic> files = [];
+    try {
+      dynamic data;
+      try {
+        data = await api.get('/api/conversations/$convId/files');
+      } catch (_) {
+        data = await api.get('/api/files?conversation_id=$convId');
+      }
+      files = asList(data, ['files']);
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('ملفات المحادثة')),
+        content: SizedBox(
+          width: 420,
+          child: files.isEmpty
+              ? Text(t('مفيش ملفات لسه'))
+              : SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    for (final file in files)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(Icons.insert_drive_file),
+                        title: Text(file is Map
+                            ? firstText(file,
+                                ['name', 'filename', 'original_name'])
+                            : '$file'),
+                        subtitle: Text(file is Map
+                            ? firstText(
+                                file, ['size', 'created_at', 'mime_type'])
+                            : ''),
+                        trailing: Icon(Icons.download),
+                        onTap: () {
+                          Navigator.pop(c);
+                          if (file is Map) _downloadFile(Map<dynamic, dynamic>.from(file));
+                        },
+                      ),
+                  ]),
+                ),
+        ),
+        actions: [
+          FilledButton(
+              onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _downloadFile(Map<dynamic, dynamic> file) async {
+    final rawUrl = firstText(file, ['download_url', 'url', 'path']);
+    final url = api.absoluteUrl(
+        rawUrl.isNotEmpty ? rawUrl : '/api/files/${file['id']}/download');
+    final fileName =
+        firstText(file, ['name', 'filename', 'original_name']);
+    String info = '';
+    String preview = '';
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(fileName.isEmpty ? t('تنزيل') : fileName),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t('رابط التنزيل')),
+                    SelectableText(url),
+                    if (info.isNotEmpty) ...[
+                      SizedBox(height: 8),
+                      Text(info),
+                    ],
+                    if (preview.isNotEmpty) ...[
+                      SizedBox(height: 8),
+                      Text(t('معاينة')),
+                      SelectableText(preview),
+                    ],
+                  ]),
+            ),
+          ),
+          actions: [
+            TextButton.icon(
+              onPressed: () => copyText(c, url),
+              icon: Icon(Icons.copy),
+              label: Text(t('نسخ')),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                try {
+                  final res = await api.rawGetUrl(url);
+                  if (res.statusCode >= 400) {
+                    throw Exception('${t('خطأ')} ${res.statusCode}');
+                  }
+                  info =
+                      '${t('حجم الملف')}: ${(res.bodyBytes.length / 1024).toStringAsFixed(1)} KB';
+                  if (res.bodyBytes.length < 30000) {
+                    try {
+                      preview = utf8.decode(res.bodyBytes);
+                    } catch (_) {
+                      preview = '';
+                    }
+                  }
+                  setS(() {});
+                  if (c.mounted) snack(c, t('تم التنزيل'));
+                } catch (e) {
+                  if (c.mounted) snack(c, '$e');
+                }
+              },
+              icon: Icon(Icons.download),
+              label: Text(t('تنزيل')),
+            ),
+            TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: Text(t('إلغاء'))),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     langNotifier.removeListener(_langChanged);
@@ -725,7 +1290,27 @@ class _ChatPageState extends State<ChatPage> {
             .where((a) => (a['name'] as String).contains(mentionQuery))
             .toList();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.conversation['title'] ?? t('محادثة'))),
+      appBar: AppBar(
+        title: Text(widget.conversation['title'] ?? t('محادثة')),
+        actions: [
+          IconButton(
+              tooltip: t('أعضاء المحادثة'),
+              icon: Icon(Icons.people),
+              onPressed: _members),
+          IconButton(
+              tooltip: t('ملاحظات المحادثة'),
+              icon: Icon(Icons.sticky_note_2),
+              onPressed: _notes),
+          IconButton(
+              tooltip: t('ملفات المحادثة'),
+              icon: Icon(Icons.folder),
+              onPressed: _files),
+          IconButton(
+              tooltip: t('إيقاف الرد'),
+              icon: Icon(Icons.stop_circle),
+              onPressed: _stop),
+        ],
+      ),
       body: Column(children: [
         Expanded(
           child: ListView.builder(
@@ -750,6 +1335,18 @@ class _ChatPageState extends State<ChatPage> {
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(typing,
                       style: TextStyle(fontStyle: FontStyle.italic)))),
+        if (typing.isNotEmpty || streaming.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilledButton.tonalIcon(
+                onPressed: _stop,
+                icon: Icon(Icons.stop),
+                label: Text(t('إيقاف الرد')),
+              ),
+            ),
+          ),
         if (suggestions.isNotEmpty)
           SizedBox(
             height: 44,
@@ -1568,6 +2165,299 @@ class _SearchPageState extends State<SearchPage> {
       );
 }
 
+
+// ---------- المهام ----------
+class TasksPage extends StatefulWidget {
+  final List<dynamic> conversations;
+  final List<dynamic> agents;
+  TasksPage({super.key, required this.conversations, required this.agents});
+  @override
+  State<TasksPage> createState() => _TasksPageState();
+}
+
+class _TasksPageState extends State<TasksPage> {
+  List<dynamic> tasks = [];
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final data = await api.get('/api/tasks');
+      if (mounted) setState(() => tasks = asList(data, ['tasks']));
+    } catch (_) {}
+  }
+
+  String statusLabel(String? status) => switch (status) {
+        'done' || 'completed' => t('خلصت'),
+        'in_progress' || 'doing' => t('قيد التنفيذ'),
+        _ => t('لسه ما بدأتش'),
+      };
+
+  Future<void> _setStatus(Map<dynamic, dynamic> task, String status) async {
+    try {
+      await api.patch('/api/tasks/${task['id']}',
+          {'status': status, 'done': status == 'done'});
+      load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  Future<void> _add() async {
+    final title = TextEditingController();
+    final description = TextEditingController();
+    int? convId;
+    int? agentId;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(t('مهمة جديدة')),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                  controller: title,
+                  decoration: InputDecoration(labelText: t('عنوان المهمة'))),
+              TextField(
+                  controller: description,
+                  maxLines: 3,
+                  decoration: InputDecoration(labelText: t('وصف المهمة'))),
+              SizedBox(height: 12),
+              DropdownButtonFormField<int?>(
+                value: convId,
+                decoration: InputDecoration(labelText: t('المحادثة')),
+                items: [
+                  DropdownMenuItem(value: null, child: Text(t('بدون محادثة'))),
+                  for (final cv in widget.conversations)
+                    DropdownMenuItem(
+                        value: cv['id'] as int, child: Text(cv['title'] ?? '')),
+                ],
+                onChanged: (v) => setS(() => convId = v),
+              ),
+              SizedBox(height: 12),
+              DropdownButtonFormField<int?>(
+                value: agentId,
+                decoration: InputDecoration(labelText: t('المسؤول عنها')),
+                items: [
+                  DropdownMenuItem(value: null, child: Text(t('من غير مسؤول'))),
+                  for (final a in widget.agents)
+                    DropdownMenuItem(
+                        value: a['id'] as int, child: Text(a['name'] ?? '')),
+                ],
+                onChanged: (v) => setS(() => agentId = v),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: Text(t('إلغاء'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text(t('إضافة'))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted || title.text.trim().isEmpty) return;
+    try {
+      await api.post('/api/tasks', {
+        'title': title.text.trim(),
+        'description': description.text.trim(),
+        'details': description.text.trim(),
+        'status': 'todo',
+        if (convId != null) 'conversation_id': convId,
+        if (agentId != null) 'assignee_agent_id': agentId,
+        if (agentId != null) 'agent_id': agentId,
+      });
+      load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: tasks.isEmpty
+            ? Center(child: Text(t('مفيش مهام لسه')))
+            : RefreshIndicator(
+                onRefresh: load,
+                child: ListView.builder(
+                  itemCount: tasks.length,
+                  itemBuilder: (_, i) {
+                    final task = tasks[i] as Map<dynamic, dynamic>;
+                    final status = '${task['status'] ?? 'todo'}';
+                    final done = status == 'done' ||
+                        status == 'completed' ||
+                        truthy(task['done']);
+                    final assignee = firstText(
+                        task, ['assignee_name', 'agent_name', 'assignee']);
+                    final desc =
+                        firstText(task, ['description', 'details', 'text']);
+                    return ListTile(
+                      leading: Checkbox(
+                        value: done,
+                        onChanged: (v) =>
+                            _setStatus(task, v == true ? 'done' : 'todo'),
+                      ),
+                      title: Text(firstText(task, ['title', 'name']),
+                          style: done
+                              ? TextStyle(
+                                  decoration: TextDecoration.lineThrough)
+                              : null),
+                      subtitle: Text([
+                        if (desc.isNotEmpty) desc,
+                        '${t('الحالة')}: ${statusLabel(status)}',
+                        if (assignee.isNotEmpty)
+                          '${t('المسؤول عنها')}: $assignee',
+                      ].join('\n')),
+                      isThreeLine: desc.isNotEmpty,
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (v) => _setStatus(task, v),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                              value: 'todo', child: Text(t('لسه ما بدأتش'))),
+                          PopupMenuItem(
+                              value: 'in_progress',
+                              child: Text(t('قيد التنفيذ'))),
+                          PopupMenuItem(value: 'done', child: Text(t('خلصت'))),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _add,
+          icon: Icon(Icons.add),
+          label: Text(t('مهمة')),
+        ),
+      );
+}
+
+// ---------- الإشعارات ----------
+class NotificationsPage extends StatefulWidget {
+  final Future<void> Function()? onChanged;
+  NotificationsPage({super.key, this.onChanged});
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  List<dynamic> notifications = [];
+  int unread = 0;
+
+  void _langChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    langNotifier.addListener(_langChanged);
+    load();
+  }
+
+  @override
+  void dispose() {
+    langNotifier.removeListener(_langChanged);
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    try {
+      final data = await api.get('/api/notifications');
+      if (!mounted) return;
+      final items = asList(data, ['notifications']);
+      setState(() {
+        notifications = items;
+        unread = notifUnreadOf(data, items);
+      });
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  Future<void> _markRead(Map<dynamic, dynamic> n) async {
+    if (notifIsRead(n) || n['id'] == null) return;
+    try {
+      await api.post('/api/notifications/${n['id']}/read', {});
+      await load();
+      await widget.onChanged?.call();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  Future<void> _readAll() async {
+    try {
+      try {
+        await api.post('/api/notifications/read-all', {});
+      } catch (_) {
+        await api.post('/api/notifications/read_all', {});
+      }
+      await load();
+      await widget.onChanged?.call();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Text(unread > 0
+              ? '${t('الإشعارات')} ($unread ${t('غير مقروء')})'
+              : t('الإشعارات')),
+          actions: [
+            IconButton(
+                tooltip: t('تعليم الكل كمقروء'),
+                icon: Icon(Icons.done_all),
+                onPressed: unread > 0 ? _readAll : null),
+            IconButton(icon: Icon(Icons.refresh), onPressed: load),
+          ],
+        ),
+        body: notifications.isEmpty
+            ? Center(child: Text(t('مفيش إشعارات')))
+            : RefreshIndicator(
+                onRefresh: load,
+                child: ListView.builder(
+                  itemCount: notifications.length,
+                  itemBuilder: (_, i) {
+                    final n = notifications[i] as Map<dynamic, dynamic>;
+                    final isRead = notifIsRead(n);
+                    final title = firstText(n, ['title', 'subject']);
+                    final body = firstText(n, ['body', 'text', 'message']);
+                    return ListTile(
+                      leading: Badge(
+                        isLabelVisible: !isRead,
+                        child: CircleAvatar(
+                            child: Icon(isRead
+                                ? Icons.notifications_none
+                                : Icons.notifications)),
+                      ),
+                      title: Text(title.isEmpty ? body : title,
+                          style: isRead
+                              ? null
+                              : TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text([
+                        if (title.isNotEmpty && body.isNotEmpty) body,
+                        firstText(n, ['created_at', 'time']),
+                        if (!isRead) t('غير مقروء'),
+                      ].where((x) => x.isNotEmpty).join('\n')),
+                      isThreeLine: !isRead,
+                      onTap: () => _markRead(n),
+                    );
+                  },
+                ),
+              ),
+      );
+}
+
 // ---------- الإعدادات ----------
 class SettingsPage extends StatefulWidget {
   final Future<void> Function() onLogout;
@@ -1578,12 +2468,74 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   late final server = TextEditingController(text: api.baseUrl);
+  final currentPassword = TextEditingController();
+  final newPassword = TextEditingController();
+  final confirmPassword = TextEditingController();
   List<dynamic> activity = [];
+  bool changingPassword = false;
+
+  void _langChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
+    langNotifier.addListener(_langChanged);
     _loadActivity();
+  }
+
+  @override
+  void dispose() {
+    langNotifier.removeListener(_langChanged);
+    super.dispose();
+  }
+
+  Future<void> _changePassword() async {
+    if (currentPassword.text.isEmpty || newPassword.text.isEmpty) {
+      snack(context, t('اكتب الباسورد الحالي والجديد'));
+      return;
+    }
+    if (newPassword.text != confirmPassword.text) {
+      snack(context, t('الباسورد الجديد مش زي التأكيد'));
+      return;
+    }
+    setState(() => changingPassword = true);
+    try {
+      await api.post('/api/auth/change-password', {
+        'current_password': currentPassword.text,
+        'old_password': currentPassword.text,
+        'new_password': newPassword.text,
+        'password': newPassword.text,
+      });
+      currentPassword.clear();
+      newPassword.clear();
+      confirmPassword.clear();
+      if (mounted) snack(context, t('اتغير الباسورد'));
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => changingPassword = false);
+    }
+  }
+
+  Future<void> _confirmLogout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('تسجيل خروج')),
+        content: Text(t('متأكد إنك عايز تسجل خروج؟')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(t('إلغاء'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(t('أيوه، خروج'))),
+        ],
+      ),
+    );
+    if (ok == true) await widget.onLogout();
   }
 
   Future<void> _loadActivity() async {
@@ -1622,8 +2574,41 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Text(t('حفظ عنوان السيرفر')),
             ),
             SizedBox(height: 24),
+            Text(t('تغيير الباسورد'),
+                style: Theme.of(context).textTheme.titleMedium),
+            SizedBox(height: 8),
+            TextField(
+              controller: currentPassword,
+              obscureText: true,
+              decoration: InputDecoration(
+                  labelText: t('الباسورد الحالي'),
+                  border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 12),
+            TextField(
+              controller: newPassword,
+              obscureText: true,
+              decoration: InputDecoration(
+                  labelText: t('الباسورد الجديد'),
+                  border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 12),
+            TextField(
+              controller: confirmPassword,
+              obscureText: true,
+              onSubmitted: (_) => _changePassword(),
+              decoration: InputDecoration(
+                  labelText: t('تأكيد الباسورد الجديد'),
+                  border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 8),
+            FilledButton(
+              onPressed: changingPassword ? null : _changePassword,
+              child: Text(t('تغيير الباسورد')),
+            ),
+            SizedBox(height: 24),
             OutlinedButton(
-                onPressed: widget.onLogout, child: Text(t('تسجيل خروج'))),
+                onPressed: _confirmLogout, child: Text(t('تسجيل خروج'))),
             SizedBox(height: 24),
             Text(t('سجل النشاط'),
                 style: Theme.of(context).textTheme.titleMedium),
