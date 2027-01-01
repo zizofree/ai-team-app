@@ -349,6 +349,249 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
   &&appJs.includes('data-filter')&&appJs.includes('ai_team_fav_services')
   &&appJs.includes('ai_team_recent_services')&&appJs.includes('quickTemplate'));
  const indexHtml=fs.readFileSync(path.join(__dirname,'..','public','index.html'),'utf8');
- ok('web more menu + onboarding',indexHtml.includes('moreMenu')&&indexHtml.includes('onboard-steps'));
+ ok('web onboarding (no More menu in v5)',indexHtml.includes('onboard-steps')
+  &&!indexHtml.includes('moreMenu')&&!indexHtml.includes('moreBtn'));
+
+ // ===== v5: model validation + provider 400 diagnosis =====
+ const cat5=await (await fetch(B+'/api/catalog')).json();
+ const svc5=id=>cat5.find(x=>x.id===id);
+ ok('v5 correct default models',svc5('chatgpt').default_model==='gpt-4o-mini'
+  &&svc5('claude').default_model==='claude-sonnet-4-5'
+  &&svc5('gemini').default_model==='gemini-2.5-flash'
+  &&svc5('kimi').default_model==='moonshot-v1-8k');
+ ok('v5 catalog model examples + hints + avatars',cat5.every(x=>Array.isArray(x.model_examples)
+  &&x.model_hint_ar&&x.model_hint_en&&x.avatar_symbol&&x.avatar_color&&x.avatar_gradient)
+  &&svc5('chatgpt').model_examples.includes('gpt-4o-mini')
+  &&svc5('claude').avatar_symbol!==svc5('chatgpt').avatar_symbol);
+ const mismatch1=await api('/api/agents','POST',{service:'chatgpt',name:'غلط',api_key:'sk-x',model:'claude-sonnet-4-5'},T);
+ ok('v5 claude model at ChatGPT blocked 400 with suggestion',mismatch1.status===400
+  &&mismatch1.j.code==='model_mismatch'&&mismatch1.j.suggested_model==='gpt-4o-mini'
+  &&mismatch1.j.error.includes('400'));
+ const mismatch2=await api('/api/agents','POST',{service:'claude',type:'api',name:'غلط2',api_key:'sk-ant-x',model:'gpt-4o'},T);
+ ok('v5 gpt model at Claude blocked',mismatch2.status===400&&mismatch2.j.code==='model_mismatch'
+  &&mismatch2.j.suggested_model==='claude-sonnet-4-5');
+ const mismatch3=await api('/api/agents','POST',{service:'gemini',type:'api',name:'غلط3',api_key:'AIza-x',model:'gpt-4o-mini'},T);
+ ok('v5 gpt model at Gemini blocked',mismatch3.status===400&&mismatch3.j.code==='model_mismatch');
+ ok('v5 malformed model blocked',(await api('/api/agents','POST',
+  {service:'chatgpt',name:'غلط4',api_key:'sk-x',model:'gpt 4o'},T)).status===400);
+ const noModel=await api('/api/agents','POST',{service:'huggingface',name:'من غير موديل',api_key:'hf-x'},T);
+ ok('v5 missing model with no default blocked',noModel.status===400&&noModel.j.code==='model_required');
+ const unknownModel=await api('/api/agents','POST',{service:'chatgpt',name:'موديل غريب',api_key:'sk-x',model:'my-custom-model'},T);
+ ok('v5 unknown-but-plausible model warned, allowed',unknownModel.status===201
+  &&!!unknownModel.j.model_warning&&unknownModel.j.model_warning.code==='model_unusual');
+ const wrongKey=await api('/api/agents','POST',{service:'chatgpt',name:'مفتاح غلط',api_key:'sk-ant-123'},T);
+ ok('v5 anthropic key at ChatGPT warned',wrongKey.status===201&&!!wrongKey.j.key_warning
+  &&wrongKey.j.key_warning.code==='key_mismatch');
+ ok('v5 base_url of another provider blocked',(await api('/api/agents','POST',
+  {service:'chatgpt',name:'رابط غلط',api_key:'sk-x',base_url:'https://api.anthropic.com/v1'},T)).status===400);
+ const patchMismatch=await api('/api/agents/'+unknownModel.j.id,'PATCH',{model:'claude-sonnet-4-5'},T);
+ ok('v5 patch to wrong-family model blocked',patchMismatch.status===400
+  &&patchMismatch.j.code==='model_mismatch');
+ const patchOk=await api('/api/agents/'+unknownModel.j.id,'PATCH',{model:'gpt-4o'},T);
+ ok('v5 patch to correct model ok + avatar fields',patchOk.status===200
+  &&patchOk.j.model==='gpt-4o'&&!!patchOk.j.avatar_symbol&&!!patchOk.j.avatar_gradient);
+ // provider 400 body surfaced as understandable message (mock provider)
+ let mockMode='model400';
+ const mock2=http.createServer((req,res)=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{
+  if(req.url.endsWith('/models')){
+   if(mockMode==='key401'){res.writeHead(401,{'content-type':'application/json'});
+    return res.end(JSON.stringify({error:{message:'Incorrect API key provided',code:'invalid_api_key'}}));}
+   res.writeHead(200,{'content-type':'application/json'});
+   return res.end(JSON.stringify({data:[{id:'gpt-4o'}]}));}
+  res.writeHead(400,{'content-type':'application/json'});
+  res.end(JSON.stringify({error:{message:'The model `bad-model` does not exist or you do not have access to it.',code:'model_not_found',type:'invalid_request_error'}}));});});
+ await new Promise(r=>mock2.listen(0,'127.0.0.1',r));
+ const mock2Base='http://127.0.0.1:'+mock2.address().port+'/v1';
+ const badAgent=await api('/api/agents','POST',{service:'custom_api',name:'مزود رافض',type:'api',
+  api_key:'mock-key-2',base_url:mock2Base,model:'bad-model'},T);
+ const badConv=await api('/api/conversations','POST',{title:'رفض المزود',agent_ids:[badAgent.j.id]},T);
+ await api('/api/conversations/'+badConv.j.id+'/messages','POST',{text:'@مزود رافض سلام'},T);
+ await sleep(800);
+ const badMsgs=await api('/api/conversations/'+badConv.j.id+'/messages','GET',null,T);
+ const sysErr=badMsgs.j.find(m=>m.sender_type==='system');
+ ok('v5 provider 400 detail + hint in chat',!!sysErr
+  &&sysErr.text.includes('does not exist')&&sysErr.text.includes('bad-model')
+  &&(sysErr.text.includes('الموديل')||sysErr.text.includes('الافتراضي')));
+ const gptMock=await api('/api/agents','POST',{service:'chatgpt',name:'جي بي تي وهمي',
+  api_key:'sk-mock',base_url:mock2Base,model:'gpt-4o-mini'},T);
+ const testMissing=await api('/api/agents/'+gptMock.j.id+'/test','POST',{},T);
+ ok('v5 test detects model missing from account list',testMissing.status===200
+  &&testMissing.j.ok===false&&testMissing.j.code==='model_not_found'
+  &&testMissing.j.detail.includes('gpt-4o-mini'));
+ mockMode='key401';
+ const testKey=await api('/api/agents/'+gptMock.j.id+'/test','POST',{},T);
+ ok('v5 test surfaces provider key error',testKey.j.ok===false
+  &&testKey.j.detail.includes('Incorrect API key')&&testKey.j.detail.includes('المفتاح'));
+ mock2.close();
+
+ // ===== v5: join code + copy/share links =====
+ const inviteGet1=await api('/api/conversations/'+conv.j.id+'/invite-code','GET',null,T);
+ const inviteGet2=await api('/api/conversations/'+conv.j.id+'/invite-code','GET',null,T);
+ ok('v5 GET invite-code stable + share link',inviteGet1.status===200
+  &&inviteGet1.j.invite_code===inviteGet2.j.invite_code
+  &&inviteGet1.j.join_url.includes('/?join='+encodeURIComponent(inviteGet1.j.invite_code))
+  &&inviteGet1.j.share_text_ar.includes(inviteGet1.j.join_url)
+  &&inviteGet1.j.share_text_en.includes(inviteGet1.j.join_url));
+ ok('v5 member cannot read invite code',(await api('/api/conversations/'+conv.j.id+'/invite-code','GET',null,T2)).status===403);
+ const reg4=await api('/api/auth/register','POST',{name:'ضيف',email:'g@test.com',password:'secret1'});
+ const joinByLink=await api('/api/conversations/join','POST',{code:inviteGet1.j.join_url},reg4.j.token);
+ ok('v5 join by full share link',joinByLink.status===200&&joinByLink.j.member_role==='member');
+ const rotated=await api('/api/conversations/'+conv.j.id+'/invite-code','POST',{},T);
+ ok('v5 POST invite-code rotates',rotated.status===200
+  &&rotated.j.invite_code!==inviteGet1.j.invite_code&&!!rotated.j.join_url);
+ ok('v5 old invite code dead after rotate',(await api('/api/conversations/join','POST',
+  {code:inviteGet1.j.invite_code},reg4.j.token)).status===404);
+ const reg5=await api('/api/auth/register','POST',{name:'ضيف2',email:'g2@test.com',password:'secret1'});
+ ok('v5 join by bare code still works',(await api('/api/conversations/join','POST',
+  {code:rotated.j.invite_code},reg5.j.token)).status===200);
+ await api('/api/conversations/'+conv.j.id+'/members/'+reg4.j.user.id,'DELETE',null,T);
+ await api('/api/conversations/'+conv.j.id+'/members/'+reg5.j.user.id,'DELETE',null,T);
+
+ // ===== v5: Edit/Delete for every Create =====
+ // conversations + messages
+ const crudConv=await api('/api/conversations','POST',{title:'قبل التعديل',template:'mention',agent_ids:[a1.j.id]},T);
+ ok('v5 conversation create returns agent_ids',Array.isArray(crudConv.j.agent_ids)
+  &&crudConv.j.agent_ids.includes(a1.j.id));
+ const convPatch=await api('/api/conversations/'+crudConv.j.id,'PATCH',
+  {title:'بعد التعديل',template:'all',agent_ids:[a1.j.id,a2.j.id]},T);
+ ok('v5 conversation edit title/template/agents',convPatch.status===200
+  &&convPatch.j.title==='بعد التعديل'&&convPatch.j.template==='all'
+  &&convPatch.j.agent_ids.length===2);
+ await api('/api/conversations/'+crudConv.j.id+'/members','POST',{email:'r@test.com'},T);
+ ok('v5 plain member cannot edit conversation',(await api('/api/conversations/'+crudConv.j.id,
+  'PATCH',{title:'تخريب'},T2)).status===403);
+ const rolePatch=await api('/api/conversations/'+crudConv.j.id+'/members/'+reg2.j.user.id,
+  'PATCH',{role:'admin'},T);
+ ok('v5 member role edit to admin',rolePatch.status===200&&rolePatch.j.role==='admin');
+ ok('v5 owner role cannot change',(await api('/api/conversations/'+crudConv.j.id+'/members/'
+  +reg.j.user.id,'PATCH',{role:'member'},T)).status===400);
+ const adminPatch=await api('/api/conversations/'+crudConv.j.id,'PATCH',{title:'تعديل المشرف'},T2);
+ ok('v5 admin can edit conversation',adminPatch.status===200);
+ const myMsg=await api('/api/conversations/'+crudConv.j.id+'/messages','POST',{text:'رسالة هتتعدل'},T);
+ await sleep(400);
+ const msgPatch=await api('/api/conversations/'+crudConv.j.id+'/messages/'+myMsg.j.id,
+  'PATCH',{text:'رسالة اتعدلت'},T);
+ ok('v5 message edit own',msgPatch.status===200&&msgPatch.j.text==='رسالة اتعدلت');
+ ok('v5 message edit others blocked',(await api('/api/conversations/'+crudConv.j.id
+  +'/messages/'+myMsg.j.id,'PATCH',{text:'تخريب'},T2)).status===403);
+ ok('v5 message delete own',(await api('/api/conversations/'+crudConv.j.id
+  +'/messages/'+myMsg.j.id,'DELETE',null,T)).status===200);
+ const leaveRes=await api('/api/conversations/'+crudConv.j.id,'DELETE',null,T2);
+ ok('v5 member delete conversation = leave',leaveRes.status===200&&leaveRes.j.left===true);
+ const delConv=await api('/api/conversations/'+crudConv.j.id,'DELETE',null,T);
+ ok('v5 owner delete conversation cascade',delConv.status===200&&delConv.j.deleted===true
+  &&(await api('/api/conversations/'+crudConv.j.id+'/messages','GET',null,T)).status===404);
+ // AI shares edit/delete
+ const sharesList=await api('/api/agents/'+a1.j.id+'/share','GET',null,T);
+ ok('v5 agent shares list',sharesList.status===200
+  &&sharesList.j.some(x=>x.user_id===reg2.j.user.id&&x.permission==='chat'));
+ const sharePatch=await api('/api/agents/'+a1.j.id+'/share','PATCH',
+  {user_id:reg2.j.user.id,permission:'task'},T);
+ ok('v5 agent share permission edit',sharePatch.status===200&&sharePatch.j.permission==='task');
+ const shareDel=await api('/api/agents/'+a1.j.id+'/share','DELETE',
+  {user_id:reg2.j.user.id},T);
+ ok('v5 agent share delete',shareDel.status===200
+  &&!(await api('/api/agents/'+a1.j.id+'/share','GET',null,T)).j
+    .some(x=>x.user_id===reg2.j.user.id));
+ // tasks edit/delete + in_progress alias
+ const crudTask=await api('/api/tasks','POST',{title:'مهمة CRUD',conversation_id:conv.j.id},T);
+ const taskPatch=await api('/api/tasks/'+crudTask.j.id,'PATCH',
+  {title:'مهمة اتعدلت',description:'وصف جديد',assignee_agent_id:a2.j.id},T);
+ ok('v5 task edit',taskPatch.status===200&&taskPatch.j.title==='مهمة اتعدلت'
+  &&taskPatch.j.assignee_agent_id===a2.j.id);
+ const aliasTask=await api('/api/tasks','POST',{title:'مهمة alias',conversation_id:conv.j.id},T);
+ const aliasClaim=await api('/api/tasks/'+aliasTask.j.id,'PATCH',
+  {status:'in_progress',action:'claim'},T);
+ ok('v5 task in_progress alias claims without 400',aliasClaim.status===200
+  &&aliasClaim.j.status==='claimed');
+ const outsider=(await api('/api/auth/login','POST',{email:'x@test.com',password:'newpass1'})).j.token;
+ ok('v5 task delete outsider blocked',(await api('/api/tasks/'+crudTask.j.id,'DELETE',null,outsider)).status===404);
+ ok('v5 task delete owner',(await api('/api/tasks/'+crudTask.j.id,'DELETE',null,T)).status===200);
+ await api('/api/tasks/'+aliasTask.j.id,'DELETE',null,T);
+ // notes edit
+ const crudNote=await api('/api/conversations/'+conv.j.id+'/notes','POST',
+  {title:'عنوان',text:'نص قبل'},T);
+ const notePatch=await api('/api/conversations/'+conv.j.id+'/notes/'+crudNote.j.id,
+  'PATCH',{title:'عنوان جديد',text:'نص بعد'},T);
+ ok('v5 note edit',notePatch.status===200&&notePatch.j.title==='عنوان جديد'
+  &&notePatch.j.text==='نص بعد');
+ ok('v5 note delete',(await api('/api/conversations/'+conv.j.id+'/notes/'
+  +crudNote.j.id,'DELETE',null,T)).status===200);
+ // schedules edit/delete
+ const crudSched=await api('/api/schedules','POST',{title:'جدولة CRUD',conversation_id:conv.j.id,
+  text:'نص قبل',run_at:new Date(Date.now()+3600000).toISOString()},T);
+ const schedPatch=await api('/api/schedules/'+crudSched.j.id,'PATCH',
+  {title:'جدولة اتعدلت',text:'نص بعد',repeat_minutes:1440,enabled:false,
+   run_at:new Date(Date.now()+7200000).toISOString()},T);
+ ok('v5 schedule edit',schedPatch.status===200&&schedPatch.j.title==='جدولة اتعدلت'
+  &&schedPatch.j.repeat_minutes===1440&&schedPatch.j.enabled===0);
+ ok('v5 schedule edit other user blocked',(await api('/api/schedules/'
+  +crudSched.j.id,'PATCH',{title:'تخريب'},T2)).status===404);
+ ok('v5 schedule delete',(await api('/api/schedules/'+crudSched.j.id,'DELETE',null,T)).status===200);
+ // files rename/delete
+ const crudFile=await api('/api/files','POST',{name:'قبل.txt',conversation_id:conv.j.id,
+  data_base64:Buffer.from('crud-file').toString('base64')},T);
+ const filePatch=await api('/api/files/'+crudFile.j.id,'PATCH',{name:'بعد.txt'},T);
+ ok('v5 file rename',filePatch.status===200&&filePatch.j.name==='بعد.txt'
+  &&!('path' in filePatch.j));
+ ok('v5 file delete outsider blocked',(await api('/api/files/'+crudFile.j.id,'DELETE',null,outsider)).status===403);
+ ok('v5 file delete',(await api('/api/files/'+crudFile.j.id,'DELETE',null,T)).status===200
+  &&(await api('/api/files/'+crudFile.j.id+'/download','GET',null,T)).status===404);
+ // vault edit/delete + agent secret cleared
+ const crudVault=await api('/api/vault','POST',{name:'سر CRUD',kind:'api_key',value:'sk-crud-1'},T);
+ const vaultAgent=await api('/api/agents','POST',{name:'مرتبط بسر',type:'api',secret_id:crudVault.j.id},T);
+ const vaultPatch=await api('/api/vault/'+crudVault.j.id,'PATCH',
+  {name:'سر اتعدل',kind:'token',value:'sk-crud-2',agent_ids:[vaultAgent.j.id]},T);
+ ok('v5 vault edit masked',vaultPatch.status===200&&vaultPatch.j.name==='سر اتعدل'
+  &&vaultPatch.j.agent_ids.includes(vaultAgent.j.id)
+  &&!JSON.stringify(vaultPatch.j).includes('sk-crud'));
+ ok('v5 vault delete',(await api('/api/vault/'+crudVault.j.id,'DELETE',null,T)).status===200);
+ const agentsAfterVault=(await api('/api/agents','GET',null,T)).j;
+ ok('v5 vault delete clears agent secret_id',
+  agentsAfterVault.find(a=>a.id===vaultAgent.j.id).secret_id===null);
+ // approvals + notifications delete
+ const crudApproval=await api('/api/approvals','POST',{title:'موافقة هتتمسح'},T);
+ ok('v5 approval delete',(await api('/api/approvals/'+crudApproval.j.id,'DELETE',null,T)).status===200);
+ const notifDel=(await api('/api/notifications','GET',null,T2)).j[0];
+ if(notifDel)ok('v5 notification delete',
+  (await api('/api/notifications/'+notifDel.id,'DELETE',null,T2)).status===200);
+ // profile / settings
+ const profilePatch=await api('/api/me','PATCH',{name:'زياد المعدل',email:'z2@test.com'},T);
+ ok('v5 profile edit',profilePatch.status===200&&profilePatch.j.user.name==='زياد المعدل'
+  &&(await api('/api/me','GET',null,T)).j.user.email==='z2@test.com');
+ ok('v5 profile email duplicate blocked',(await api('/api/me','PATCH',
+  {email:'r@test.com'},T)).status===409);
+ await api('/api/me','PATCH',{name:'زياد',email:'z@test.com'},T);
+ // account delete (throwaway user)
+ const reg6=await api('/api/auth/register','POST',{name:'هيتمسح',email:'del@test.com',password:'secret1'});
+ ok('v5 account delete wrong password blocked',(await api('/api/me','DELETE',
+  {password:'wrong-pass'},reg6.j.token)).status===401);
+ ok('v5 account delete',(await api('/api/me','DELETE',
+  {password:'secret1'},reg6.j.token)).status===200
+  &&(await api('/api/me','GET',null,reg6.j.token)).status===401);
+ // web v5: sidebar nav, settings, dark mode, avatars, CRUD + share UI
+ const styleCss=fs.readFileSync(path.join(__dirname,'..','public','style.css'),'utf8');
+ ok('v5 web sidebar nav always visible (tasks/vault/schedule/approvals/search/settings)',
+  ['chat','tasks','vault','schedule','approvals','search','settings']
+   .every(v=>indexHtml.includes('side-nav-item')&&indexHtml.includes('data-view="'+v+'"'))
+  &&styleCss.includes('width:352px'));
+ ok('v5 web dark mode toggle saved',indexHtml.includes('theme-toggle')
+  &&indexHtml.includes('ai_team_theme')&&appJs.includes('ai_team_theme')
+  &&appJs.includes('toggleTheme')&&styleCss.includes('data-theme="dark"'));
+ ok('v5 web settings view',indexHtml.includes('view-settings')
+  &&indexHtml.includes('data-theme-pref')&&indexHtml.includes('deleteAccountBtn')
+  &&appJs.includes('loadSettings')&&appJs.includes('exportData'));
+ ok('v5 web per-service avatars + chat bubbles',appJs.includes('SERVICE_AVATARS')
+  &&appJs.includes('agentAvatarHtml')&&appJs.includes('msg-sender')
+  &&styleCss.includes('.msg-body')&&styleCss.includes('--bubble-mine'));
+ ok('v5 web edit/delete UI everywhere',['data-conv-edit','data-conv-delete','data-msg-edit',
+  'data-msg-delete','data-task-edit','data-task-delete','data-note-edit','data-schedule-edit',
+  'data-file-rename','data-file-delete','data-vault-edit','data-member-role',
+  'data-member-remove','data-share-perm','data-share-remove']
+  .every(x=>appJs.includes(x)));
+ ok('v5 web copy/share + join link',appJs.includes('navigator.share')
+  &&appJs.includes('shareText')&&appJs.includes('ai_team_pending_join')
+  &&appJs.includes('rotateInviteCode')&&appJs.includes('clientModelCheck'));
+
  console.log('\n'+pass+' passed, '+fail+' failed');
  srv.kill();process.exit(fail?1:0);})();
