@@ -38,8 +38,16 @@ jobs:
       - name: Zip the app
         shell: bash
         run: |
-          cd flutter/build/windows/x64/runner/Release
+          # Do not assume the exe name or arch folder: find any .exe under
+          # build/windows/*/runner/Release and zip that whole folder.
+          exe="$(find flutter/build/windows -path '*/runner/Release/*.exe' | head -n 1)"
+          echo "Found exe: $exe"
+          ls -la flutter/build/windows/*/runner/Release/ || true
+          if [ -z "$exe" ]; then echo "ERROR: no .exe found in Release"; exit 1; fi
+          release_dir="$(dirname "$exe")"
+          cd "$release_dir"
           7z a -tzip "$GITHUB_WORKSPACE/ai-team-app-windows.zip" . >/dev/null
+          echo "Zipped $release_dir"
       - uses: actions/upload-artifact@v4
         with:
           name: ai-team-app-windows
