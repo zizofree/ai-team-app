@@ -26,6 +26,11 @@ jobs:
           cp /tmp/main.dart.bak lib/main.dart
           cp /tmp/pubspec.yaml.bak pubspec.yaml
           flutter pub get
+      - name: Platform fixes (network entitlements/permissions, name, icon)
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
+          python3 tools/apply_platform_fixes.py || python tools/apply_platform_fixes.py
       - name: Build split APKs (smaller download per phone)
         working-directory: flutter
         run: flutter build apk --release --split-per-abi
@@ -60,6 +65,11 @@ jobs:
           cp /tmp/main.dart.bak lib/main.dart
           cp /tmp/pubspec.yaml.bak pubspec.yaml
           flutter pub get
+      - name: Platform fixes (network entitlements/permissions, name, icon)
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
+          python3 tools/apply_platform_fixes.py || python tools/apply_platform_fixes.py
       - name: Build Windows release
         working-directory: flutter
         run: flutter build windows --release
@@ -93,6 +103,11 @@ jobs:
           cp /tmp/main.dart.bak lib/main.dart
           cp /tmp/pubspec.yaml.bak pubspec.yaml
           flutter pub get
+      - name: Platform fixes (network entitlements/permissions, name, icon)
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
+          python3 tools/apply_platform_fixes.py || python tools/apply_platform_fixes.py
       - name: Build macOS release
         working-directory: flutter
         run: flutter build macos --release
@@ -100,7 +115,7 @@ jobs:
         shell: bash
         run: |
           cd flutter/build/macos/Build/Products/Release
-          ditto -c -k --keepParent ai_team_app.app "$GITHUB_WORKSPACE/ai-team-app-macos.zip"
+          ditto -c -k --keepParent "AI Team.app" "$GITHUB_WORKSPACE/ai-team-app-macos.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: ai-team-app-macos
@@ -128,6 +143,11 @@ jobs:
           flutter pub get
       # تنبيه: البناء من غير توقيع Apple، للتجربة والفحص بس.
       # التثبيت على آيفون حقيقي محتاج حساب Apple Developer وتوقيع.
+      - name: Platform fixes (network entitlements/permissions, name, icon)
+        shell: bash
+        run: |
+          python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
+          python3 tools/apply_platform_fixes.py || python tools/apply_platform_fixes.py
       - name: Build iOS without code signing
         working-directory: flutter
         run: flutter build ios --release --no-codesign
