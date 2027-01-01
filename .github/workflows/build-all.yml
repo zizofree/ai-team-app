@@ -1,0 +1,143 @@
+name: Build all platforms (macOS / Windows / Android / iOS)
+
+# يتبني يدويًا من تبويب Actions، أو تلقائيًا مع كل push على main
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  android:
+    name: Android APK + AppBundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate platform folders (keep our code)
+        working-directory: flutter
+        shell: bash
+        run: |
+          cp lib/main.dart /tmp/main.dart.bak
+          cp pubspec.yaml /tmp/pubspec.yaml.bak
+          flutter create --platforms=android,ios,macos,windows --project-name ai_team_app .
+          cp /tmp/main.dart.bak lib/main.dart
+          cp /tmp/pubspec.yaml.bak pubspec.yaml
+          flutter pub get
+      - name: Build split APKs (smaller download per phone)
+        working-directory: flutter
+        run: flutter build apk --release --split-per-abi
+      - name: Build AppBundle (for Google Play later)
+        working-directory: flutter
+        run: flutter build appbundle --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-team-app-android
+          path: |
+            flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            flutter/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            flutter/build/app/outputs/bundle/release/app-release.aab
+          compression-level: 9
+
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate platform folders (keep our code)
+        working-directory: flutter
+        shell: bash
+        run: |
+          cp lib/main.dart /tmp/main.dart.bak
+          cp pubspec.yaml /tmp/pubspec.yaml.bak
+          flutter create --platforms=android,ios,macos,windows --project-name ai_team_app .
+          cp /tmp/main.dart.bak lib/main.dart
+          cp /tmp/pubspec.yaml.bak pubspec.yaml
+          flutter pub get
+      - name: Build Windows release
+        working-directory: flutter
+        run: flutter build windows --release
+      - name: Zip the app
+        shell: bash
+        run: |
+          cd flutter/build/windows/x64/runner/Release
+          7z a -tzip "$GITHUB_WORKSPACE/ai-team-app-windows.zip" . >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-team-app-windows
+          path: ai-team-app-windows.zip
+          compression-level: 0
+
+  macos:
+    name: macOS app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate platform folders (keep our code)
+        working-directory: flutter
+        shell: bash
+        run: |
+          cp lib/main.dart /tmp/main.dart.bak
+          cp pubspec.yaml /tmp/pubspec.yaml.bak
+          flutter create --platforms=android,ios,macos,windows --project-name ai_team_app .
+          cp /tmp/main.dart.bak lib/main.dart
+          cp /tmp/pubspec.yaml.bak pubspec.yaml
+          flutter pub get
+      - name: Build macOS release
+        working-directory: flutter
+        run: flutter build macos --release
+      - name: Zip the app
+        shell: bash
+        run: |
+          cd flutter/build/macos/Build/Products/Release
+          ditto -c -k --keepParent ai_team_app.app "$GITHUB_WORKSPACE/ai-team-app-macos.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-team-app-macos
+          path: ai-team-app-macos.zip
+          compression-level: 0
+
+  ios:
+    name: iOS app (unsigned, trial only)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate platform folders (keep our code)
+        working-directory: flutter
+        shell: bash
+        run: |
+          cp lib/main.dart /tmp/main.dart.bak
+          cp pubspec.yaml /tmp/pubspec.yaml.bak
+          flutter create --platforms=android,ios,macos,windows --project-name ai_team_app .
+          cp /tmp/main.dart.bak lib/main.dart
+          cp /tmp/pubspec.yaml.bak pubspec.yaml
+          flutter pub get
+      # تنبيه: البناء من غير توقيع Apple، للتجربة والفحص بس.
+      # التثبيت على آيفون حقيقي محتاج حساب Apple Developer وتوقيع.
+      - name: Build iOS without code signing
+        working-directory: flutter
+        run: flutter build ios --release --no-codesign
+      - name: Zip the app
+        shell: bash
+        run: |
+          cd flutter/build/ios/iphoneos
+          ditto -c -k --keepParent Runner.app "$GITHUB_WORKSPACE/ai-team-app-ios-unsigned.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-team-app-ios-unsigned
+          path: ai-team-app-ios-unsigned.zip
+          compression-level: 0
