@@ -184,6 +184,39 @@ def android(img):
                 n += 1
         if n:
             note(f"Android: {n} launcher icons replaced")
+        # Adaptive icon (API 26+): if the template generated one, the plain
+        # mipmap PNGs are ignored, so point it at a padded foreground on the
+        # same cream background as icon.png.
+        adaptive = os.path.join(main, "res", "mipmap-anydpi-v26",
+                                "ic_launcher.xml")
+        if os.path.exists(adaptive):
+            fg_sizes = {"mipmap-mdpi": 108, "mipmap-hdpi": 162,
+                        "mipmap-xhdpi": 216, "mipmap-xxhdpi": 324,
+                        "mipmap-xxxhdpi": 432}
+            for folder, size in fg_sizes.items():
+                inner = int(size * 0.72)
+                canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+                canvas.paste(img.resize((inner, inner), Image.LANCZOS),
+                             ((size - inner) // 2, (size - inner) // 2))
+                p = os.path.join(main, "res", folder,
+                                 "ic_launcher_foreground.png")
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                canvas.save(p)
+            write(os.path.join(main, "res", "values",
+                               "ic_launcher_background.xml"),
+                  '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+                  '    <color name="ic_launcher_background">#FFF6EA</color>\n'
+                  '</resources>\n')
+            write(adaptive,
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<adaptive-icon '
+                  'xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                  '    <background android:drawable='
+                  '"@color/ic_launcher_background"/>\n'
+                  '    <foreground android:drawable='
+                  '"@mipmap/ic_launcher_foreground"/>\n'
+                  '</adaptive-icon>\n')
+            note("Android: adaptive icon (cream bg + padded foreground)")
 
 
 def windows(img):
