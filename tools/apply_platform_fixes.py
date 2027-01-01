@@ -17,6 +17,14 @@ import plistlib
 import re
 import sys
 
+# Windows CI consoles default to cp1252, which cannot encode the checkmark
+# or Arabic text printed below. Force UTF-8 (never crash on a print).
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FL = os.path.join(ROOT, "flutter")
 NAME_EN = "AI Team"
@@ -26,7 +34,7 @@ done = []
 
 def note(msg):
     done.append(msg)
-    print("✔", msg)
+    print("[OK]", msg)
 
 
 def read(p):
@@ -42,7 +50,7 @@ def write(p, s):
 
 def edit_plist(path, fn, label):
     if not os.path.exists(path):
-        print("– skip (missing):", path)
+        print("- skip (missing):", path)
         return
     with open(path, "rb") as f:
         data = plistlib.load(f)
@@ -163,7 +171,7 @@ def android(img):
     write(os.path.join(main, "res", "values-ar", "strings.xml"),
           '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
           f'    <string name="app_name">{NAME_AR}</string>\n</resources>\n')
-    note("Android app_name: AI Team / فريق AI (values-ar)")
+    note("Android app_name: AI Team / Arabic name (values-ar)")
     sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96,
              "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
     if img is not None:
@@ -221,4 +229,4 @@ if __name__ == "__main__":
     windows(img)
     print(f"\n{len(done)} platform fixes applied.")
     if not done:
-        sys.exit("No platform folders found — run after flutter create.")
+        sys.exit("No platform folders found - run after flutter create.")
