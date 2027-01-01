@@ -18,7 +18,13 @@ var state = {
   ws: null,
   wsRetry: 0,
   wsTimer: null,
-  authMode: 'login'
+  authMode: 'login',
+  notifications: [],
+  notifUnread: 0,
+  tasks: [],
+  replying: false,
+  loggingOut: false,
+  readTimer: null
 };
 
 try { state.user = JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch (e) { state.user = null; }
@@ -72,6 +78,8 @@ var TEMPLATES = {
   leader: { label: 'القائد', desc: 'قائد واحد ينسّق ويوزّع العمل على الباقين.' },
   mention: { label: 'المنشن', desc: 'يرد فقط من تناديه بعلامة @.' },
   executor_reviewer: { label: 'منفّذ ومراجع', desc: 'الأول ينفّذ والثاني يراجع ويصحّح.' },
+  sequential: { label: 'بالتسلسل', desc: 'يرد المساعدون واحدًا بعد الآخر بالترتيب، وكلٌّ يبني على كلام من قبله.' },
+  debate: { label: 'مناظرة', desc: 'يتناقش المساعدون في الموضوع من زوايا مختلفة ثم يصلون إلى خلاصة.' },
   all: { label: 'الكل يرد', desc: 'كل المساعدين يردّون على كل رسالة.' }
 };
 var AGENT_TYPES = { api: 'API مباشر', bridge: 'جسر (Bridge)', demo: 'تجريبي (Demo)' };
@@ -127,11 +135,68 @@ function api(path, options) {
       }
       if (!res.ok) {
         var msg = (data && (data.error || data.message)) || ('حدث خطأ (' + res.status + ')');
-        throw new Error(msg);
+        var err = new Error(msg);
+        err.status = res.status;
+        throw err;
       }
       return data;
     });
   });
+}
+
+/* رفع ملف (multipart) مع نفس التوكن */
+function apiUpload(path, formData) {
+  var headers = {};
+  if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+  return fetch(path, { method: 'POST', headers: headers, body: formData })
+    .then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        if (text) { try { data = JSON.parse(text); } catch (e) { data = { error: text }; } }
+        if (!res.ok) {
+          var err = new Error((data && (data.error || data.message)) || ('حدث خطأ (' + res.status + ')'));
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+}
+
+/* جرّب مسارات بديلة عند 404/405 فقط (توافق مع عقود السيرفر) */
+function tryEndpoints(list) {
+  var i = 0;
+  function next() {
+    var item = list[i++];
+    var call = item.form
+      ? apiUpload(item.path, item.form)
+      : api(item.path, { method: item.method || 'GET', body: item.body });
+    return call.catch(function (err) {
+      if (i < list.length && (err.status === 404 || err.status === 405 || err.status === 501)) {
+        return next();
+      }
+      throw err;
+    });
+  }
+  return next();
+}
+
+function copyText(text, okMsg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(String(text)).then(function () {
+      toast(okMsg || 'تم نسخ الكود.', 'success');
+    }).catch(function () { toast('انسخ الكود يدويًا من فضلك.', 'error'); });
+  } else {
+    toast('انسخ الكود يدويًا من فضلك.', 'error');
+  }
+}
+
+function fmtSize(n) {
+  n = Number(n);
+  if (!n || isNaN(n)) return '';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return Math.round(n / 1024) + ' KB';
+  return (n / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
 /* ================= الدخول والتسجيل ================= */
@@ -181,17 +246,33 @@ function onAuthSubmit(ev) {
 }
 
 function logout(silent) {
-  state.token = '';
-  state.user = null;
-  state.agents = [];
-  state.conversations = [];
-  state.currentConversationId = null;
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
-  disconnectWs();
-  $('#appScreen').hidden = true;
-  $('#authScreen').hidden = false;
-  if (!silent) toast('تم تسجيل الخروج.');
+  if (state.loggingOut) return;
+  var hadToken = !!state.token;
+  state.loggingOut = true;
+  var finish = function () {
+    state.loggingOut = false;
+    state.token = '';
+    state.user = null;
+    state.agents = [];
+    state.conversations = [];
+    state.notifications = [];
+    state.notifUnread = 0;
+    state.tasks = [];
+    state.currentConversationId = null;
+    setReplying(false);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    disconnectWs();
+    $('#appScreen').hidden = true;
+    $('#authScreen').hidden = false;
+    if (!silent) toast('تم تسجيل الخروج.');
+  };
+  if (!hadToken || silent) { finish(); return; }
+  /* تسجيل خروج فعلي من السيرفر، ثم التنظيف المحلي مهما كانت النتيجة */
+  tryEndpoints([
+    { path: '/api/auth/logout', method: 'POST', body: {} },
+    { path: '/api/logout', method: 'POST', body: {} }
+  ]).then(finish, finish);
 }
 
 function enterApp() {
@@ -201,6 +282,7 @@ function enterApp() {
   loadMe().then(function () {
     connectWs();
     loadApprovals(true);
+    loadNotifications(true);
   });
 }
 
@@ -291,9 +373,18 @@ function handleWsEvent(ev) {
       clearStreamingFor(ev.message);
       hideTyping(ev.message.sender_name);
       appendMessage(ev.message);
+      if (!Object.keys(state.streaming).length) setReplying(false);
+      markConversationRead(state.currentConversationId, true);
     } else {
+      var conv = conversationById(ev.conversation_id);
+      if (conv) {
+        conv.unread_count = (Number(conv.unread_count) || 0) + 1;
+        renderConversations();
+      }
       toast('رسالة جديدة من ' + (ev.message.sender_name || 'مساعد'));
     }
+  } else if (ev.type === 'notification') {
+    onNotificationEvent(ev);
   } else if (ev.type === 'delta') {
     if (String(ev.conversation_id) === String(state.currentConversationId)) {
       appendDelta(ev);
@@ -308,6 +399,7 @@ function handleWsEvent(ev) {
     if (state.currentView === 'approvals') loadApprovals(false);
   } else if (ev.type === 'typing') {
     if (String(ev.conversation_id) === String(state.currentConversationId)) {
+      setReplying(true);
       showTyping(ev.agent_name);
     }
   }
@@ -322,16 +414,21 @@ function renderConversations() {
     var active = String(c.id) === String(state.currentConversationId);
     var tpl = TEMPLATES[c.template] ? TEMPLATES[c.template].label : (c.template || '');
     var count = convAgentIds(c).length;
+    var unread = active ? 0 : (Number(c.unread_count) || 0);
     return '<li><button type="button" class="side-item' + (active ? ' active' : '') +
       '" data-conv="' + esc(c.id) + '">' +
       '<span class="avatar">💬</span>' +
-      '<span class="grow"><span class="title">' + esc(c.title || 'محادثة') + '</span>' +
+      '<span class="grow"><span class="title' + (unread ? ' has-unread' : '') + '">' +
+      esc(c.title || 'محادثة') + '</span>' +
       '<span class="sub">' + esc(tpl) + (count ? ' · ' + count + ' مساعد' : '') + '</span></span>' +
+      (unread ? '<span class="badge unread-badge" title="غير مقروء">' +
+        (unread > 99 ? '99+' : unread) + '</span>' : '') +
       '</button></li>';
   }).join('');
   $all('[data-conv]', list).forEach(function (btn) {
     btn.addEventListener('click', function () { openConversation(btn.getAttribute('data-conv')); });
   });
+  renderTaskConvOptions();
 }
 
 function renderAgents() {
@@ -372,7 +469,9 @@ function switchView(view) {
     v.classList.toggle('active', v.id === 'view-' + view);
   });
   closeSidebarMobile();
-  if (view === 'schedule') loadSchedules();
+  if (view === 'notifications') loadNotifications(false);
+  else if (view === 'tasks') loadTasks();
+  else if (view === 'schedule') loadSchedules();
   else if (view === 'approvals') loadApprovals(false);
   else if (view === 'vault') loadVault();
   else if (view === 'activity') loadActivity();
@@ -393,6 +492,8 @@ function closeSidebarMobile() {
 function openConversation(id) {
   state.currentConversationId = id;
   state.streaming = {};
+  setReplying(false);
+  markConversationRead(id, false);
   renderConversations();
   switchView('chat');
   renderChatHead();
@@ -534,6 +635,7 @@ function sendMessage(ev) {
   api('/api/conversations/' + encodeURIComponent(state.currentConversationId) + '/messages', {
     method: 'POST', body: { text: text }
   }).then(function (data) {
+    setReplying(true);
     input.value = '';
     autoGrow(input);
     var msg = (data && data.message) || data;
@@ -543,6 +645,7 @@ function sendMessage(ev) {
       text: text, created_at: new Date().toISOString()
     });
   }).catch(function (err) {
+    setReplying(false);
     toast(err.message, 'error');
   }).finally(function () {
     btn.disabled = false;
@@ -1270,6 +1373,672 @@ function openVaultLog(id) {
   });
 }
 
+/* ================= إيقاف الرد + تعليم كمقروء ================= */
+
+function setReplying(on) {
+  state.replying = !!on;
+  var btn = $('#stopBtn');
+  if (btn) btn.hidden = !on || !state.currentConversationId;
+}
+
+function stopReply() {
+  var id = state.currentConversationId;
+  if (!id) return;
+  var btn = $('#stopBtn');
+  btn.disabled = true;
+  btn.textContent = 'جارٍ الإيقاف…';
+  api('/api/conversations/' + encodeURIComponent(id) + '/stop', {
+    method: 'POST', body: {}
+  }).then(function () {
+    Object.keys(state.streaming).forEach(function (k) {
+      if (state.streaming[k]) state.streaming[k].remove();
+    });
+    state.streaming = {};
+    hideTyping();
+    setReplying(false);
+    toast('تم إيقاف الرد.', 'success');
+  }).catch(function (err) {
+    toast(err.message, 'error');
+  }).finally(function () {
+    btn.disabled = false;
+    btn.textContent = '⏹ إيقاف';
+  });
+}
+
+function markConversationRead(id, debounce) {
+  if (!id) return;
+  var conv = conversationById(id);
+  if (conv && Number(conv.unread_count)) {
+    conv.unread_count = 0;
+    renderConversations();
+  }
+  var post = function () {
+    if (!state.token) return;
+    api('/api/conversations/' + encodeURIComponent(id) + '/read', {
+      method: 'POST', body: {}
+    }).catch(function () { /* تعليم القراءة لا يعطّل الواجهة */ });
+  };
+  if (debounce) {
+    clearTimeout(state.readTimer);
+    state.readTimer = setTimeout(post, 900);
+  } else {
+    post();
+  }
+}
+
+/* ================= الإشعارات ================= */
+
+function notifIsRead(n) {
+  return !!(n.read || n.is_read || n.read_at);
+}
+function renderNotifBadge() {
+  var badge = $('#notificationsBadge');
+  if (!badge) return;
+  badge.textContent = state.notifUnread > 99 ? '99+' : state.notifUnread;
+  badge.hidden = !state.notifUnread;
+}
+
+function loadNotifications(silent) {
+  var box = $('#notificationList');
+  if (!silent && box) box.innerHTML = '<p class="loading-note">جارٍ التحميل…</p>';
+  return api('/api/notifications').then(function (data) {
+    state.notifications = asArray(data, ['notifications', 'items']);
+    state.notifUnread = (data && data.unread_count != null)
+      ? Number(data.unread_count) || 0
+      : state.notifications.filter(function (n) { return !notifIsRead(n); }).length;
+    renderNotifBadge();
+    if (silent || !box) return;
+    if (!state.notifications.length) {
+      box.innerHTML = '<div class="empty-state">لا إشعارات بعد.<br>' +
+        'ستظهر هنا تنبيهات فريقك أولًا بأول.</div>';
+      return;
+    }
+    box.innerHTML = state.notifications.map(function (n, i) {
+      var title = n.title || n.text || n.body || n.message || 'إشعار جديد';
+      var body = (n.body && n.body !== title) ? n.body
+        : ((n.text && n.text !== title) ? n.text : '');
+      var unread = !notifIsRead(n);
+      return '<article class="card notif-item' + (unread ? ' unread' : '') +
+        '" data-notif="' + i + '" role="button" tabindex="0">' +
+        '<div class="card-head"><div class="grow" style="flex:1;min-width:0">' +
+        '<h3>' + esc(title) + '</h3>' +
+        '<p class="meta">' + esc(fmtDate(n.created_at)) +
+        (unread ? ' · غير مقروء' : '') + '</p></div>' +
+        (unread ? '<span class="notif-dot"></span>' : '') + '</div>' +
+        (body ? '<div class="body-text">' + esc(body) + '</div>' : '') +
+        '</article>';
+    }).join('');
+    $all('[data-notif]', box).forEach(function (el) {
+      var open = function () {
+        var n = state.notifications[Number(el.getAttribute('data-notif'))];
+        if (!n) return;
+        markNotificationRead(n);
+        if (n.conversation_id && conversationById(n.conversation_id)) {
+          openConversation(n.conversation_id);
+        }
+      };
+      el.addEventListener('click', open);
+      el.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); }
+      });
+    });
+  }).catch(function (err) {
+    if (!silent && box) box.innerHTML = '<div class="empty-state">' + esc(err.message) + '</div>';
+  });
+}
+
+function markNotificationRead(n) {
+  if (!n || notifIsRead(n)) return;
+  n.read = true;
+  n.is_read = true;
+  state.notifUnread = Math.max(0, state.notifUnread - 1);
+  renderNotifBadge();
+  if (state.currentView === 'notifications') loadNotifications(false);
+  if (n.id == null) return;
+  tryEndpoints([
+    { path: '/api/notifications/' + encodeURIComponent(n.id) + '/read', method: 'POST', body: {} },
+    { path: '/api/notifications/' + encodeURIComponent(n.id), method: 'PATCH', body: { read: true } }
+  ]).catch(function () { /* العداد المحلي اتحدّث خلاص */ });
+}
+
+function readAllNotifications() {
+  tryEndpoints([
+    { path: '/api/notifications/read-all', method: 'POST', body: {} },
+    { path: '/api/notifications/read_all', method: 'POST', body: {} }
+  ]).then(function () {
+    state.notifications.forEach(function (n) { n.read = true; n.is_read = true; });
+    state.notifUnread = 0;
+    renderNotifBadge();
+    toast('تم تعليم الإشعارات كمقروءة.', 'success');
+    if (state.currentView === 'notifications') loadNotifications(false);
+  }).catch(function (err) { toast(err.message, 'error'); });
+}
+
+function onNotificationEvent(ev) {
+  var n = ev.notification || ev;
+  state.notifUnread += 1;
+  renderNotifBadge();
+  var title = (n && (n.title || n.text || n.body || n.message)) || 'إشعار جديد';
+  toast(title);
+  if (state.currentView === 'notifications') loadNotifications(false);
+  else loadNotifications(true);
+}
+
+/* ================= الأعضاء والدعوات والانضمام ================= */
+
+function extractInviteCode(data) {
+  if (!data) return '';
+  return data.invite_code || data.code ||
+    (data.invite && (data.invite.code || data.invite.invite_code)) ||
+    (data.conversation && data.conversation.invite_code) || '';
+}
+
+function fetchInviteCode(convId) {
+  var base = '/api/conversations/' + encodeURIComponent(convId);
+  return tryEndpoints([
+    { path: base + '/invite-code', method: 'GET' },
+    { path: base + '/invite', method: 'GET' },
+    { path: base + '/invite-code', method: 'POST', body: {} },
+    { path: base + '/invite', method: 'POST', body: {} }
+  ]).then(extractInviteCode);
+}
+
+function memberRoleLabel(role) {
+  var r = String(role || 'member').toLowerCase();
+  if (r === 'owner') return 'صاحب المحادثة';
+  if (r === 'admin') return 'مشرف';
+  return 'عضو';
+}
+
+function openMembersModal() {
+  var conv = conversationById(state.currentConversationId);
+  if (!conv) { toast('اختر محادثة أولًا.', 'error'); return; }
+  var code = conv.invite_code || '';
+  var m = openModal('أعضاء المحادثة',
+    '<h3 class="section-title">الأعضاء</h3>' +
+    '<div id="membersBody" class="list-rows"><p class="loading-note">جارٍ التحميل…</p></div>' +
+    '<h3 class="section-title">دعوة عضو بالإيميل</h3>' +
+    '<form id="inviteForm" class="inline-form">' +
+    '<div class="field"><input id="inviteEmail" type="email" dir="ltr" ' +
+    'placeholder="name@example.com" aria-label="بريد العضو" required></div>' +
+    '<button type="submit" class="btn btn-primary">دعوة</button></form>' +
+    '<h3 class="section-title">كود الدعوة</h3>' +
+    '<p class="hint" style="color:var(--muted);font-size:13px;margin:0">' +
+    'شارك هذا الكود مع من تريد ضمّه للمحادثة.</p>' +
+    '<div class="invite-code-row">' +
+    '<div class="link-code" id="inviteCodeBox" dir="ltr">' + esc(code || '••••••') + '</div>' +
+    (code
+      ? '<button type="button" class="btn btn-primary" id="copyInviteBtn">نسخ كود الدعوة</button>'
+      : '<button type="button" class="btn btn-primary" id="showInviteBtn">عرض كود الدعوة</button>') +
+    '</div>' +
+    '<p class="form-error" id="membersError" hidden></p>');
+
+  var errEl = $('#membersError', m);
+  function showErr(err) { errEl.textContent = err.message; errEl.hidden = false; }
+
+  function loadMembers() {
+    api('/api/conversations/' + encodeURIComponent(conv.id) + '/members')
+      .then(function (data) {
+        var members = asArray(data, ['members', 'users', 'items']);
+        var found = extractInviteCode(data);
+        if (found && !code) {
+          code = found;
+          conv.invite_code = found;
+          $('#inviteCodeBox', m).textContent = found;
+        }
+        var box = $('#membersBody', m);
+        if (!box) return;
+        if (!members.length) {
+          box.innerHTML = '<p class="empty-note">لا أعضاء بعد.</p>';
+          return;
+        }
+        box.innerHTML = members.map(function (mem) {
+          var u = mem.user || mem;
+          var name = u.name || u.email || 'عضو';
+          var sub = [u.email, memberRoleLabel(mem.role || u.role)]
+            .filter(Boolean).join(' · ');
+          return '<div class="list-row"><span class="avatar">' + esc(initial(name)) +
+            '</span><span class="grow"><span class="title">' + esc(name) + '</span>' +
+            '<span class="sub" style="display:block">' + esc(sub) + '</span></span></div>';
+        }).join('');
+      })
+      .catch(function (err) {
+        var box = $('#membersBody', m);
+        if (box) box.innerHTML = '<p class="empty-note">' + esc(err.message) + '</p>';
+      });
+  }
+  loadMembers();
+
+  $('#inviteForm', m).addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var email = $('#inviteEmail', m).value.trim();
+    if (!email) return;
+    var btn = $('button[type="submit"]', m);
+    btn.disabled = true;
+    errEl.hidden = true;
+    var base = '/api/conversations/' + encodeURIComponent(conv.id);
+    tryEndpoints([
+      { path: base + '/members', method: 'POST', body: { email: email } },
+      { path: base + '/invite', method: 'POST', body: { email: email } }
+    ]).then(function () {
+      $('#inviteEmail', m).value = '';
+      toast('تمت دعوة العضو.', 'success');
+      loadMembers();
+    }).catch(showErr).finally(function () { btn.disabled = false; });
+  });
+
+  var copyBtn = $('#copyInviteBtn', m);
+  if (copyBtn) copyBtn.addEventListener('click', function () {
+    copyText(code, 'تم نسخ كود الدعوة.');
+  });
+  var showBtn = $('#showInviteBtn', m);
+  if (showBtn) showBtn.addEventListener('click', function () {
+    if (code) { copyText(code, 'تم نسخ كود الدعوة.'); return; }
+    showBtn.disabled = true;
+    fetchInviteCode(conv.id).then(function (found) {
+      if (!found) throw new Error('حدث خطأ');
+      code = found;
+      conv.invite_code = found;
+      $('#inviteCodeBox', m).textContent = found;
+      showBtn.textContent = 'نسخ كود الدعوة';
+      showBtn.disabled = false;
+    }).catch(function (err) {
+      showBtn.disabled = false;
+      showErr(err);
+    });
+  });
+}
+
+function openJoinModal() {
+  var m = openModal('انضمام بكود دعوة',
+    '<form id="joinForm">' +
+    '<div class="field"><label for="joinCode">كود الدعوة</label>' +
+    '<input id="joinCode" type="text" dir="ltr" placeholder="الصق كود الدعوة هنا" required></div>' +
+    '<p class="form-error" id="joinError" hidden></p>' +
+    '<div class="modal-foot"><button type="submit" class="btn btn-primary">انضمام</button>' +
+    '<button type="button" class="btn btn-ghost" data-close2>إلغاء</button></div></form>');
+  $('[data-close2]', m).addEventListener('click', closeModal);
+  $('#joinForm', m).addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var code = $('#joinCode', m).value.trim();
+    if (!code) return;
+    var btn = $('button[type="submit"]', m);
+    btn.disabled = true;
+    var body = { code: code, invite_code: code };
+    tryEndpoints([
+      { path: '/api/conversations/join', method: 'POST', body: body },
+      { path: '/api/conversations/join-by-code', method: 'POST', body: body },
+      { path: '/api/invites/join', method: 'POST', body: body }
+    ]).then(function (data) {
+      var conv = (data && data.conversation) || data;
+      closeModal();
+      toast('تم الانضمام إلى المحادثة.', 'success');
+      return loadMe().then(function () {
+        var id = (conv && conv.id) || (data && data.conversation_id);
+        if (id && conversationById(id)) openConversation(id);
+      });
+    }).catch(function (err) {
+      var errEl = $('#joinError', m);
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+      btn.disabled = false;
+    });
+  });
+}
+
+/* ================= ملاحظات المعرفة ================= */
+
+function openNotesModal() {
+  var conv = conversationById(state.currentConversationId);
+  if (!conv) { toast('اختر محادثة أولًا.', 'error'); return; }
+  var base = '/api/conversations/' + encodeURIComponent(conv.id) + '/notes';
+  var m = openModal('ملاحظات المعرفة',
+    '<p style="margin-top:0;color:var(--muted)">' +
+    'معلومات ثابتة يعرفها الفريق عن هذه المحادثة.</p>' +
+    '<div id="notesBody" class="list-rows"><p class="loading-note">جارٍ التحميل…</p></div>' +
+    '<form id="noteForm" class="inline-form">' +
+    '<div class="field"><textarea id="noteText" rows="2" ' +
+    'placeholder="اكتب ملاحظة مهمة للفريق…" required></textarea></div>' +
+    '<button type="submit" class="btn btn-primary">حفظ الملاحظة</button></form>');
+
+  function loadNotes() {
+    api(base).then(function (data) {
+      var notes = asArray(data, ['notes', 'items']);
+      var box = $('#notesBody', m);
+      if (!box) return;
+      if (!notes.length) {
+        box.innerHTML = '<p class="empty-note">لا ملاحظات بعد. ' +
+          'أضف أول ملاحظة معرفة لهذه المحادثة.</p>';
+        return;
+      }
+      box.innerHTML = notes.map(function (n) {
+        var text = n.text || n.content || n.body || '';
+        var who = n.author_name || n.sender_name || n.created_by_name || '';
+        return '<div class="list-row"><span class="grow">' +
+          '<span class="body-text">' + esc(text) + '</span>' +
+          '<span class="sub" style="display:block">' +
+          esc([who, fmtDate(n.created_at)].filter(Boolean).join(' · ')) + '</span></span>' +
+          '<button type="button" class="btn btn-danger btn-sm" data-note-delete="' +
+          esc(n.id) + '">حذف</button></div>';
+      }).join('');
+      $all('[data-note-delete]', box).forEach(function (b) {
+        b.addEventListener('click', function () {
+          confirmModal('حذف الملاحظة', 'ستُحذف هذه الملاحظة نهائيًا. متأكد؟', 'حذف نهائي')
+            .then(function (ok) {
+              if (!ok) return;
+              var noteId = b.getAttribute('data-note-delete');
+              tryEndpoints([
+                { path: base + '/' + encodeURIComponent(noteId), method: 'DELETE' },
+                { path: '/api/notes/' + encodeURIComponent(noteId), method: 'DELETE' }
+              ]).then(function () {
+                toast('تم حذف الملاحظة.', 'success');
+                openNotesModal();
+              }).catch(function (err) { toast(err.message, 'error'); });
+            });
+        });
+      });
+    }).catch(function (err) {
+      var box = $('#notesBody', m);
+      if (box) box.innerHTML = '<p class="empty-note">' + esc(err.message) + '</p>';
+    });
+  }
+  loadNotes();
+
+  $('#noteForm', m).addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var text = $('#noteText', m).value.trim();
+    if (!text) return;
+    var btn = $('button[type="submit"]', m);
+    btn.disabled = true;
+    api(base, { method: 'POST', body: { text: text, content: text } })
+      .then(function () {
+        $('#noteText', m).value = '';
+        toast('تم حفظ الملاحظة.', 'success');
+        loadNotes();
+      })
+      .catch(function (err) { toast(err.message, 'error'); })
+      .finally(function () { btn.disabled = false; });
+  });
+}
+
+/* ================= ملفات المحادثة ================= */
+
+function fileName(f) {
+  return f.name || f.filename || f.original_name || f.file_name || 'ملف';
+}
+
+function uploadFile(file) {
+  var convId = state.currentConversationId;
+  if (!convId) { toast('اختر محادثة أولًا.', 'error'); return Promise.resolve(); }
+  if (!file) return Promise.resolve();
+  toast('جارٍ رفع الملف…');
+  return file.arrayBuffer().then(function (buf) {
+    var bytes = new Uint8Array(buf), bin = '';
+    for (var i = 0; i < bytes.length; i += 32768)
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+    return api('/api/files', { method: 'POST', body: {
+      name: file.name, conversation_id: Number(convId), data_base64: btoa(bin) } });
+  }).then(function () {
+    toast('تم رفع الملف.', 'success');
+    if ($('#filesBody')) loadFilesInto($('#filesBody'));
+  }).catch(function (err) { toast(err.message, 'error'); });
+}
+
+function downloadFile(f) {
+  var url = f.download_url || f.url || '';
+  var name = fileName(f);
+  var save = function (blob) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  };
+  var headers = {};
+  if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+  var convId = state.currentConversationId;
+  var candidates = url ? [url] : [
+    '/api/files/' + encodeURIComponent(f.id) + '/download',
+    '/api/conversations/' + encodeURIComponent(convId) + '/files/' +
+      encodeURIComponent(f.id) + '/download'
+  ];
+  var i = 0;
+  (function next() {
+    fetch(candidates[i], { headers: headers }).then(function (res) {
+      if (!res.ok) throw new Error('حدث خطأ (' + res.status + ')');
+      return res.blob();
+    }).then(save).catch(function (err) {
+      i += 1;
+      if (i < candidates.length) next();
+      else toast(err.message, 'error');
+    });
+  })();
+}
+
+function loadFilesInto(box) {
+  var convId = state.currentConversationId;
+  if (!box || !convId) return;
+  box.innerHTML = '<p class="loading-note">جارٍ التحميل…</p>';
+  api('/api/files?conversation_id=' + encodeURIComponent(convId))
+    .then(function (data) {
+      var files = asArray(data, ['files', 'items']);
+      if (!document.body.contains(box)) return;
+      if (!files.length) {
+        box.innerHTML = '<p class="empty-note">لا ملفات بعد. ' +
+          'ارفع أول ملف لهذه المحادثة.</p>';
+        return;
+      }
+      box.innerHTML = files.map(function (f, i) {
+        var sub = [fmtSize(f.size || f.size_bytes), fmtDate(f.created_at),
+          f.uploaded_by_name || f.sender_name || ''].filter(Boolean).join(' · ');
+        return '<div class="list-row"><span class="avatar">📄</span>' +
+          '<span class="grow"><span class="title">' + esc(fileName(f)) + '</span>' +
+          '<span class="sub" style="display:block">' + esc(sub) + '</span></span>' +
+          '<button type="button" class="btn btn-soft btn-sm" data-file-download="' +
+          i + '">تنزيل</button></div>';
+      }).join('');
+      $all('[data-file-download]', box).forEach(function (b) {
+        b.addEventListener('click', function () {
+          downloadFile(files[Number(b.getAttribute('data-file-download'))]);
+        });
+      });
+    })
+    .catch(function (err) {
+      if (document.body.contains(box)) {
+        box.innerHTML = '<p class="empty-note">' + esc(err.message) + '</p>';
+      }
+    });
+}
+
+function openFilesModal() {
+  var conv = conversationById(state.currentConversationId);
+  if (!conv) { toast('اختر محادثة أولًا.', 'error'); return; }
+  var m = openModal('ملفات المحادثة',
+    '<div id="filesBody" class="list-rows"></div>' +
+    '<button type="button" class="btn btn-primary" id="uploadFileBtn">📎 رفع ملف</button>');
+  loadFilesInto($('#filesBody', m));
+  $('#uploadFileBtn', m).addEventListener('click', function () {
+    $('#fileInput').click();
+  });
+}
+
+/* ================= لوحة المهام ================= */
+
+function renderTaskConvOptions() {
+  var sel = $('#taskConv');
+  if (!sel) return;
+  var current = sel.value || state.currentConversationId || '';
+  sel.innerHTML = '<option value="">بدون محادثة</option>' +
+    state.conversations.map(function (c) {
+      return '<option value="' + esc(c.id) + '">' + esc(c.title || 'محادثة') + '</option>';
+    }).join('');
+  sel.value = current;
+  if (!sel.value && state.currentConversationId) sel.value = state.currentConversationId;
+}
+
+function taskStatusKey(t) {
+  var s = String(t.status || 'open').toLowerCase();
+  if (['done', 'completed', 'complete', 'closed'].indexOf(s) !== -1) return 'done';
+  if (['claimed', 'in_progress', 'doing', 'working'].indexOf(s) !== -1) return 'doing';
+  return 'open';
+}
+
+function loadTasks() {
+  var board = $('#taskBoard');
+  if (!board) return;
+  renderTaskConvOptions();
+  board.innerHTML = '<p class="loading-note">جارٍ التحميل…</p>';
+  api('/api/tasks').then(function (data) {
+    state.tasks = asArray(data, ['tasks', 'items']);
+    renderTasks();
+  }).catch(function (err) {
+    board.innerHTML = '<div class="empty-state">' + esc(err.message) + '</div>';
+  });
+}
+
+function renderTasks() {
+  var board = $('#taskBoard');
+  if (!board) return;
+  var cols = [
+    { key: 'open', label: 'جديدة' },
+    { key: 'doing', label: 'قيد التنفيذ' },
+    { key: 'done', label: 'منجزة' }
+  ];
+  board.innerHTML = cols.map(function (col) {
+    var items = state.tasks.filter(function (t) { return taskStatusKey(t) === col.key; });
+    var cards = items.length ? items.map(function (t) {
+      var conv = t.conversation_id ? conversationById(t.conversation_id) : null;
+      var claimedBy = t.claimed_by_name || t.assignee_name || t.owner_name || '';
+      var createdBy = t.created_by_name || t.creator_name || '';
+      var meta = [
+        conv ? 'محادثة: ' + (conv.title || '') : '',
+        claimedBy ? 'تولّاها: ' + claimedBy : '',
+        createdBy ? 'أنشأها: ' + createdBy : '',
+        fmtDate(t.created_at)
+      ].filter(Boolean).join(' · ');
+      var actions = '';
+      if (col.key === 'open') {
+        actions = '<button type="button" class="btn btn-soft btn-sm" data-task-claim="' +
+          esc(t.id) + '">تولّي المهمة</button>' +
+          '<button type="button" class="btn btn-success btn-sm" data-task-done="' +
+          esc(t.id) + '">إنجاز</button>';
+      } else if (col.key === 'doing') {
+        actions = '<button type="button" class="btn btn-success btn-sm" data-task-done="' +
+          esc(t.id) + '">إنجاز</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-task-reopen="' +
+          esc(t.id) + '">إعادة فتح</button>';
+      } else {
+        actions = '<button type="button" class="btn btn-ghost btn-sm" data-task-reopen="' +
+          esc(t.id) + '">إعادة فتح</button>';
+      }
+      return '<article class="card task-card' + (col.key === 'done' ? ' done' : '') + '">' +
+        '<h4>' + esc(t.title || 'مهمة') + '</h4>' +
+        (t.description ? '<div class="body-text">' + esc(t.description) + '</div>' : '') +
+        (meta ? '<p class="meta">' + esc(meta) + '</p>' : '') +
+        '<div class="actions">' + actions + '</div></article>';
+    }).join('') : '<p class="task-empty">لا مهام هنا.</p>';
+    return '<div class="task-col"><h3>' + col.label +
+      ' <span class="count">' + items.length + '</span></h3>' + cards + '</div>';
+  }).join('');
+  $all('[data-task-claim]', board).forEach(function (b) {
+    b.addEventListener('click', function () {
+      updateTask(b.getAttribute('data-task-claim'),
+        { status: 'in_progress', action: 'claim' });
+    });
+  });
+  $all('[data-task-done]', board).forEach(function (b) {
+    b.addEventListener('click', function () {
+      updateTask(b.getAttribute('data-task-done'),
+        { status: 'done', action: 'complete' });
+    });
+  });
+  $all('[data-task-reopen]', board).forEach(function (b) {
+    b.addEventListener('click', function () {
+      updateTask(b.getAttribute('data-task-reopen'),
+        { status: 'open', action: 'reopen' });
+    });
+  });
+}
+
+function updateTask(id, body) {
+  api('/api/tasks/' + encodeURIComponent(id), { method: 'PATCH', body: body })
+    .then(function () {
+      toast('تم تحديث المهمة.', 'success');
+      loadTasks();
+    })
+    .catch(function (err) { toast(err.message, 'error'); });
+}
+
+function onTaskSubmit(ev) {
+  ev.preventDefault();
+  var title = $('#taskTitle').value.trim();
+  if (!title) return;
+  var convVal = $('#taskConv').value;
+  var body = {
+    title: title,
+    description: $('#taskDesc').value.trim() || null,
+    conversation_id: convVal
+      ? (isNaN(Number(convVal)) ? convVal : Number(convVal)) : null
+  };
+  var btn = $('#taskForm button[type="submit"]');
+  btn.disabled = true;
+  api('/api/tasks', { method: 'POST', body: body }).then(function () {
+    $('#taskTitle').value = '';
+    $('#taskDesc').value = '';
+    toast('تمت إضافة المهمة.', 'success');
+    loadTasks();
+  }).catch(function (err) {
+    toast(err.message, 'error');
+  }).finally(function () { btn.disabled = false; });
+}
+
+/* ================= تغيير كلمة المرور ================= */
+
+function openPasswordModal() {
+  var m = openModal('تغيير كلمة المرور',
+    '<form id="passwordForm">' +
+    '<div class="field"><label for="pwCurrent">كلمة المرور الحالية</label>' +
+    '<input id="pwCurrent" type="password" autocomplete="current-password" required></div>' +
+    '<div class="field"><label for="pwNew">كلمة المرور الجديدة</label>' +
+    '<input id="pwNew" type="password" autocomplete="new-password" required></div>' +
+    '<div class="field"><label for="pwConfirm">تأكيد كلمة المرور الجديدة</label>' +
+    '<input id="pwConfirm" type="password" autocomplete="new-password" required></div>' +
+    '<p class="form-error" id="pwError" hidden></p>' +
+    '<div class="modal-foot"><button type="submit" class="btn btn-primary">حفظ كلمة المرور</button>' +
+    '<button type="button" class="btn btn-ghost" data-close2>إلغاء</button></div></form>');
+  $('[data-close2]', m).addEventListener('click', closeModal);
+  $('#passwordForm', m).addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var errEl = $('#pwError', m);
+    var current = $('#pwCurrent', m).value;
+    var next = $('#pwNew', m).value;
+    if (next !== $('#pwConfirm', m).value) {
+      errEl.textContent = 'كلمتا المرور غير متطابقتين.';
+      errEl.hidden = false;
+      return;
+    }
+    var btn = $('button[type="submit"]', m);
+    btn.disabled = true;
+    var body = {
+      current_password: current, old_password: current,
+      new_password: next, password: next
+    };
+    tryEndpoints([
+      { path: '/api/auth/change-password', method: 'POST', body: body },
+      { path: '/api/me/change-password', method: 'POST', body: body },
+      { path: '/api/auth/password', method: 'POST', body: body }
+    ]).then(function () {
+      closeModal();
+      toast('تم تغيير كلمة المرور.', 'success');
+    }).catch(function (err) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+      btn.disabled = false;
+    });
+  });
+}
+
 /* ================= النشاط والبحث ================= */
 
 function loadActivity() {
@@ -1346,6 +2115,22 @@ function init() {
   setAuthMode('login');
 
   $('#logoutBtn').addEventListener('click', function () { logout(false); });
+  $('#passwordBtn').addEventListener('click', openPasswordModal);
+  $('#joinCodeBtn').addEventListener('click', openJoinModal);
+  $('#membersBtn').addEventListener('click', openMembersModal);
+  $('#notesBtn').addEventListener('click', openNotesModal);
+  $('#filesBtn').addEventListener('click', openFilesModal);
+  $('#stopBtn').addEventListener('click', stopReply);
+  $('#attachBtn').addEventListener('click', function () {
+    if (!state.currentConversationId) { toast('اختر محادثة أولًا.', 'error'); return; }
+    $('#fileInput').click();
+  });
+  $('#fileInput').addEventListener('change', function (ev) {
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (file) uploadFile(file);
+  });
+  $('#taskForm').addEventListener('submit', onTaskSubmit);
   $('#openSidebar').addEventListener('click', openSidebarMobile);
   $('#closeSidebar').addEventListener('click', closeSidebarMobile);
   $('#sidebarOverlay').addEventListener('click', closeSidebarMobile);
@@ -1366,6 +2151,10 @@ function init() {
       if (action === 'new-conversation') openConversationModal();
       else if (action === 'refresh-approvals') loadApprovals(false);
       else if (action === 'refresh-activity') loadActivity();
+      else if (action === 'refresh-notifications') loadNotifications(false);
+      else if (action === 'read-all-notifications') readAllNotifications();
+      else if (action === 'refresh-tasks') loadTasks();
+      else if (action === 'change-password') openPasswordModal();
     });
   });
 

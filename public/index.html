@@ -64,6 +64,7 @@
           <h2>المحادثات</h2>
           <button type="button" id="newConversationBtn" class="btn btn-primary btn-sm">+ محادثة جديدة</button>
         </div>
+        <button type="button" id="joinCodeBtn" class="btn btn-soft btn-sm btn-block side-join">انضمام بكود دعوة</button>
         <ul id="conversationList" class="side-list"></ul>
         <p id="conversationEmpty" class="empty-note" hidden>لا توجد محادثات بعد. أنشئ أول محادثة جماعية.</p>
       </div>
@@ -86,6 +87,7 @@
           <small id="userEmail" dir="ltr">—</small>
         </span>
       </div>
+      <button type="button" id="passwordBtn" class="icon-btn" title="تغيير كلمة المرور" aria-label="تغيير كلمة المرور">🔑</button>
       <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">خروج</button>
     </div>
   </aside>
@@ -97,6 +99,8 @@
         <button type="button" class="tab active" data-view="chat">المحادثة</button>
         <button type="button" class="tab" data-view="schedule">الجدولة</button>
         <button type="button" class="tab" data-view="approvals">الموافقات <span id="approvalsBadge" class="badge" hidden>0</span></button>
+        <button type="button" class="tab" data-view="notifications">الإشعارات <span id="notificationsBadge" class="badge" hidden>0</span></button>
+        <button type="button" class="tab" data-view="tasks">المهام</button>
         <button type="button" class="tab" data-view="vault">الخزنة</button>
         <button type="button" class="tab" data-view="activity">النشاط</button>
         <button type="button" class="tab" data-view="search">البحث</button>
@@ -120,6 +124,11 @@
             <span id="chatTemplate" class="chip"></span>
           </div>
           <div id="chatAgents" class="chat-agents"></div>
+          <div class="chat-actions">
+            <button type="button" id="membersBtn" class="btn btn-soft btn-sm">👥 الأعضاء</button>
+            <button type="button" id="notesBtn" class="btn btn-soft btn-sm">📝 الملاحظات</button>
+            <button type="button" id="filesBtn" class="btn btn-soft btn-sm">📁 الملفات</button>
+          </div>
         </div>
 
         <div id="messageList" class="message-list" aria-live="polite"></div>
@@ -130,10 +139,45 @@
             <div id="mentionMenu" class="mention-menu" hidden></div>
             <textarea id="composerInput" rows="1" placeholder="اكتب رسالتك… استخدم @ لمناداة مساعد بعينه"></textarea>
           </div>
+          <input type="file" id="fileInput" hidden>
+          <button type="button" id="attachBtn" class="btn btn-soft" title="إرفاق ملف" aria-label="إرفاق ملف">📎</button>
+          <button type="button" id="stopBtn" class="btn btn-danger" hidden>⏹ إيقاف</button>
           <button type="button" id="mentionBtn" class="btn btn-soft" title="مناداة مساعد">@</button>
           <button type="submit" id="sendBtn" class="btn btn-primary">إرسال</button>
         </form>
       </div>
+    </section>
+
+    <!-- الإشعارات -->
+    <section id="view-notifications" class="view">
+      <div class="view-head">
+        <div><h2>الإشعارات</h2><p>تنبيهات الرسائل والدعوات والمهام والموافقات.</p></div>
+        <div class="head-actions">
+          <button type="button" class="btn btn-soft" data-action="read-all-notifications">تعليم الكل كمقروء</button>
+          <button type="button" class="btn btn-soft" data-action="refresh-notifications">تحديث</button>
+        </div>
+      </div>
+      <div id="notificationList" class="cards"></div>
+    </section>
+
+    <!-- المهام -->
+    <section id="view-tasks" class="view">
+      <div class="view-head">
+        <div><h2>لوحة المهام</h2><p>مهام الفريق: أضف مهمة، تولَّها، ثم علّمها كمنجزة.</p></div>
+        <button type="button" class="btn btn-soft" data-action="refresh-tasks">تحديث</button>
+      </div>
+      <form id="taskForm" class="card task-form">
+        <div class="grid-2">
+          <div class="field"><label for="taskTitle">عنوان المهمة</label>
+            <input id="taskTitle" type="text" placeholder="مثال: كتابة تقرير الأسبوع" required></div>
+          <div class="field"><label for="taskConv">المحادثة</label>
+            <select id="taskConv"></select></div>
+        </div>
+        <div class="field"><label for="taskDesc">وصف المهمة (اختياري)</label>
+          <input id="taskDesc" type="text" placeholder="تفاصيل سريعة عن المطلوب"></div>
+        <button type="submit" class="btn btn-primary">+ إضافة المهمة</button>
+      </form>
+      <div id="taskBoard" class="task-board"></div>
     </section>
 
     <!-- الجدولة -->
@@ -167,7 +211,10 @@
     <section id="view-activity" class="view">
       <div class="view-head">
         <div><h2>سجل النشاط</h2><p>أحدث ما حدث في حسابك وفريقك.</p></div>
-        <button type="button" class="btn btn-soft" data-action="refresh-activity">تحديث</button>
+        <div class="head-actions">
+          <button type="button" class="btn btn-soft" data-action="change-password">🔑 تغيير كلمة المرور</button>
+          <button type="button" class="btn btn-soft" data-action="refresh-activity">تحديث</button>
+        </div>
       </div>
       <div id="activityList" class="cards"></div>
     </section>

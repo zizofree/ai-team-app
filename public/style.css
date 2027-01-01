@@ -382,3 +382,68 @@ button,input,select,textarea{font:inherit; color:inherit}
   .auth-card{padding:26px 20px}
   .msg{max-width:100%}
 }
+
+/* ===== إشعارات / مهام / أعضاء / ملاحظات / ملفات ===== */
+.side-join{margin-bottom:9px}
+.head-actions{display:flex; gap:8px; flex-wrap:wrap}
+.chat-actions{display:flex; gap:6px; flex-wrap:wrap}
+.side-item .unread-badge{margin-inline-start:auto}
+.side-item .title.has-unread{font-weight:800}
+.composer #stopBtn{font-weight:700}
+.notif-item{cursor:pointer; text-align:start; width:100%}
+.notif-item.unread{border-inline-start:4px solid var(--primary); background:var(--primary-soft)}
+.notif-item .notif-dot{
+  width:10px; height:10px; border-radius:50%; background:var(--primary);
+  flex:none; margin-top:6px;
+}
+.task-form{max-width:860px; margin-bottom:16px}
+.task-form .field{margin-bottom:10px}
+.task-board{
+  display:grid; grid-template-columns:repeat(3,1fr); gap:14px;
+  align-items:start; max-width:1100px;
+}
+.task-col{
+  background:var(--surface-2); border:1px solid var(--border);
+  border-radius:var(--radius); padding:12px; min-height:120px;
+}
+.task-col h3{font-size:14.5px; margin-bottom:10px; display:flex; align-items:center; gap:7px}
+.task-col .count{
+  background:var(--surface); border:1px solid var(--border); color:var(--muted);
+  border-radius:999px; min-width:22px; height:22px; padding:0 6px;
+  display:inline-flex; align-items:center; justify-content:center; font-size:12px;
+}
+.task-card{margin-bottom:10px; padding:13px 14px}
+.task-card:last-child{margin-bottom:0}
+.task-card h4{margin:0; font-size:14.5px; line-height:1.45}
+.task-card.done h4{text-decoration:line-through; color:var(--muted)}
+.task-empty{color:var(--muted); font-size:13px; text-align:center; padding:16px 6px}
+.list-rows{display:flex; flex-direction:column; gap:8px; margin-bottom:14px}
+.list-row{
+  display:flex; align-items:center; gap:10px; border:1px solid var(--border);
+  border-radius:11px; padding:9px 12px; background:var(--bg);
+}
+.list-row .grow{flex:1; min-width:0}
+.list-row .title{font-weight:600; font-size:14px; word-break:break-word}
+.list-row .sub{color:var(--muted); font-size:12.5px; word-break:break-word}
+.list-row .body-text{white-space:pre-wrap; word-break:break-word; font-size:14px}
+.inline-form{display:flex; gap:8px; align-items:flex-start; flex-wrap:wrap}
+.inline-form .field{flex:1; min-width:180px; margin-bottom:0}
+.inline-form textarea,.inline-form input{
+  width:100%; border:1px solid var(--border); border-radius:10px;
+  padding:10px 12px; background:var(--surface); outline:none; resize:vertical;
+}
+.inline-form textarea:focus,.inline-form input:focus{
+  border-color:var(--primary); box-shadow:0 0 0 3px var(--primary-soft);
+}
+.invite-code-row{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:10px 0}
+.invite-code-row .link-code{flex:1; margin:0; min-width:160px; font-size:17px}
+.modal .section-title{font-size:14.5px; margin:16px 0 9px}
+.modal .section-title:first-child{margin-top:0}
+@media (max-width:860px){
+  .task-board{grid-template-columns:1fr}
+  .chat-actions{width:100%}
+  .chat-actions .btn{flex:1}
+  .composer{gap:6px}
+  .composer .btn{padding:8px 11px}
+  .head-actions .btn{flex:1}
+}
