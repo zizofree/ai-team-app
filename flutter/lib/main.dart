@@ -2,6 +2,8 @@
 // بيكلم نفس الـbackend: REST + WebSocket (/ws?token=...)
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -15,6 +17,25 @@ Future<void> setLang(String v) async {
   final p = await SharedPreferences.getInstance();
   await p.setString('lang', v);
 }
+
+final themeNotifier = ValueNotifier<ThemeMode>(ThemeMode.light);
+Future<void> setDark(bool dark) async {
+  themeNotifier.value = dark ? ThemeMode.dark : ThemeMode.light;
+  final p = await SharedPreferences.getInstance();
+  await p.setBool('darkMode', dark);
+}
+
+Widget themeButton() => ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeNotifier,
+      builder: (_, mode, __) => IconButton(
+        tooltip:
+            mode == ThemeMode.dark ? t('الوضع النهاري') : t('الوضع الليلي'),
+        icon: Icon(mode == ThemeMode.dark
+            ? Icons.light_mode_outlined
+            : Icons.dark_mode_outlined),
+        onPressed: () => setDark(mode != ThemeMode.dark),
+      ),
+    );
 
 Widget langButton() => ValueListenableBuilder<String>(
       valueListenable: langNotifier,
@@ -273,12 +294,92 @@ const _en = <String, String>{
   'اختار الطريقة الأسهل ليك.': 'Pick whichever way is easier for you.',
   'تجريبي للتجربة من غير أي ربط.':
       'A demo for trying things out, no connection needed.',
-  '، ': ', '
+  'المظهر': 'Appearance',
+  'الوضع الليلي': 'Dark mode',
+  'الوضع النهاري': 'Light mode',
+  'تعديل': 'Edit',
+  'متأكد إنك عايز تحذف؟': 'Are you sure you want to delete this?',
+  'أيوه، احذف': 'Yes, delete',
+  'اتحذف': 'Deleted',
+  'اتحفظ': 'Saved',
+  'تعديل المحادثة': 'Edit conversation',
+  'تعديل المهمة': 'Edit task',
+  'تعديل الملاحظة': 'Edit note',
+  'تعديل الجدولة': 'Edit schedule',
+  'تعديل السر': 'Edit secret',
+  'تعديل الـAI': 'Edit AI',
+  'إعادة تسمية الملف': 'Rename file',
+  'اسم الملف': 'File name',
+  'القيمة الجديدة (سيبها فاضية لو مش هتغيرها)':
+      'New value (leave empty to keep it)',
+  'مفعّلة': 'Enabled',
+  'مالك': 'Owner',
+  'أدمن': 'Admin',
+  'إزالة العضو': 'Remove member',
+  'تغيير الدور': 'Change role',
+  'إضافة عضو بالإيميل': 'Add member by email',
+  'نسخ الكود': 'Copy code',
+  'نسخ الرابط': 'Copy link',
+  'مشاركة الدعوة': 'Share invite',
+  'اتنسخ نص الدعوة، الصقه في أي مكان عشان تشاركه':
+      'Invite text copied — paste it anywhere to share',
+  'انضم لمحادثة فريق الـAI': 'Join my AI Team conversation',
+  'الصق الكود أو رابط الدعوة': 'Paste the code or invite link',
+  'النموذج': 'Model',
+  'النموذج الافتراضي الصحيح': 'Correct default model',
+  'سيبه زي ما هو إلا لو متأكد من اسم نموذج تاني عند المزود':
+      'Leave it as is unless you are sure of another model name at the provider',
+  'تحذير: النموذج ده مش الافتراضي للخدمة دي، والمزود ممكن يرفضه ويرجع خطأ. اتأكد من الاسم من حسابك عند المزود.':
+      'Warning: this is not the default model for this service, and the provider may reject it. Check the name in your provider account.',
+  'الخدمة دي ملهاش نموذج افتراضي، لازم تكتب اسم النموذج من حسابك عند المزود':
+      'This service has no default model — enter the model name from your provider account',
+  'اسم النموذج شكله غلط (فيه مسافات)، انسخه زي ما هو من عند المزود':
+      'The model name looks wrong (it has spaces) — copy it exactly from the provider',
+  'اختبار الاتصال': 'Test connection',
+  'مفتاح API جديد (اختياري، سيبه فاضي لو مش هتغيره)':
+      'New API key (optional, leave empty to keep it)',
+  'مش قادر أوصل للسيرفر، اتأكد إنه شغال وإن عنوانه صح في الإعدادات':
+      'Cannot reach the server — make sure it is running and its address is correct in Settings',
+  'بيانات الدخول أو المفتاح غلط، راجعهم وحاول تاني':
+      'Wrong credentials or key — check them and try again',
+  'المزود رفض النموذج ده، راجع اسم النموذج أو ارجع للنموذج الافتراضي':
+      'The provider rejected this model — check the model name or go back to the default',
+  'طلبات كتير بسرعة، استنى شوية وحاول تاني':
+      'Too many requests — wait a bit and try again',
+  'مالكش صلاحية تعمل كده': 'You do not have permission to do that',
+  'الحاجة دي مش موجودة أو اتحذفت': 'This item does not exist or was deleted',
+  'حصل خطأ، حاول تاني': 'Something went wrong, please try again',
+  'اسم الـAI': 'AI name',
+  'مشاركة المحادثة': 'Share conversation',
+  'دعوة': 'Invite',
+  '، ': ', ',
+  'عنوان السيرفر (IP الكمبيوتر)': 'Server address (computer IP)',
+  'حط IP الكمبيوتر اللي شغال عليه السيرفر، ولازم الموبايل والكمبيوتر يكونوا على نفس شبكة الواي فاي':
+      'Enter the IP of the computer running the server — phone and computer must be on the same Wi-Fi network',
+  'فحص الاتصال': 'Check connection',
+  'بيفحص الاتصال…': 'Checking connection…',
+  'الاتصال تمام، السيرفر واصل': 'Connected — the server is reachable',
+  'العنوان بيرد بس مش متأكد إنه سيرفر فريق الـAI، راجع الـIP والبورت':
+      'That address responds but may not be the AI Team server — check the IP and port',
+  'اكتب عنوان السيرفر الأول، مثال: http://192.168.1.10:8790':
+      'Enter the server address first, e.g. http://192.168.1.10:8790',
+  'اكتب عنوان السيرفر الأول، مثال: http://localhost:8790':
+      'Enter the server address first, e.g. http://localhost:8790',
+  'localhost مش هيشتغل على الموبايل، حط IP الكمبيوتر على نفس الواي فاي، مثال: http://192.168.1.10:8790':
+      'localhost will not work on the phone — use the computer IP on the same Wi-Fi, e.g. http://192.168.1.10:8790',
+  'عنوان السيرفر شكله غلط، اكتبه زي المثال: http://192.168.1.10:8790':
+      'The server address looks wrong — write it like this example: http://192.168.1.10:8790',
+  'مش قادر أوصل للسيرفر. راجع: عنوان الـIP صح؟ السيرفر شغال على الكمبيوتر؟ الموبايل والكمبيوتر على نفس شبكة الواي فاي؟':
+      'Cannot reach the server. Check: is the IP address correct? Is the server running on the computer? Are the phone and computer on the same Wi-Fi network?',
+  'سجل بنفس الحساب على نفس السيرفر وهتلاقي نفس بياناتك على كل أجهزتك':
+      'Log in with the same account on the same server and you will see the same data on all your devices',
 };
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final p = await SharedPreferences.getInstance();
   langNotifier.value = p.getString('lang') ?? 'ar';
+  themeNotifier.value =
+      (p.getBool('darkMode') ?? false) ? ThemeMode.dark : ThemeMode.light;
   runApp(const AiTeamApp());
 }
 
@@ -290,47 +391,59 @@ const kTeal = Color(0xFF0E7C86);
 const kInk = Color(0xFF2E2118);
 const kLine = Color(0xFFF0DFC9);
 
-ThemeData warmTheme() {
+/// ثيم عصري: أبيض دافي نهارًا، أسود دافي ليلًا، برتقالي Egtrending أساسي
+ThemeData appTheme(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(
     seedColor: kOrange,
-    brightness: Brightness.light,
+    brightness: brightness,
   ).copyWith(
     primary: kOrange,
     onPrimary: Colors.white,
     secondary: kTeal,
     onSecondary: Colors.white,
-    surface: const Color(0xFFFFFBF4),
-    onSurface: kInk,
+    surface: dark ? const Color(0xFF1B1713) : const Color(0xFFFFFBF5),
+    onSurface: dark ? const Color(0xFFF5EDE3) : kInk,
+    surfaceContainerHighest:
+        dark ? const Color(0xFF2A231C) : const Color(0xFFFFEEDD),
+    outlineVariant: dark ? const Color(0xFF3A3128) : kLine,
   );
   final radius = BorderRadius.circular(16);
+  final border = scheme.outlineVariant;
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: kCream,
-    appBarTheme: const AppBarTheme(
-      backgroundColor: kCream,
-      foregroundColor: kInk,
+    scaffoldBackgroundColor:
+        dark ? const Color(0xFF12100D) : const Color(0xFFFFF8EF),
+    appBarTheme: AppBarTheme(
+      backgroundColor: dark ? const Color(0xFF171310) : const Color(0xFFFFF8EF),
+      foregroundColor: scheme.onSurface,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
+      titleTextStyle: TextStyle(
+          color: scheme.onSurface, fontSize: 18, fontWeight: FontWeight.bold),
     ),
     cardTheme: CardThemeData(
-      color: Colors.white,
+      color: dark ? const Color(0xFF1E1914) : Colors.white,
       elevation: 0,
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: kLine),
+        side: BorderSide(color: border),
       ),
+    ),
+    dialogTheme: DialogThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: Colors.white,
+      fillColor: dark ? const Color(0xFF211B15) : Colors.white,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
-          borderRadius: radius, borderSide: const BorderSide(color: kLine)),
+          borderRadius: radius, borderSide: BorderSide(color: border)),
       enabledBorder: OutlineInputBorder(
-          borderRadius: radius, borderSide: const BorderSide(color: kLine)),
+          borderRadius: radius, borderSide: BorderSide(color: border)),
       focusedBorder: OutlineInputBorder(
           borderRadius: radius,
           borderSide: const BorderSide(color: kOrange, width: 1.6)),
@@ -346,19 +459,16 @@ ThemeData warmTheme() {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(64, 48),
         shape: RoundedRectangleBorder(borderRadius: radius),
-        side: const BorderSide(color: kLine),
+        side: BorderSide(color: border),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: kCreamDeep,
-      indicatorColor: const Color(0xFFFFD9B3),
-      height: 68,
+      backgroundColor: dark ? const Color(0xFF171310) : const Color(0xFFFFEEDD),
+      indicatorColor: dark ? const Color(0xFF4A2E14) : const Color(0xFFFFD9B3),
+      height: 66,
+      labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
       labelTextStyle: WidgetStateProperty.all(
-          const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-    ),
-    navigationRailTheme: const NavigationRailThemeData(
-      backgroundColor: kCreamDeep,
-      indicatorColor: Color(0xFFFFD9B3),
+          const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
     ),
     floatingActionButtonTheme: const FloatingActionButtonThemeData(
       backgroundColor: kOrange,
@@ -366,16 +476,23 @@ ThemeData warmTheme() {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: const Color(0xFF3A2A1C),
+      backgroundColor: dark ? const Color(0xFF33291E) : const Color(0xFF3A2A1C),
       contentTextStyle: const TextStyle(color: Colors.white),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
-    dividerTheme: const DividerThemeData(color: kLine),
+    dividerTheme: DividerThemeData(color: border),
     expansionTileTheme: const ExpansionTileThemeData(
       shape: Border(),
       collapsedShape: Border(),
       tilePadding: EdgeInsets.zero,
       childrenPadding: EdgeInsets.only(bottom: 8),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    chipTheme: ChipThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      side: BorderSide(color: border),
     ),
   );
 }
@@ -438,38 +555,167 @@ class _LogoPainter extends CustomPainter {
 class AiTeamApp extends StatelessWidget {
   const AiTeamApp({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'AI Team',
-        debugShowCheckedModeBanner: false,
-        theme: warmTheme(),
-        themeMode: ThemeMode.light,
-        builder: (context, child) => ValueListenableBuilder<String>(
-          valueListenable: langNotifier,
-          child: child,
-          builder: (_, lang, child) => Directionality(
-            textDirection: lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
-            child: child ?? const SizedBox.shrink(),
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+        valueListenable: themeNotifier,
+        builder: (_, mode, __) => MaterialApp(
+          title: 'AI Team',
+          debugShowCheckedModeBanner: false,
+          theme: appTheme(Brightness.light),
+          darkTheme: appTheme(Brightness.dark),
+          themeMode: mode,
+          builder: (context, child) => ValueListenableBuilder<String>(
+            valueListenable: langNotifier,
+            child: child,
+            builder: (_, lang, child) => Directionality(
+              textDirection:
+                  lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
+          home: const BootPage(),
         ),
-        home: const BootPage(),
       );
+}
+
+// ---------- عنوان السيرفر: موبايل غير ديسكتوب ----------
+// على الموبايل localhost معناه الموبايل نفسه، فالسيرفر لازم يكون IP
+// الكمبيوتر على نفس الواي فاي. على الديسكتوب localhost هو الصح.
+// البيانات كلها على السيرفر (نفس الحساب + نفس السيرفر = نفس البيانات
+// على أي جهاز)؛ اللي بيتحفظ على الجهاز بس: التوكن وعنوان السيرفر
+// واللغة والثيم.
+bool get isMobilePlatform =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
+const kDefaultServerPort = 8790;
+const kMobileServerExample = 'http://192.168.1.10:8790';
+const kDesktopServerDefault = 'http://localhost:8790';
+
+bool _isLocalOrPrivateHost(String host) {
+  final h = host.toLowerCase();
+  if (h == 'localhost' || h.endsWith('.local') || !h.contains('.')) {
+    return true;
+  }
+  final parts = h.split('.').map(int.tryParse).toList();
+  if (parts.length != 4 || parts.any((v) => v == null)) return false;
+  final a = parts[0]!, b = parts[1]!;
+  return a == 10 ||
+      a == 127 ||
+      (a == 192 && b == 168) ||
+      (a == 172 && b >= 16 && b <= 31) ||
+      (a == 169 && b == 254);
+}
+
+bool isLocalhostUrl(String url) {
+  final host = Uri.tryParse(normalizeServerUrl(url))?.host.toLowerCase();
+  return host == 'localhost' ||
+      host == '127.0.0.1' ||
+      host == '::1' ||
+      host == '0.0.0.0';
+}
+
+/// تطبيع عنوان السيرفر: يزود http:// لو ناقصة، يشيل الـslash اللي في
+/// الآخر، ويزود البورت الافتراضي 8790 لو العنوان محلي/خاص ومن غير بورت.
+/// أمثلة: "192.168.1.10" و"192.168.1.10:8790/" و"http://192.168.1.10"
+/// كلهم يبقوا "http://192.168.1.10:8790".
+String normalizeServerUrl(String input) {
+  var v = input.trim().replaceAll(RegExp(r'\s+'), '');
+  if (v.isEmpty) return '';
+  if (v.startsWith('//')) {
+    v = 'http:$v';
+  } else if (!RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(v)) {
+    v = 'http://$v';
+  }
+  v = v.replaceAll(RegExp(r'/+$'), '');
+  final uri = Uri.tryParse(v);
+  if (uri == null || uri.host.isEmpty) return v;
+  final path = uri.path.replaceAll(RegExp(r'/+$'), '');
+  final port = uri.hasPort
+      ? uri.port
+      : (_isLocalOrPrivateHost(uri.host) ? kDefaultServerPort : null);
+  return Uri(
+    scheme: uri.scheme.toLowerCase(),
+    host: uri.host.toLowerCase(),
+    port: port,
+    path: path.isEmpty ? null : path,
+  ).toString().replaceAll(RegExp(r'/+$'), '');
+}
+
+bool isValidServerUrl(String url) {
+  final uri = Uri.tryParse(normalizeServerUrl(url));
+  return uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.isNotEmpty &&
+      (!uri.hasPort || (uri.port > 0 && uri.port <= 65535));
+}
+
+/// رسالة واحدة مفهومة لما السيرفر ما يوصلش، بدل ClientException خام
+String serverUnreachableMessage() => t(
+    'مش قادر أوصل للسيرفر. راجع: عنوان الـIP صح؟ السيرفر شغال على الكمبيوتر؟ الموبايل والكمبيوتر على نفس شبكة الواي فاي؟');
+
+enum ServerCheck { ok, unreachable, unconfirmed, invalid, localhostOnMobile }
+
+/// فحص اتصال قبل الدخول عن طريق /api/health من غير ما نحتاج تسجيل دخول.
+/// unconfirmed معناها العنوان رد بس مش متأكد إنه سيرفرنا (بنكمّل الدخول
+/// وساعتها الخطأ الحقيقي هيظهر)، وunreachable معناها مفيش وصول خالص.
+Future<ServerCheck> checkServer(String rawAddress) async {
+  final url = normalizeServerUrl(rawAddress);
+  if (url.isEmpty || !isValidServerUrl(url)) return ServerCheck.invalid;
+  if (isMobilePlatform && isLocalhostUrl(url)) {
+    return ServerCheck.localhostOnMobile;
+  }
+  try {
+    final r = await http
+        .get(Uri.parse('$url/api/health'))
+        .timeout(const Duration(seconds: 8));
+    return r.statusCode == 200 ? ServerCheck.ok : ServerCheck.unconfirmed;
+  } catch (_) {
+    return ServerCheck.unreachable;
+  }
+}
+
+/// خطأ API برسالة مفهومة وكود حالة (لو السيرفر رد) عشان نفرّق بين
+/// "بيانات دخول غلط" و"السيرفر مش واصل"
+class ApiException implements Exception {
+  final String message;
+  final int? status;
+  const ApiException(this.message, [this.status]);
+  @override
+  String toString() => message;
 }
 
 /// عميل الـAPI: عنوان السيرفر والتوكن محفوظين على الجهاز
 class Api {
-  String baseUrl = 'http://localhost:8790';
+  // الديسكتوب: السيرفر على نفس الجهاز. الموبايل: فاضي لحد ما المستخدم
+  // يكتب IP الكمبيوتر، عشان localhost على الموبايل غلط ومضلّل.
+  String baseUrl = isMobilePlatform ? '' : kDesktopServerDefault;
   String? token;
   Map<String, dynamic>? user;
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    baseUrl = p.getString('baseUrl') ?? baseUrl;
+    final saved = p.getString('baseUrl');
+    if (saved != null && saved.trim().isNotEmpty) {
+      final normalized = normalizeServerUrl(saved);
+      // عنوان localhost قديم محفوظ على موبايل = الافتراضي الغلط، نفضّيه
+      // عشان خانة العنوان تطلب IP الكمبيوتر بوضوح بدل ما تفشل بصمت.
+      baseUrl =
+          (isMobilePlatform && isLocalhostUrl(normalized)) ? '' : normalized;
+    }
     token = p.getString('token');
   }
 
-  Future<void> save() async {
+  /// حفظ عنوان السيرفر بس، من غير ما نلمس التوكن
+  Future<void> saveBaseUrl() async {
+    baseUrl = normalizeServerUrl(baseUrl);
     final p = await SharedPreferences.getInstance();
     await p.setString('baseUrl', baseUrl);
+  }
+
+  Future<void> save() async {
+    await saveBaseUrl();
+    final p = await SharedPreferences.getInstance();
     if (token == null) {
       await p.remove('token');
     } else {
@@ -482,25 +728,44 @@ class Api {
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
-  Future<dynamic> _call(Future<http.Response> f) async {
-    final r = await f;
-    final data = r.body.isEmpty ? null : jsonDecode(r.body);
+  Future<dynamic> _call(Future<http.Response> Function() send) async {
+    if (!isValidServerUrl(baseUrl) ||
+        (isMobilePlatform && isLocalhostUrl(baseUrl))) {
+      throw ApiException(serverUnreachableMessage());
+    }
+    http.Response r;
+    try {
+      r = await send().timeout(const Duration(seconds: 30));
+    } catch (_) {
+      // أي فشل شبكة (ClientException/SocketException/timeout) بيتحول
+      // لرسالة مفهومة، عمره ما يظهر خام للمستخدم.
+      throw ApiException(serverUnreachableMessage());
+    }
+    dynamic data;
+    try {
+      data = r.body.isEmpty ? null : jsonDecode(r.body);
+    } catch (_) {
+      data = null;
+    }
     if (r.statusCode >= 400) {
-      throw Exception((data is Map && data['error'] != null)
-          ? data['error']
-          : '${t('خطأ')} ${r.statusCode}');
+      throw ApiException(friendlyApiError(r.statusCode, data), r.statusCode);
     }
     return data;
   }
 
   Future<dynamic> get(String path) =>
-      _call(http.get(Uri.parse('$baseUrl$path'), headers: _h));
-  Future<dynamic> post(String path, Map<String, dynamic> body) => _call(http
-      .post(Uri.parse('$baseUrl$path'), headers: _h, body: jsonEncode(body)));
-  Future<dynamic> patch(String path, Map<String, dynamic> body) => _call(http
-      .patch(Uri.parse('$baseUrl$path'), headers: _h, body: jsonEncode(body)));
+      _call(() => http.get(Uri.parse('$baseUrl$path'), headers: _h));
+  Future<dynamic> post(String path, Map<String, dynamic> body) =>
+      _call(() => http.post(Uri.parse('$baseUrl$path'),
+          headers: _h, body: jsonEncode(body)));
+  Future<dynamic> patch(String path, Map<String, dynamic> body) =>
+      _call(() => http.patch(Uri.parse('$baseUrl$path'),
+          headers: _h, body: jsonEncode(body)));
+  Future<dynamic> put(String path, Map<String, dynamic> body) =>
+      _call(() => http.put(Uri.parse('$baseUrl$path'),
+          headers: _h, body: jsonEncode(body)));
   Future<dynamic> delete(String path) =>
-      _call(http.delete(Uri.parse('$baseUrl$path'), headers: _h));
+      _call(() => http.delete(Uri.parse('$baseUrl$path'), headers: _h));
 
   /// تنزيل خام (ملفات) بنفس التوكن، من غير مكتبات إضافية
   Future<http.Response> rawGetUrl(String url) =>
@@ -581,6 +846,141 @@ Future<void> copyText(BuildContext c, String value) async {
   if (c.mounted) snack(c, t('اتنسخ'));
 }
 
+/// رسالة خطأ مفهومة: بنفضل رسالة السيرفر الواضحة، وبنترجم الحالات المعروفة
+String friendlyApiError(int status, dynamic data) {
+  final raw = data is Map
+      ? '${data['error'] ?? data['message'] ?? data['detail'] ?? ''}'.trim()
+      : '';
+  final low = raw.toLowerCase();
+  if (low.contains('model') &&
+      (low.contains('not found') ||
+          low.contains('invalid') ||
+          low.contains('does not exist') ||
+          low.contains('unknown'))) {
+    return '${t('المزود رفض النموذج ده، راجع اسم النموذج أو ارجع للنموذج الافتراضي')}${raw.isEmpty ? '' : ' ($raw)'}';
+  }
+  if (status == 401) {
+    return raw.isNotEmpty
+        ? raw
+        : t('بيانات الدخول أو المفتاح غلط، راجعهم وحاول تاني');
+  }
+  if (status == 403) {
+    return raw.isNotEmpty ? raw : t('مالكش صلاحية تعمل كده');
+  }
+  if (status == 404) {
+    return raw.isNotEmpty ? raw : t('الحاجة دي مش موجودة أو اتحذفت');
+  }
+  if (status == 429) {
+    return t('طلبات كتير بسرعة، استنى شوية وحاول تاني');
+  }
+  if (raw.isNotEmpty) return raw;
+  return '${t('حصل خطأ، حاول تاني')} ($status)';
+}
+
+String errText(Object e) {
+  if (e is ApiException) return e.message;
+  final s = e.toString().replaceFirst('Exception: ', '');
+  final low = s.toLowerCase();
+  const networkMarkers = [
+    'clientexception',
+    'socketexception',
+    'handshakeexception',
+    'timeoutexception',
+    'connection refused',
+    'connection timed out',
+    'connection reset',
+    'connection closed',
+    'failed host lookup',
+    'network is unreachable',
+    'no route to host',
+  ];
+  if (networkMarkers.any(low.contains)) return serverUnreachableMessage();
+  return s;
+}
+
+/// تأكيد قبل أي حذف
+Future<bool> confirmDelete(BuildContext context, [String? name]) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(t('حذف')),
+      content: Text(name == null || name.isEmpty
+          ? t('متأكد إنك عايز تحذف؟')
+          : '${t('متأكد إنك عايز تحذف؟')} "$name"'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(c, false), child: Text(t('إلغاء'))),
+        FilledButton(
+          style:
+              FilledButton.styleFrom(backgroundColor: const Color(0xFFC75146)),
+          onPressed: () => Navigator.pop(c, true),
+          child: Text(t('أيوه، احذف')),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+/// مشاركة من غير مكتبات: نسخ نص جاهز يتلصق في أي مكان
+Future<void> shareText(BuildContext c, String text) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  if (c.mounted) {
+    snack(c, t('اتنسخ نص الدعوة، الصقه في أي مكان عشان تشاركه'));
+  }
+}
+
+/// رابط دعوة من الكود لو السيرفر ما رجعش رابط
+String inviteLinkFor(String code) =>
+    '${api.baseUrl}/?join=${Uri.encodeQueryComponent(code)}';
+
+/// استخراج الكود من كود خام أو رابط دعوة ملصوق
+String extractJoinCode(String input) {
+  final v = input.trim();
+  final uri = Uri.tryParse(v);
+  if (uri != null && uri.hasQuery) {
+    for (final k in ['join', 'code', 'invite_code', 'invite']) {
+      final q = uri.queryParameters[k];
+      if (q != null && q.trim().isNotEmpty) return q.trim();
+    }
+  }
+  return v.split(RegExp(r'\s+')).last;
+}
+
+/// قائمة تعديل/حذف موحدة
+Widget editDeleteMenu({
+  required VoidCallback onEdit,
+  required VoidCallback onDelete,
+  List<PopupMenuEntry<String>> extra = const [],
+  void Function(String)? onExtra,
+}) =>
+    PopupMenuButton<String>(
+      onSelected: (v) {
+        if (v == 'edit') onEdit();
+        if (v == 'delete') onDelete();
+        if (v != 'edit' && v != 'delete') onExtra?.call(v);
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+            value: 'edit',
+            child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.edit_outlined),
+                title: Text(t('تعديل')))),
+        ...extra,
+        PopupMenuItem(
+            value: 'delete',
+            child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading:
+                    const Icon(Icons.delete_outline, color: Color(0xFFC75146)),
+                title: Text(t('حذف'),
+                    style: const TextStyle(color: Color(0xFFC75146))))),
+      ],
+    );
+
 class BootPage extends StatefulWidget {
   const BootPage({super.key});
   @override
@@ -597,7 +997,7 @@ class _BootPageState extends State<BootPage> {
   Future<void> _boot() async {
     await api.load();
     if (!mounted) return;
-    if (api.token != null) {
+    if (api.token != null && isValidServerUrl(api.baseUrl)) {
       try {
         final me = await api.get('/api/me');
         api.user = me['user'];
@@ -605,9 +1005,14 @@ class _BootPageState extends State<BootPage> {
         Navigator.pushReplacement(
             context, MaterialPageRoute(builder: (_) => const HomePage()));
         return;
-      } catch (_) {
-        api.token = null;
-        await api.save();
+      } catch (e) {
+        // نمسح التوكن بس لو السيرفر قال إنه مش صالح؛ لو السيرفر مش
+        // واصل دلوقتي (واي فاي مقطوع مثلًا) نسيبه عشان الدخول الجاي
+        // يرجع لنفس الحساب وبياناته من غير تسجيل دخول من الأول.
+        if (e is ApiException && (e.status == 401 || e.status == 403)) {
+          api.token = null;
+          await api.save();
+        }
       }
     }
     if (!mounted) return;
@@ -627,6 +1032,74 @@ class _BootPageState extends State<BootPage> {
       );
 }
 
+/// خانة عنوان السيرفر: على الموبايل واضحة بمثال IP وتنبيه نفس الواي فاي،
+/// وعلى الديسكتوب localhost هو الافتراضي.
+Widget serverAddressField({
+  required TextEditingController controller,
+  VoidCallback? onChanged,
+}) {
+  final mobile = isMobilePlatform;
+  return TextField(
+    controller: controller,
+    keyboardType: TextInputType.url,
+    autocorrect: false,
+    enableSuggestions: false,
+    textDirection: TextDirection.ltr,
+    onChanged: (_) => onChanged?.call(),
+    decoration: InputDecoration(
+      labelText:
+          mobile ? t('عنوان السيرفر (IP الكمبيوتر)') : t('عنوان السيرفر'),
+      hintText: mobile ? kMobileServerExample : kDesktopServerDefault,
+      helperText: mobile
+          ? t('حط IP الكمبيوتر اللي شغال عليه السيرفر، ولازم الموبايل والكمبيوتر يكونوا على نفس شبكة الواي فاي')
+          : t('على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر'),
+      helperMaxLines: 3,
+      prefixIcon: const Icon(Icons.dns_outlined),
+    ),
+  );
+}
+
+Widget serverCheckButton({
+  required bool checking,
+  required bool enabled,
+  required VoidCallback onPressed,
+}) =>
+    OutlinedButton.icon(
+      onPressed: enabled && !checking ? onPressed : null,
+      icon: checking
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2))
+          : const Icon(Icons.wifi_tethering_outlined, size: 18),
+      label: Text(checking ? t('بيفحص الاتصال…') : t('فحص الاتصال')),
+    );
+
+/// نتيجة فحص الاتصال (النجاح أو التحذير؛ الفشل بيظهر كرسالة خطأ كاملة)
+Widget serverCheckStatus(ServerCheck? result) {
+  if (result == ServerCheck.ok) {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.check_circle_outline, size: 18, color: Colors.green),
+      const SizedBox(width: 6),
+      Flexible(
+          child: Text(t('الاتصال تمام، السيرفر واصل'),
+              style: const TextStyle(color: Colors.green, fontSize: 13))),
+    ]);
+  }
+  if (result == ServerCheck.unconfirmed) {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.warning_amber_outlined,
+          size: 18, color: Color(0xFFB26A00)),
+      const SizedBox(width: 6),
+      Flexible(
+          child: Text(
+              t('العنوان بيرد بس مش متأكد إنه سيرفر فريق الـAI، راجع الـIP والبورت'),
+              style: const TextStyle(color: Color(0xFFB26A00), fontSize: 13))),
+    ]);
+  }
+  return const SizedBox.shrink();
+}
+
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
   @override
@@ -640,6 +1113,8 @@ class _LoginPageState extends State<LoginPage> {
   late final server = TextEditingController(text: api.baseUrl);
   bool register = false;
   bool busy = false;
+  bool checking = false;
+  ServerCheck? checkResult;
   String? error;
   void _langChanged() {
     if (mounted) setState(() {});
@@ -657,15 +1132,75 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
+  /// تطبيع + تحقق من العنوان قبل أي اتصال؛ بيرجع رسالة الخطأ أو null
+  String? _validateServer() {
+    final normalized = normalizeServerUrl(server.text);
+    if (normalized.isEmpty) {
+      return isMobilePlatform
+          ? t('اكتب عنوان السيرفر الأول، مثال: http://192.168.1.10:8790')
+          : t('اكتب عنوان السيرفر الأول، مثال: http://localhost:8790');
+    }
+    if (isMobilePlatform && isLocalhostUrl(normalized)) {
+      return t(
+          'localhost مش هيشتغل على الموبايل، حط IP الكمبيوتر على نفس الواي فاي، مثال: http://192.168.1.10:8790');
+    }
+    if (!isValidServerUrl(normalized)) {
+      return t(
+          'عنوان السيرفر شكله غلط، اكتبه زي المثال: http://192.168.1.10:8790');
+    }
+    server.text = normalized;
+    api.baseUrl = normalized;
+    return null;
+  }
+
+  Future<void> checkConnection() async {
+    final problem = _validateServer();
+    if (problem != null) {
+      setState(() {
+        error = problem;
+        checkResult = null;
+      });
+      return;
+    }
+    setState(() {
+      checking = true;
+      error = null;
+      checkResult = null;
+    });
+    await api.saveBaseUrl();
+    final result = await checkServer(api.baseUrl);
+    if (!mounted) return;
+    setState(() {
+      checking = false;
+      checkResult = result;
+      if (result == ServerCheck.unreachable) {
+        error = serverUnreachableMessage();
+      }
+    });
+  }
+
   Future<void> submit() async {
+    final problem = _validateServer();
+    if (problem != null) {
+      setState(() => error = problem);
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
+      checkResult = null;
     });
-    if (server.text.trim().isNotEmpty) {
-      api.baseUrl = server.text.trim().replaceAll(RegExp(r'/$'), '');
-    }
     try {
+      await api.saveBaseUrl();
+      // فحص اتصال قبل الدخول: لو السيرفر مش واصل نقول السبب بوضوح
+      // بدل خطأ شبكة خام أو "بيانات دخول غلط" المضللة.
+      final check = await checkServer(api.baseUrl);
+      if (!mounted) return;
+      setState(() => checkResult = check);
+      if (check == ServerCheck.unreachable) {
+        setState(() => error = serverUnreachableMessage());
+        return;
+      }
       final data =
           await api.post(register ? '/api/auth/register' : '/api/auth/login', {
         if (register) 'name': name.text.trim(),
@@ -679,7 +1214,7 @@ class _LoginPageState extends State<LoginPage> {
       Navigator.pushReplacement(
           context, MaterialPageRoute(builder: (_) => const HomePage()));
     } catch (e) {
-      setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => error = errText(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -695,9 +1230,9 @@ class _LoginPageState extends State<LoginPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: langButton()),
+                  Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [themeButton(), langButton()]),
                   const AiTeamLogo(size: 92),
                   const SizedBox(height: 12),
                   Text(t('فريق الـAI'),
@@ -707,7 +1242,7 @@ class _LoginPageState extends State<LoginPage> {
                           ?.copyWith(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
                   Text(t('كل مساعدينك في شات واحد'),
-                      style: const TextStyle(color: Color(0xFF7A6A5C))),
+                      style: const TextStyle(color: Color(0xFF9A8A7A))),
                   const SizedBox(height: 24),
                   Card(
                     margin: EdgeInsets.zero,
@@ -726,6 +1261,28 @@ class _LoginPageState extends State<LoginPage> {
                                     fontSize: 16, fontWeight: FontWeight.bold)),
                           ),
                           const SizedBox(height: 16),
+                          if (isMobilePlatform) ...[
+                            serverAddressField(
+                              controller: server,
+                              onChanged: () =>
+                                  setState(() => checkResult = null),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(children: [
+                              serverCheckButton(
+                                checking: checking,
+                                enabled: !busy,
+                                onPressed: checkConnection,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(child: serverCheckStatus(checkResult)),
+                            ]),
+                            const SizedBox(height: 8),
+                            Text(t('سجل بنفس الحساب على نفس السيرفر وهتلاقي نفس بياناتك على كل أجهزتك'),
+                                style: const TextStyle(
+                                    fontSize: 12, color: Color(0xFF9A8A7A))),
+                            const SizedBox(height: 16),
+                          ],
                           if (register) ...[
                             TextField(
                                 controller: name,
@@ -750,34 +1307,71 @@ class _LoginPageState extends State<LoginPage> {
                               decoration: InputDecoration(
                                   labelText: t('الباسورد'),
                                   prefixIcon: const Icon(Icons.lock_outline))),
-                          const SizedBox(height: 4),
-                          ExpansionTile(
-                            title: Text(t('عنوان السيرفر (متقدم)'),
-                                style: const TextStyle(fontSize: 14)),
-                            subtitle: Text(api.baseUrl,
-                                style: const TextStyle(fontSize: 12)),
-                            children: [
-                              TextField(
+                          if (!isMobilePlatform) ...[
+                            const SizedBox(height: 4),
+                            ExpansionTile(
+                              title: Text(t('عنوان السيرفر (متقدم)'),
+                                  style: const TextStyle(fontSize: 14)),
+                              subtitle: Text(
+                                  server.text.trim().isEmpty
+                                      ? kDesktopServerDefault
+                                      : server.text.trim(),
+                                  style: const TextStyle(fontSize: 12)),
+                              children: [
+                                serverAddressField(
                                   controller: server,
-                                  keyboardType: TextInputType.url,
-                                  autocorrect: false,
-                                  decoration: InputDecoration(
-                                      labelText: t('عنوان السيرفر'),
-                                      helperText: t(
-                                          'على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر'))),
-                            ],
-                          ),
+                                  onChanged: () =>
+                                      setState(() => checkResult = null),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(children: [
+                                  serverCheckButton(
+                                    checking: checking,
+                                    enabled: !busy,
+                                    onPressed: checkConnection,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                      child: serverCheckStatus(checkResult)),
+                                ]),
+                                const SizedBox(height: 4),
+                              ],
+                            ),
+                          ],
                           if (error != null) ...[
-                            const SizedBox(height: 8),
-                            Text(error!,
-                                style:
-                                    const TextStyle(color: Color(0xFFC75146))),
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFC75146)
+                                    .withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                    color: const Color(0xFFC75146)
+                                        .withValues(alpha: 0.45)),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Icon(Icons.error_outline,
+                                      size: 18, color: Color(0xFFC75146)),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(error!,
+                                        style: const TextStyle(
+                                            color: Color(0xFFC75146),
+                                            height: 1.45)),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                           const SizedBox(height: 14),
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton(
-                                onPressed: busy ? null : submit,
+                                onPressed: busy || checking ? null : submit,
                                 child: busy
                                     ? const SizedBox(
                                         width: 20,
@@ -881,136 +1475,224 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  Future<void> _logout() async {
+    final navigator = Navigator.of(context);
+    try {
+      await api.post('/api/auth/logout', {});
+    } catch (_) {}
+    api.token = null;
+    api.user = null;
+    await api.save();
+    if (!mounted) return;
+    navigator
+        .pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      ChatsPage(
-          conversations: conversations,
-          agents: agents,
-          reload: load,
-          events: _events.stream),
-      AgentsPage(agents: agents, reload: load),
-      MorePage(entries: [
-        (
-          Icons.task_alt,
-          t('المهام'),
-          t('تابع شغل الفريق'),
-          TasksPage(conversations: conversations, agents: agents)
+    // تنقل مباشر لكل الأقسام — مفيش More
+    final sections = <(IconData, IconData, String, Widget)>[
+      (
+        Icons.chat_bubble_outline,
+        Icons.chat_bubble,
+        t('الشاتات'),
+        ChatsPage(
+            conversations: conversations,
+            agents: agents,
+            reload: load,
+            events: _events.stream)
+      ),
+      (
+        Icons.smart_toy_outlined,
+        Icons.smart_toy,
+        t('الـAI'),
+        AgentsPage(agents: agents, reload: load)
+      ),
+      (
+        Icons.task_alt_outlined,
+        Icons.task_alt,
+        t('المهام'),
+        TasksPage(conversations: conversations, agents: agents)
+      ),
+      (Icons.lock_outline, Icons.lock, t('الخزنة'), VaultPage(agents: agents)),
+      (
+        Icons.schedule_outlined,
+        Icons.schedule,
+        t('الجدولة'),
+        SchedulesPage(conversations: conversations)
+      ),
+      (
+        Icons.verified_outlined,
+        Icons.verified,
+        t('الموافقات'),
+        const ApprovalsPage()
+      ),
+      (Icons.search_outlined, Icons.search, t('بحث'), const SearchPage()),
+      (
+        Icons.settings_outlined,
+        Icons.settings,
+        t('الإعدادات'),
+        SettingsPage(onLogout: _logout)
+      ),
+    ];
+    if (tab >= sections.length) tab = 0;
+    final wide = MediaQuery.of(context).size.width >= 860;
+    final userName = '${api.user?['name'] ?? ''}';
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+
+    final notificationsButton = IconButton(
+      tooltip: t('الإشعارات'),
+      icon: Badge(
+        isLabelVisible: notifUnread > 0,
+        label: Text(notifUnread > 99 ? '99+' : '$notifUnread'),
+        child: const Icon(Icons.notifications_outlined),
+      ),
+      onPressed: () async {
+        await Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => NotificationsPage(onChanged: load)));
+        load();
+      },
+    );
+
+    if (!wide) {
+      // موبايل: كل الأقسام مباشرة تحت، والاسم بيظهر للمختار بس عشان ما يزحمش
+      return Scaffold(
+        appBar: AppBar(
+          title: Row(mainAxisSize: MainAxisSize.min, children: [
+            const AiTeamLogo(size: 34),
+            const SizedBox(width: 10),
+            Text(sections[tab].$3),
+          ]),
+          actions: [notificationsButton, themeButton(), langButton()],
         ),
-        (
-          Icons.lock_outline,
-          t('الخزنة'),
-          t('مفاتيح وباسوردات مشفرة'),
-          VaultPage(agents: agents)
+        body: sections[tab].$4,
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (i) => setState(() => tab = i),
+          destinations: [
+            for (final d in sections)
+              NavigationDestination(
+                  icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
+          ],
         ),
-        (
-          Icons.schedule,
-          t('الجدولة'),
-          t('رسائل ومهام في وقتها'),
-          SchedulesPage(conversations: conversations)
+      );
+    }
+
+    // ديسكتوب (macOS أولًا): sidebar أوسع شوية بس مش أوي، بأسماء واضحة
+    return Scaffold(
+      body: Row(children: [
+        Container(
+          width: 248,
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xFF171310) : const Color(0xFFFFEEDD),
+            border:
+                BorderDirectional(end: BorderSide(color: cs.outlineVariant)),
+          ),
+          child: SafeArea(
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+                child: Row(children: [
+                  const AiTeamLogo(size: 42),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t('فريق الـAI'),
+                            style: const TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.bold)),
+                        Text(t('كل مساعدينك في شات واحد'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 12, color: cs.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ]),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [
+                    for (var i = 0; i < sections.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Material(
+                          color: tab == i
+                              ? kOrange.withValues(alpha: dark ? 0.22 : 0.14)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                          child: ListTile(
+                            dense: true,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
+                            leading: Icon(
+                                tab == i ? sections[i].$2 : sections[i].$1,
+                                color: tab == i ? kOrange : null),
+                            title: Text(sections[i].$3,
+                                style: TextStyle(
+                                    fontWeight: tab == i
+                                        ? FontWeight.bold
+                                        : FontWeight.w600,
+                                    color: tab == i ? kOrange : null)),
+                            onTap: () => setState(() => tab = i),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(children: [
+                  CircleAvatar(
+                    radius: 17,
+                    backgroundColor: kOrange.withValues(alpha: 0.16),
+                    child: Text(
+                        userName.isEmpty ? '?' : userName[0].toUpperCase(),
+                        style: const TextStyle(
+                            color: kOrange, fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: Text(userName,
+                          maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  notificationsButton,
+                  themeButton(),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      langButton(),
+                      IconButton(
+                          tooltip: t('بحث'),
+                          icon: const Icon(Icons.refresh),
+                          onPressed: load),
+                    ]),
+              ),
+            ]),
+          ),
         ),
-        (
-          Icons.verified_outlined,
-          t('الموافقات'),
-          t('طلبات مستنية موافقتك'),
-          const ApprovalsPage()
-        ),
-        (Icons.search, t('بحث'), t('دور في كل الرسائل'), const SearchPage()),
-        (
-          Icons.settings_outlined,
-          t('الإعدادات'),
-          t('الحساب والسيرفر واللغة'),
-          SettingsPage(onLogout: () async {
-            final navigator = Navigator.of(context);
-            // خروج فعلي من السيرفر الأول، وبعدين مسح التوكن من الجهاز
-            try {
-              await api.post('/api/auth/logout', {});
-            } catch (_) {}
-            api.token = null;
-            api.user = null;
-            await api.save();
-            if (!mounted) return;
-            navigator.pushReplacement(
-                MaterialPageRoute(builder: (_) => const LoginPage()));
-          })
+        Expanded(
+          child: Column(children: [
+            AppBar(
+              automaticallyImplyLeading: false,
+              title: Text(sections[tab].$3),
+              actions: [notificationsButton, themeButton(), langButton()],
+            ),
+            Expanded(child: sections[tab].$4),
+          ]),
         ),
       ]),
-    ];
-    final dests = [
-      (Icons.chat_bubble_outline, Icons.chat_bubble, t('الشاتات')),
-      (Icons.smart_toy_outlined, Icons.smart_toy, t('الـAI')),
-      (Icons.more_horiz, Icons.more_horiz, t('المزيد')),
-    ];
-    final wide = MediaQuery.of(context).size.width >= 800;
-    final userName = '${api.user?['name'] ?? ''}';
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(mainAxisSize: MainAxisSize.min, children: [
-          const AiTeamLogo(size: 36),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(t('فريق الـAI'),
-                  style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.bold)),
-              if (userName.isNotEmpty)
-                Text(userName,
-                    style: const TextStyle(
-                        fontSize: 12, color: Color(0xFF7A6A5C))),
-            ],
-          ),
-        ]),
-        actions: [
-          IconButton(
-            tooltip: t('الإشعارات'),
-            icon: Badge(
-              isLabelVisible: notifUnread > 0,
-              label: Text(notifUnread > 99 ? '99+' : '$notifUnread'),
-              child: const Icon(Icons.notifications_outlined),
-            ),
-            onPressed: () async {
-              await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => NotificationsPage(onChanged: load)));
-              load();
-            },
-          ),
-          langButton(),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: load),
-        ],
-      ),
-      body: wide
-          ? Row(children: [
-              NavigationRail(
-                selectedIndex: tab,
-                onDestinationSelected: (i) => setState(() => tab = i),
-                labelType: NavigationRailLabelType.all,
-                destinations: [
-                  for (final d in dests)
-                    NavigationRailDestination(
-                        icon: Icon(d.$1),
-                        selectedIcon: Icon(d.$2),
-                        label: Text(d.$3)),
-                ],
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(child: pages[tab]),
-            ])
-          : pages[tab],
-      bottomNavigationBar: wide
-          ? null
-          : NavigationBar(
-              selectedIndex: tab,
-              onDestinationSelected: (i) => setState(() => tab = i),
-              destinations: [
-                for (final d in dests)
-                  NavigationDestination(
-                      icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
-              ],
-            ),
     );
   }
 }
@@ -1132,7 +1814,7 @@ class _ChatsPageState extends State<ChatsPage> {
       });
       await widget.reload();
     } catch (e) {
-      if (context.mounted) snack(context, '$e');
+      if (context.mounted) snack(context, errText(e));
     }
   }
 
@@ -1145,7 +1827,9 @@ class _ChatsPageState extends State<ChatsPage> {
         content: TextField(
           controller: code,
           decoration: InputDecoration(
-              labelText: t('كود الدعوة'), border: const OutlineInputBorder()),
+              labelText: t('كود الدعوة'),
+              hintText: t('الصق الكود أو رابط الدعوة'),
+              border: const OutlineInputBorder()),
         ),
         actions: [
           TextButton(
@@ -1157,14 +1841,103 @@ class _ChatsPageState extends State<ChatsPage> {
         ],
       ),
     );
-    if (ok != true || !context.mounted || code.text.trim().isEmpty) return;
+    if (ok != true || !context.mounted || extractJoinCode(code.text).isEmpty) {
+      return;
+    }
     try {
+      final joinCode = extractJoinCode(code.text);
       await api.post('/api/conversations/join',
-          {'code': code.text.trim(), 'invite_code': code.text.trim()});
+          {'code': joinCode, 'invite_code': joinCode});
       await widget.reload();
       if (context.mounted) snack(context, t('تم الانضمام للمحادثة'));
     } catch (e) {
-      if (context.mounted) snack(context, '$e');
+      if (context.mounted) snack(context, errText(e));
+    }
+  }
+
+  Future<void> _editChat(BuildContext context, Map<dynamic, dynamic> cv) async {
+    final title = TextEditingController(text: '${cv['title'] ?? ''}');
+    String template = '${cv['template'] ?? 'mention'}';
+    final selected = <int>{
+      for (final id in (cv['agent_ids'] as List? ?? [])) asInt(id)
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(t('تعديل المحادثة')),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                  controller: title,
+                  decoration: InputDecoration(labelText: t('اسم المحادثة'))),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String>(
+                initialValue: template,
+                decoration: InputDecoration(labelText: t('مين يرد؟')),
+                items: [
+                  for (final tmpl in [
+                    'mention',
+                    'leader',
+                    'executor_reviewer',
+                    'all',
+                    'sequential',
+                    'debate'
+                  ])
+                    DropdownMenuItem(
+                        value: tmpl, child: Text(templateAr(tmpl))),
+                ],
+                onChanged: (v) => setS(() => template = v ?? 'mention'),
+              ),
+              const SizedBox(height: 12),
+              Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(t('اختار الـAI اللي في المحادثة'))),
+              for (final a in widget.agents)
+                CheckboxListTile(
+                  dense: true,
+                  secondary: agentAvatar(a as Map, radius: 16),
+                  title: Text('${a['name']}'),
+                  value: selected.contains(a['id']),
+                  onChanged: (v) => setS(() => v == true
+                      ? selected.add(a['id'])
+                      : selected.remove(a['id'])),
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: Text(t('إلغاء'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(c, true), child: Text(t('حفظ'))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await api.patch('/api/conversations/${cv['id']}', {
+        'title': title.text.trim(),
+        'template': template,
+        'agent_ids': selected.toList(),
+      });
+      await widget.reload();
+      if (context.mounted) snack(context, t('اتحفظ'));
+    } catch (e) {
+      if (context.mounted) snack(context, errText(e));
+    }
+  }
+
+  Future<void> _deleteChat(
+      BuildContext context, Map<dynamic, dynamic> cv) async {
+    if (!await confirmDelete(context, '${cv['title'] ?? ''}')) return;
+    try {
+      await api.delete('/api/conversations/${cv['id']}');
+      await widget.reload();
+      if (context.mounted) snack(context, t('اتحذف'));
+    } catch (e) {
+      if (context.mounted) snack(context, errText(e));
     }
   }
 
@@ -1261,8 +2034,11 @@ class _ChatsPageState extends State<ChatsPage> {
                                           ? FontWeight.bold
                                           : FontWeight.w600)),
                               subtitle: Text(templateAr(cv['template'])),
-                              trailing: unread > 0
-                                  ? Container(
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (unread > 0)
+                                    Container(
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 8, vertical: 2),
                                       decoration: BoxDecoration(
@@ -1274,8 +2050,13 @@ class _ChatsPageState extends State<ChatsPage> {
                                           style: const TextStyle(
                                               color: Colors.white,
                                               fontWeight: FontWeight.bold)),
-                                    )
-                                  : null,
+                                    ),
+                                  editDeleteMenu(
+                                    onEdit: () => _editChat(context, cv),
+                                    onDelete: () => _deleteChat(context, cv),
+                                  ),
+                                ],
+                              ),
                               onTap: () async {
                                 await Navigator.push(
                                     context,
@@ -1376,7 +2157,7 @@ class _ChatPageState extends State<ChatPage> {
       await api.post('/api/conversations/$convId/messages', {'text': text});
       load();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -1396,9 +2177,15 @@ class _ChatPageState extends State<ChatPage> {
       });
       snack(context, t('اتوقف الرد'));
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
   }
+
+  String roleLabel(String? r) => switch (r) {
+        'owner' => t('مالك'),
+        'admin' => t('أدمن'),
+        _ => t('عضو'),
+      };
 
   Future<void> _members() async {
     List<dynamic> members = [];
@@ -1406,102 +2193,259 @@ class _ChatPageState extends State<ChatPage> {
       final data = await api.get('/api/conversations/$convId/members');
       members = asList(data, ['members']);
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
     if (!mounted) return;
     String inviteCode = firstText(widget.conversation, ['invite_code', 'code']);
-    String inviteLink = '';
+    String inviteLink =
+        firstText(widget.conversation, ['invite_link', 'link', 'url']);
+    final emailInput = TextEditingController();
+    String newRole = 'member';
     showDialog(
       context: context,
       builder: (c) => StatefulBuilder(
-        builder: (c, setS) => AlertDialog(
-          title: Text(t('أعضاء المحادثة')),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                if (members.isEmpty)
-                  Text(t('مفيش أعضاء لسه'))
-                else
-                  for (final member in members)
-                    ListTile(
-                      dense: true,
-                      leading: const CircleAvatar(child: Icon(Icons.person)),
-                      title: Text(member is Map
-                          ? firstText(member,
-                              ['name', 'user_name', 'member_name', 'email'])
-                          : '$member'),
-                      subtitle: Text(member is Map
-                          ? firstText(member, ['email', 'role', 'permission'])
-                          : ''),
-                    ),
-                const Divider(),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(t('دعوة عضو'),
-                      style: Theme.of(c).textTheme.titleSmall),
+        builder: (c, setS) {
+          Future<void> refresh() async {
+            final data = await api.get('/api/conversations/$convId/members');
+            setS(() => members = asList(data, ['members']));
+          }
+
+          Future<void> changeRole(Map<dynamic, dynamic> member) async {
+            String role = '${member['role'] ?? 'member'}';
+            if (role == 'owner') role = 'admin';
+            final ok = await showDialog<bool>(
+              context: c,
+              builder: (d) => StatefulBuilder(
+                builder: (d, setD) => AlertDialog(
+                  title: Text(t('تغيير الدور')),
+                  content: DropdownButtonFormField<String>(
+                    initialValue: role,
+                    decoration: InputDecoration(
+                        labelText: t('الدور (قائد، منفذ، مراجع…)')),
+                    items: [
+                      DropdownMenuItem(value: 'member', child: Text(t('عضو'))),
+                      DropdownMenuItem(value: 'admin', child: Text(t('أدمن'))),
+                    ],
+                    onChanged: (v) => setD(() => role = v ?? 'member'),
+                  ),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(d, false),
+                        child: Text(t('إلغاء'))),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(d, true),
+                        child: Text(t('حفظ'))),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(t('ابعت الكود ده للشخص عشان ينضم')),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: () async {
-                    try {
-                      dynamic data;
-                      try {
-                        data = await api
-                            .post('/api/conversations/$convId/invite-code', {});
-                      } catch (_) {
-                        data = await api
-                            .post('/api/conversations/$convId/invite-code', {});
-                      }
-                      if (data is Map) {
-                        inviteCode = firstText(
-                            data, ['invite_code', 'code', 'inviteCode']);
-                        inviteLink =
-                            firstText(data, ['invite_link', 'link', 'url']);
-                        final nested = data['invite'];
-                        if (inviteCode.isEmpty && nested is Map) {
-                          inviteCode =
-                              firstText(nested, ['invite_code', 'code']);
-                          inviteLink = firstText(nested, ['link', 'url']);
-                        }
-                      }
-                      setS(() {});
-                    } catch (e) {
-                      if (c.mounted) snack(c, '$e');
-                    }
-                  },
-                  icon: const Icon(Icons.link),
-                  label: Text(t('إنشاء كود دعوة')),
-                ),
-                if (inviteCode.isNotEmpty) ...[
+              ),
+            );
+            if (ok != true) return;
+            try {
+              final email = firstText(member, ['email']);
+              final uid = member['user_id'] ?? member['id'];
+              if (email.isNotEmpty) {
+                // نفس endpoint الإضافة بيحدّث الدور لو العضو موجود
+                await api.post('/api/conversations/$convId/members',
+                    {'email': email, 'role': role});
+              } else {
+                await api.patch(
+                    '/api/conversations/$convId/members/$uid', {'role': role});
+              }
+              await refresh();
+              if (c.mounted) snack(c, t('اتحفظ'));
+            } catch (e) {
+              if (c.mounted) snack(c, errText(e));
+            }
+          }
+
+          Future<void> removeMember(Map<dynamic, dynamic> member) async {
+            final name = firstText(member, ['name', 'user_name', 'email']);
+            if (!await confirmDelete(c, name)) return;
+            try {
+              final uid = member['user_id'] ?? member['id'];
+              await api.delete('/api/conversations/$convId/members/$uid');
+              await refresh();
+              if (c.mounted) snack(c, t('اتحذف'));
+            } catch (e) {
+              if (c.mounted) snack(c, errText(e));
+            }
+          }
+
+          final link =
+              inviteLink.isNotEmpty ? inviteLink : inviteLinkFor(inviteCode);
+          return AlertDialog(
+            title: Text(t('أعضاء المحادثة')),
+            content: SizedBox(
+              width: 460,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (members.isEmpty)
+                    Text(t('مفيش أعضاء لسه'))
+                  else
+                    for (final member in members)
+                      if (member is Map)
+                        ListTile(
+                          dense: true,
+                          leading: CircleAvatar(
+                            backgroundColor: kTeal.withValues(alpha: 0.14),
+                            child: Text(
+                                (firstText(member, ['name', 'email']).isEmpty
+                                    ? '?'
+                                    : firstText(member, ['name', 'email'])[0]
+                                        .toUpperCase()),
+                                style: const TextStyle(
+                                    color: kTeal, fontWeight: FontWeight.bold)),
+                          ),
+                          title: Text(firstText(member,
+                              ['name', 'user_name', 'member_name', 'email'])),
+                          subtitle: Text([
+                            firstText(member, ['email']),
+                            roleLabel(member['role']?.toString()),
+                          ].where((x) => x.isNotEmpty).join(' • ')),
+                          trailing: member['role'] == 'owner'
+                              ? Chip(label: Text(t('مالك')))
+                              : editDeleteMenu(
+                                  onEdit: () => changeRole(member),
+                                  onDelete: () => removeMember(member),
+                                ),
+                        ),
+                  const Divider(),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(t('إضافة عضو بالإيميل'),
+                        style: Theme.of(c).textTheme.titleSmall),
+                  ),
                   const SizedBox(height: 8),
-                  SelectableText('${t('كود الدعوة')}: $inviteCode',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 16)),
-                  TextButton.icon(
-                    onPressed: () => copyText(c, inviteCode),
-                    icon: const Icon(Icons.copy),
-                    label: Text(t('نسخ')),
+                  Row(children: [
+                    Expanded(
+                      child: TextField(
+                        controller: emailInput,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration:
+                            InputDecoration(labelText: t('إيميل الشخص')),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    DropdownButton<String>(
+                      value: newRole,
+                      items: [
+                        DropdownMenuItem(
+                            value: 'member', child: Text(t('عضو'))),
+                        DropdownMenuItem(
+                            value: 'admin', child: Text(t('أدمن'))),
+                      ],
+                      onChanged: (v) => setS(() => newRole = v ?? 'member'),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      if (emailInput.text.trim().isEmpty) return;
+                      try {
+                        await api.post('/api/conversations/$convId/members', {
+                          'email': emailInput.text.trim(),
+                          'role': newRole,
+                        });
+                        emailInput.clear();
+                        await refresh();
+                        if (c.mounted) snack(c, t('اتحفظ'));
+                      } catch (e) {
+                        if (c.mounted) snack(c, errText(e));
+                      }
+                    },
+                    icon: const Icon(Icons.person_add_outlined),
+                    label: Text(t('إضافة')),
                   ),
-                ],
-                if (inviteLink.isNotEmpty) ...[
-                  SelectableText('${t('رابط الدعوة')}: $inviteLink'),
-                  TextButton.icon(
-                    onPressed: () => copyText(c, inviteLink),
-                    icon: const Icon(Icons.copy),
-                    label: Text(t('نسخ')),
+                  const Divider(),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(t('دعوة عضو'),
+                        style: Theme.of(c).textTheme.titleSmall),
                   ),
-                ],
-              ]),
+                  const SizedBox(height: 4),
+                  Text(t('ابعت الكود ده للشخص عشان ينضم')),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      try {
+                        final data = await api
+                            .post('/api/conversations/$convId/invite-code', {});
+                        if (data is Map) {
+                          inviteCode = firstText(
+                              data, ['invite_code', 'code', 'inviteCode']);
+                          inviteLink =
+                              firstText(data, ['invite_link', 'link', 'url']);
+                          final nested = data['invite'];
+                          if (inviteCode.isEmpty && nested is Map) {
+                            inviteCode =
+                                firstText(nested, ['invite_code', 'code']);
+                            inviteLink = firstText(nested, ['link', 'url']);
+                          }
+                        }
+                        setS(() {});
+                      } catch (e) {
+                        if (c.mounted) snack(c, errText(e));
+                      }
+                    },
+                    icon: const Icon(Icons.link),
+                    label: Text(t('إنشاء كود دعوة')),
+                  ),
+                  if (inviteCode.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: kOrange.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(16),
+                        border:
+                            Border.all(color: kOrange.withValues(alpha: 0.35)),
+                      ),
+                      child: Column(children: [
+                        SelectableText(inviteCode,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 20,
+                                letterSpacing: 1.2)),
+                        const SizedBox(height: 6),
+                        SelectableText(link,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12)),
+                      ]),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      FilledButton.tonalIcon(
+                        onPressed: () => copyText(c, inviteCode),
+                        icon: const Icon(Icons.copy),
+                        label: Text(t('نسخ الكود')),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => copyText(c, link),
+                        icon: const Icon(Icons.link),
+                        label: Text(t('نسخ الرابط')),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () => shareText(
+                            c,
+                            '${t('انضم لمحادثة فريق الـAI')}: '
+                            '${widget.conversation['title'] ?? ''}\n'
+                            '${t('كود الدعوة')}: $inviteCode\n$link'),
+                        icon: const Icon(Icons.share_outlined),
+                        label: Text(t('مشاركة الدعوة')),
+                      ),
+                    ]),
+                  ],
+                ]),
+              ),
             ),
-          ),
-          actions: [
-            FilledButton(
-                onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
-          ],
-        ),
+            actions: [
+              FilledButton(
+                  onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1512,7 +2456,7 @@ class _ChatPageState extends State<ChatPage> {
       final data = await api.get('/api/conversations/$convId/notes');
       notes = asList(data, ['notes']);
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
     if (!mounted) return;
     final noteInput = TextEditingController();
@@ -1544,22 +2488,61 @@ class _ChatPageState extends State<ChatPage> {
                             ])
                           : ''),
                       trailing: note is Map && note['id'] != null
-                          ? IconButton(
-                              icon: const Icon(Icons.delete),
-                              onPressed: () async {
+                          ? editDeleteMenu(
+                              onEdit: () async {
+                                final ctrl = TextEditingController(
+                                    text: firstText(
+                                        note, ['text', 'body', 'content']));
+                                final ok = await showDialog<bool>(
+                                  context: c,
+                                  builder: (d) => AlertDialog(
+                                    title: Text(t('تعديل الملاحظة')),
+                                    content: TextField(
+                                        controller: ctrl,
+                                        maxLines: 4,
+                                        autofocus: true),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, false),
+                                          child: Text(t('إلغاء'))),
+                                      FilledButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, true),
+                                          child: Text(t('حفظ'))),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true || ctrl.text.trim().isEmpty) {
+                                  return;
+                                }
                                 try {
-                                  try {
-                                    await api.delete(
-                                        '/api/conversations/$convId/notes/${note['id']}');
-                                  } catch (_) {
-                                    await api
-                                        .delete('/api/notes/${note['id']}');
-                                  }
+                                  await api.patch(
+                                      '/api/conversations/$convId/notes/${note['id']}',
+                                      {
+                                        'text': ctrl.text.trim(),
+                                        'body': ctrl.text.trim(),
+                                        'content': ctrl.text.trim(),
+                                      });
                                   final data = await api
                                       .get('/api/conversations/$convId/notes');
                                   setS(() => notes = asList(data, ['notes']));
+                                  if (c.mounted) snack(c, t('اتحفظ'));
                                 } catch (e) {
-                                  if (c.mounted) snack(c, '$e');
+                                  if (c.mounted) snack(c, errText(e));
+                                }
+                              },
+                              onDelete: () async {
+                                if (!await confirmDelete(c)) return;
+                                try {
+                                  await api.delete(
+                                      '/api/conversations/$convId/notes/${note['id']}');
+                                  final data = await api
+                                      .get('/api/conversations/$convId/notes');
+                                  setS(() => notes = asList(data, ['notes']));
+                                  if (c.mounted) snack(c, t('اتحذف'));
+                                } catch (e) {
+                                  if (c.mounted) snack(c, errText(e));
                                 }
                               },
                             )
@@ -1591,7 +2574,7 @@ class _ChatPageState extends State<ChatPage> {
                       await api.get('/api/conversations/$convId/notes');
                   setS(() => notes = asList(data, ['notes']));
                 } catch (e) {
-                  if (c.mounted) snack(c, '$e');
+                  if (c.mounted) snack(c, errText(e));
                 }
               },
               child: Text(t('إضافة ملاحظة')),
@@ -1604,7 +2587,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _files() async {
     List<dynamic> files = [];
-    try {
+    Future<void> fetch() async {
       dynamic data;
       try {
         data = await api.get('/api/conversations/$convId/files');
@@ -1612,47 +2595,127 @@ class _ChatPageState extends State<ChatPage> {
         data = await api.get('/api/files?conversation_id=$convId');
       }
       files = asList(data, ['files']);
+    }
+
+    try {
+      await fetch();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
     if (!mounted) return;
     showDialog(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text(t('ملفات المحادثة')),
-        content: SizedBox(
-          width: 420,
-          child: files.isEmpty
-              ? Text(t('مفيش ملفات لسه'))
-              : SingleChildScrollView(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    for (final file in files)
-                      ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.insert_drive_file),
-                        title: Text(file is Map
-                            ? firstText(
-                                file, ['name', 'filename', 'original_name'])
-                            : '$file'),
-                        subtitle: Text(file is Map
-                            ? firstText(
-                                file, ['size', 'created_at', 'mime_type'])
-                            : ''),
-                        trailing: const Icon(Icons.download),
-                        onTap: () {
-                          Navigator.pop(c);
-                          if (file is Map) {
-                            _downloadFile(Map<dynamic, dynamic>.from(file));
-                          }
-                        },
-                      ),
-                  ]),
-                ),
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(t('ملفات المحادثة')),
+          content: SizedBox(
+            width: 460,
+            child: files.isEmpty
+                ? Text(t('مفيش ملفات لسه'))
+                : SingleChildScrollView(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      for (final file in files)
+                        if (file is Map)
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.insert_drive_file),
+                            title: Text(firstText(
+                                file, ['name', 'filename', 'original_name'])),
+                            subtitle: Text(firstText(
+                                file, ['size', 'created_at', 'mime_type'])),
+                            trailing: editDeleteMenu(
+                              onEdit: () async {
+                                final ctrl = TextEditingController(
+                                    text: firstText(file,
+                                        ['name', 'filename', 'original_name']));
+                                final ok = await showDialog<bool>(
+                                  context: c,
+                                  builder: (d) => AlertDialog(
+                                    title: Text(t('إعادة تسمية الملف')),
+                                    content: TextField(
+                                        controller: ctrl,
+                                        autofocus: true,
+                                        decoration: InputDecoration(
+                                            labelText: t('اسم الملف'))),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, false),
+                                          child: Text(t('إلغاء'))),
+                                      FilledButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, true),
+                                          child: Text(t('حفظ'))),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true || ctrl.text.trim().isEmpty) {
+                                  return;
+                                }
+                                try {
+                                  await api.patch('/api/files/${file['id']}',
+                                      {'name': ctrl.text.trim()});
+                                  await fetch();
+                                  setS(() {});
+                                  if (c.mounted) snack(c, t('اتحفظ'));
+                                } catch (e) {
+                                  if (c.mounted) snack(c, errText(e));
+                                }
+                              },
+                              onDelete: () async {
+                                if (!await confirmDelete(
+                                    c, firstText(file, ['name', 'filename']))) {
+                                  return;
+                                }
+                                try {
+                                  await api.delete('/api/files/${file['id']}');
+                                  await fetch();
+                                  setS(() {});
+                                  if (c.mounted) snack(c, t('اتحذف'));
+                                } catch (e) {
+                                  if (c.mounted) snack(c, errText(e));
+                                }
+                              },
+                              extra: [
+                                PopupMenuItem(
+                                    value: 'download',
+                                    child: ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const Icon(Icons.download),
+                                        title: Text(t('تنزيل')))),
+                                PopupMenuItem(
+                                    value: 'copy',
+                                    child: ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const Icon(Icons.copy),
+                                        title: Text(t('نسخ الرابط')))),
+                              ],
+                              onExtra: (v) {
+                                final rawUrl = firstText(
+                                    file, ['download_url', 'url', 'path']);
+                                final url = api.absoluteUrl(rawUrl.isNotEmpty
+                                    ? rawUrl
+                                    : '/api/files/${file['id']}/download');
+                                if (v == 'copy') copyText(c, url);
+                                if (v == 'download') {
+                                  _downloadFile(
+                                      Map<dynamic, dynamic>.from(file));
+                                }
+                              },
+                            ),
+                            onTap: () =>
+                                _downloadFile(Map<dynamic, dynamic>.from(file)),
+                          ),
+                    ]),
+                  ),
+          ),
+          actions: [
+            FilledButton(
+                onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
+          ],
         ),
-        actions: [
-          FilledButton(
-              onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
-        ],
       ),
     );
   }
@@ -1716,7 +2779,7 @@ class _ChatPageState extends State<ChatPage> {
                   setS(() {});
                   if (c.mounted) snack(c, t('تم التنزيل'));
                 } catch (e) {
-                  if (c.mounted) snack(c, '$e');
+                  if (c.mounted) snack(c, errText(e));
                 }
               },
               icon: const Icon(Icons.download),
@@ -1755,6 +2818,10 @@ class _ChatPageState extends State<ChatPage> {
         title: Text(widget.conversation['title'] ?? t('محادثة')),
         actions: [
           IconButton(
+              tooltip: t('مشاركة المحادثة'),
+              icon: const Icon(Icons.share_outlined),
+              onPressed: _members),
+          IconButton(
               tooltip: t('أعضاء المحادثة'),
               icon: const Icon(Icons.people),
               onPressed: _members),
@@ -1784,9 +2851,21 @@ class _ChatPageState extends State<ChatPage> {
               }
               final m = messages[i];
               final mine = m['sender_type'] == 'user';
+              Map<dynamic, dynamic>? senderAgent;
+              for (final a in widget.agents) {
+                if (a is Map &&
+                    (a['id'] == m['agent_id'] ||
+                        a['id'] == m['sender_id'] ||
+                        a['name'] == m['sender_name'])) {
+                  senderAgent = a;
+                  break;
+                }
+              }
               return _bubble(
                   context, m['sender_name'] ?? '', m['text'] ?? '', mine,
-                  system: m['sender_type'] == 'system');
+                  system: m['sender_type'] == 'system',
+                  agent: senderAgent,
+                  time: firstText(m, ['created_at', 'time']));
             },
           ),
         ),
@@ -1835,20 +2914,47 @@ class _ChatPageState extends State<ChatPage> {
           ),
         SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Row(children: [
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Expanded(
                 child: TextField(
                   controller: input,
+                  minLines: 1,
+                  maxLines: 5,
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => send(),
                   decoration: InputDecoration(
-                      hintText: t('اكتب رسالة… استخدم @ لمنشن AI'),
-                      border: const OutlineInputBorder()),
+                    hintText: t('اكتب رسالة… استخدم @ لمنشن AI'),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(26)),
+                    enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(26),
+                        borderSide: BorderSide(
+                            color:
+                                Theme.of(context).colorScheme.outlineVariant)),
+                    focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(26),
+                        borderSide:
+                            const BorderSide(color: kOrange, width: 1.6)),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 18, vertical: 14),
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton(onPressed: send, child: Text(t('إرسال'))),
+              Container(
+                decoration:
+                    const BoxDecoration(color: kOrange, shape: BoxShape.circle),
+                child: IconButton(
+                  tooltip: t('إرسال'),
+                  icon: Icon(
+                      Directionality.of(context) == TextDirection.rtl
+                          ? Icons.send
+                          : Icons.send,
+                      color: Colors.white),
+                  onPressed: send,
+                ),
+              ),
             ]),
           ),
         ),
@@ -1857,32 +2963,89 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _bubble(BuildContext context, String name, String text, bool mine,
-      {bool system = false}) {
+      {bool system = false, Map<dynamic, dynamic>? agent, String time = ''}) {
     final cs = Theme.of(context).colorScheme;
-    return Align(
-      alignment: mine
-          ? AlignmentDirectional.centerEnd
-          : AlignmentDirectional.centerStart,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.all(10),
-        constraints:
-            BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
-        decoration: BoxDecoration(
-          color: system
-              ? cs.surfaceContainerHighest
-              : mine
-                  ? cs.primaryContainer
-                  : cs.secondaryContainer,
-          borderRadius: BorderRadius.circular(14),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final width = MediaQuery.of(context).size.width;
+    if (system) {
+      return Center(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(text,
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      );
+    }
+    final bubble = Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      constraints:
+          BoxConstraints(maxWidth: width * (width > 860 ? 0.62 : 0.78)),
+      decoration: BoxDecoration(
+        color: mine ? kOrange : (dark ? const Color(0xFF211B15) : Colors.white),
+        border: mine ? null : Border.all(color: cs.outlineVariant),
+        borderRadius: BorderRadiusDirectional.only(
+          topStart: const Radius.circular(20),
+          topEnd: const Radius.circular(20),
+          bottomStart: Radius.circular(mine ? 20 : 6),
+          bottomEnd: Radius.circular(mine ? 6 : 20),
+        ),
+        boxShadow: [
+          BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.25 : 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 2)),
+        ],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (!mine && name.isNotEmpty) ...[
           Text(name,
-              style:
-                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-          const SizedBox(height: 2),
-          SelectableText(text),
-        ]),
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 12.5, color: kTeal)),
+          const SizedBox(height: 3),
+        ],
+        SelectableText(text,
+            style: TextStyle(
+                fontSize: 15,
+                height: 1.45,
+                color: mine ? Colors.white : cs.onSurface)),
+        if (time.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(time.length > 16 ? time.substring(11, 16) : time,
+              style: TextStyle(
+                  fontSize: 10.5,
+                  color: mine
+                      ? Colors.white.withValues(alpha: 0.75)
+                      : cs.onSurfaceVariant)),
+        ],
+      ]),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment:
+            mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (!mine) ...[
+            agent != null
+                ? agentAvatar(agent, radius: 16)
+                : CircleAvatar(
+                    radius: 16,
+                    backgroundColor: kTeal.withValues(alpha: 0.14),
+                    child: Text(name.isEmpty ? '?' : name[0].toUpperCase(),
+                        style: const TextStyle(
+                            color: kTeal,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12))),
+            const SizedBox(width: 8),
+          ],
+          Flexible(child: bubble),
+        ],
       ),
     );
   }
@@ -1929,7 +3092,13 @@ const _catalogRaw = <List<String>>[
   ['reka', 'Reka', 'api', 'api'],
   ['writer', 'Writer', 'api', 'api'],
   ['meta_llama', 'Meta Llama', 'api', 'api', 'llama meta'],
-  ['azure_openai', 'Microsoft Azure AI', 'api', 'api', 'azure openai microsoft'],
+  [
+    'azure_openai',
+    'Microsoft Azure AI',
+    'api',
+    'api',
+    'azure openai microsoft'
+  ],
   ['bedrock', 'Amazon Bedrock', 'api', 'api', 'aws amazon'],
   ['watsonx', 'IBM watsonx', 'api', 'api', 'ibm'],
   [
@@ -2116,15 +3285,166 @@ AiService? serviceById(String? id) {
   return null;
 }
 
-Widget serviceAvatar(AiService s, {double radius = 24}) => CircleAvatar(
-      radius: radius,
-      backgroundColor: s.color.withValues(alpha: 0.14),
+/// النموذج الافتراضي الصحيح لكل خدمة API (نفس كتالوج السيرفر)
+const defaultModels = <String, String>{
+  'claude': 'claude-sonnet-4-5',
+  'chatgpt': 'gpt-4o-mini',
+  'gemini': 'gemini-2.5-flash',
+  'grok': 'grok-4',
+  'kimi': 'moonshot-v1-8k',
+  'qwen': 'qwen-plus',
+  'deepseek': 'deepseek-chat',
+  'mistral': 'mistral-large-latest',
+  'perplexity': 'sonar',
+  'openrouter': 'openai/gpt-4o-mini',
+  'groq': 'llama-3.3-70b-versatile',
+  'together': 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+  'fireworks': 'accounts/fireworks/models/llama-v3p3-70b-instruct',
+  'cohere': 'command-r-plus',
+  'ai21': 'jamba-large',
+  'glm': 'glm-4-plus',
+  'yi': 'yi-large',
+  'siliconflow': 'deepseek-ai/DeepSeek-V3',
+  'cerebras': 'llama-3.3-70b',
+  'sambanova': 'Meta-Llama-3.3-70B-Instruct',
+  'novita': 'meta-llama/llama-3.3-70b-instruct',
+  'nvidia_nim': 'meta/llama-3.3-70b-instruct',
+  'meta_llama': 'Llama-3.3-70B-Instruct',
+};
+
+String defaultModelFor(AiService? s) =>
+    s == null ? '' : (defaultModels[s.id] ?? '');
+
+/// تحذير لو النموذج مش الافتراضي (ممكن يكون صح، بس لازم يتأكد)
+String? modelWarning(AiService? s, String model) {
+  final m = model.trim();
+  final def = defaultModelFor(s);
+  if (m.isEmpty || def.isEmpty || m == def) return null;
+  return t(
+      'تحذير: النموذج ده مش الافتراضي للخدمة دي، والمزود ممكن يرفضه ويرجع خطأ. اتأكد من الاسم من حسابك عند المزود.');
+}
+
+/// خطأ مانع: نموذج فاضي من غير افتراضي، أو فيه مسافات
+String? modelError(AiService? s, String model) {
+  final m = model.trim();
+  if (m.contains(' ')) {
+    return t('اسم النموذج شكله غلط (فيه مسافات)، انسخه زي ما هو من عند المزود');
+  }
+  if (m.isEmpty && defaultModelFor(s).isEmpty) {
+    return t(
+        'الخدمة دي ملهاش نموذج افتراضي، لازم تكتب اسم النموذج من حسابك عند المزود');
+  }
+  return null;
+}
+
+/// ألوان قريبة من هوية كل خدمة عشان الأفاتار يتعرف من نظرة
+const _brandColors = <String, Color>{
+  'muse': Color(0xFF7C5CBF),
+  'claude': Color(0xFFD97757),
+  'chatgpt': Color(0xFF10A37F),
+  'codex': Color(0xFF10A37F),
+  'gemini': Color(0xFF4285F4),
+  'grok': Color(0xFF1A1A1A),
+  'deepseek': Color(0xFF4D6BFE),
+  'kimi': Color(0xFF1F1F1F),
+  'qwen': Color(0xFF6C3CE9),
+  'perplexity': Color(0xFF20808D),
+  'copilot': Color(0xFF3E7CB1),
+  'cursor': Color(0xFF111111),
+  'mistral': Color(0xFFFF7000),
+  'groq': Color(0xFFF55036),
+  'openrouter': Color(0xFF6467F2),
+  'huggingface': Color(0xFFFFB000),
+  'ollama': Color(0xFF333333),
+  'demo': Color(0xFF0E7C86),
+  'custom_api': Color(0xFFE86A17),
+  'bridge': Color(0xFF2E9E5B),
+};
+
+IconData serviceIcon(AiService s) => switch (s.id) {
+      'claude' => Icons.auto_awesome,
+      'chatgpt' || 'codex' => Icons.bolt,
+      'gemini' => Icons.diamond_outlined,
+      'grok' => Icons.close,
+      'deepseek' => Icons.waves,
+      'perplexity' => Icons.travel_explore,
+      'copilot' || 'cursor' || 'cline' || 'aider' => Icons.code,
+      'ollama' || 'lm_studio' || 'llama_cpp' || 'vllm' => Icons.computer,
+      'demo' => Icons.science_outlined,
+      'custom_api' => Icons.key,
+      'bridge' => Icons.link,
+      _ => switch (s.category) {
+          'coding' => Icons.code,
+          'media' => Icons.palette_outlined,
+          'platform' => Icons.hub_outlined,
+          'local' => Icons.computer,
+          _ => Icons.smart_toy_outlined,
+        },
+    };
+
+/// أفاتار لكل AI حسب خدمته: لون الهوية + حرف + أيقونة صغيرة
+Widget serviceAvatar(AiService s, {double radius = 24}) {
+  final color = _brandColors[s.id] ?? s.color;
+  return Stack(clipBehavior: Clip.none, children: [
+    Container(
+      width: radius * 2,
+      height: radius * 2,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [color, color.withValues(alpha: 0.72)],
+        ),
+      ),
+      alignment: Alignment.center,
       child: Text(s.letter,
           style: TextStyle(
-              color: s.color,
+              color: Colors.white,
               fontWeight: FontWeight.bold,
               fontSize: radius * 0.72)),
-    );
+    ),
+    if (radius >= 18)
+      PositionedDirectional(
+        end: -2,
+        bottom: -2,
+        child: Container(
+          padding: const EdgeInsets.all(2.5),
+          decoration:
+              const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+          child: Icon(serviceIcon(s), size: radius * 0.52, color: color),
+        ),
+      ),
+  ]);
+}
+
+/// أفاتار AI محفوظ: بنعرف خدمته من service أو provider أو الاسم
+Widget agentAvatar(Map<dynamic, dynamic> a, {double radius = 24}) {
+  var svc = serviceById(a['service']?.toString());
+  svc ??= serviceById(a['provider']?.toString() == 'openai'
+      ? 'chatgpt'
+      : a['provider']?.toString());
+  if (svc == null) {
+    final name = '${a['name'] ?? ''}'.toLowerCase();
+    for (final c in aiCatalog) {
+      if (name.contains(c.name.toLowerCase()) || name.contains(c.id)) {
+        svc = c;
+        break;
+      }
+    }
+  }
+  if (svc != null) return serviceAvatar(svc, radius: radius);
+  final name = '${a['name'] ?? ''}';
+  return CircleAvatar(
+    radius: radius,
+    backgroundColor: kOrange.withValues(alpha: 0.16),
+    child: Text(name.isEmpty ? '?' : name[0].toUpperCase(),
+        style: TextStyle(
+            color: kOrange,
+            fontWeight: FontWeight.bold,
+            fontSize: radius * 0.72)),
+  );
+}
 
 /// حالة اتصال واضحة للـAI
 (String, Color) agentStatus(Map<dynamic, dynamic> a) {
@@ -2258,11 +3578,20 @@ class _AddAiPageState extends State<AddAiPage> {
         selected = s;
         method = 'bridge';
         error = null;
+        // النموذج الافتراضي الصحيح جاهز من الأول
+        model.text = defaultModelFor(s);
       });
 
   Future<void> _create() async {
     final s = selected!;
     final type = s.mode == 'demo' ? 'demo' : (_useApi ? 'api' : 'bridge');
+    if (type == 'api') {
+      final mErr = modelError(s, model.text);
+      if (mErr != null) {
+        setState(() => error = mErr);
+        return;
+      }
+    }
     if (type == 'api' &&
         apiKey.text.trim().isEmpty &&
         secretId == null &&
@@ -2284,8 +3613,10 @@ class _AddAiPageState extends State<AddAiPage> {
         'type': type,
         if (type == 'api') 'provider': s.provider,
         if (role.text.trim().isNotEmpty) 'role': role.text.trim(),
-        if (type == 'api' && model.text.trim().isNotEmpty)
-          'model': model.text.trim(),
+        if (type == 'api')
+          'model': model.text.trim().isEmpty
+              ? defaultModelFor(s)
+              : model.text.trim(),
         if (type == 'api' && baseUrl.text.trim().isNotEmpty)
           'base_url': baseUrl.text.trim(),
         if (type == 'api' && apiKey.text.trim().isNotEmpty)
@@ -2317,7 +3648,7 @@ class _AddAiPageState extends State<AddAiPage> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+        setState(() => error = errText(e));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -2394,7 +3725,7 @@ class _AddAiPageState extends State<AddAiPage> {
                 ?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 4),
         Text(t('هنربطه بخطوة واحدة بس'),
-            style: const TextStyle(color: Color(0xFF7A6A5C))),
+            style: const TextStyle(color: Color(0xFF9A8A7A))),
         const SizedBox(height: 16),
         TextField(
           controller: search,
@@ -2479,6 +3810,13 @@ class _AddAiPageState extends State<AddAiPage> {
             label: Text(t('نسخ رسالة الربط')),
           ),
           const SizedBox(height: 10),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () => shareText(context, connectMessage!),
+            icon: const Icon(Icons.share_outlined),
+            label: Text(t('مشاركة')),
+          ),
+          const SizedBox(height: 10),
           OutlinedButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(t('خلصت')),
@@ -2514,7 +3852,7 @@ class _AddAiPageState extends State<AddAiPage> {
                               : _useApi
                                   ? t('هيرد عليك مباشرة بمفتاح API بتاعك.')
                                   : t('هنعمل الـAI ونجهزلك رسالة واحدة. انسخها وابعتها له في الشات بتاعه، وهو هيتصل بالفريق لوحده.'),
-                      style: const TextStyle(color: Color(0xFF7A6A5C)),
+                      style: const TextStyle(color: Color(0xFF9A8A7A)),
                     ),
                   ],
                 ),
@@ -2527,7 +3865,7 @@ class _AddAiPageState extends State<AddAiPage> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFFE6F4F5),
+              color: kTeal.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Row(children: [
@@ -2564,7 +3902,7 @@ class _AddAiPageState extends State<AddAiPage> {
             method == 'api'
                 ? t('رد فوري من النموذج مباشرة')
                 : t('ابعت رسالة واحدة لحسابك وهو يتصل'),
-            style: const TextStyle(color: Color(0xFF7A6A5C)),
+            style: const TextStyle(color: Color(0xFF9A8A7A)),
           ),
           const SizedBox(height: 20),
         ],
@@ -2581,6 +3919,38 @@ class _AddAiPageState extends State<AddAiPage> {
               prefixIcon: const Icon(Icons.key),
             ),
           ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: model,
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: t('النموذج'),
+              prefixIcon: const Icon(Icons.psychology_outlined),
+              helperText: defaultModelFor(s).isNotEmpty
+                  ? '${t('النموذج الافتراضي الصحيح')}: ${defaultModelFor(s)} — ${t('سيبه زي ما هو إلا لو متأكد من اسم نموذج تاني عند المزود')}'
+                  : t('الخدمة دي ملهاش نموذج افتراضي، لازم تكتب اسم النموذج من حسابك عند المزود'),
+              helperMaxLines: 3,
+            ),
+          ),
+          if (modelWarning(s, model.text) != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFB7791F).withValues(alpha: 0.13),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                    color: const Color(0xFFB7791F).withValues(alpha: 0.45)),
+              ),
+              child: Row(children: [
+                const Icon(Icons.warning_amber, color: Color(0xFFB7791F)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(modelWarning(s, model.text)!)),
+              ]),
+            ),
+          ],
           const SizedBox(height: 14),
         ],
         TextField(
@@ -2603,12 +3973,6 @@ class _AddAiPageState extends State<AddAiPage> {
             ),
             const SizedBox(height: 12),
             if (_useApi) ...[
-              TextField(
-                controller: model,
-                decoration:
-                    InputDecoration(labelText: t('اسم النموذج (اختياري)')),
-              ),
-              const SizedBox(height: 12),
               TextField(
                 controller: baseUrl,
                 keyboardType: TextInputType.url,
@@ -2704,55 +4068,6 @@ class _AddAiPageState extends State<AddAiPage> {
       );
 }
 
-// ---------- المزيد: باقي الصفحات من غير زحمة في التنقل ----------
-class MorePage extends StatelessWidget {
-  final List<(IconData, String, String, Widget)> entries;
-  const MorePage({super.key, required this.entries});
-  @override
-  Widget build(BuildContext context) {
-    final chevron = Directionality.of(context) == TextDirection.rtl
-        ? Icons.chevron_left
-        : Icons.chevron_right;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(4, 12, 4, 24),
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(t('المهام والخزنة والجدولة وكل حاجة تانية'),
-              style: const TextStyle(color: Color(0xFF7A6A5C))),
-        ),
-        const SizedBox(height: 10),
-        for (var i = 0; i < entries.length; i++)
-          Card(
-            child: ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              leading: CircleAvatar(
-                backgroundColor:
-                    _palette[i % _palette.length].withValues(alpha: 0.14),
-                child:
-                    Icon(entries[i].$1, color: _palette[i % _palette.length]),
-              ),
-              title: Text(entries[i].$2,
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text(entries[i].$3),
-              trailing: Icon(chevron),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => Scaffold(
-                    appBar: AppBar(title: Text(entries[i].$2)),
-                    body: entries[i].$4,
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 class AgentsPage extends StatelessWidget {
   final List<dynamic> agents;
   final Future<void> Function() reload;
@@ -2764,30 +4079,118 @@ class AgentsPage extends StatelessWidget {
     await reload();
   }
 
+  Future<void> _test(BuildContext context, Map<String, dynamic> a) async {
+    try {
+      final data = await api.post('/api/agents/${a['id']}/test', {});
+      final detail =
+          data is Map ? firstText(data, ['detail', 'message', 'error']) : '';
+      if (context.mounted) {
+        snack(context, detail.isEmpty ? t('تمام') : detail);
+      }
+      await reload();
+    } catch (e) {
+      if (context.mounted) snack(context, errText(e));
+    }
+  }
+
   Future<void> _edit(BuildContext context, Map<String, dynamic> a) async {
+    final svc = serviceById(a['service']?.toString());
+    final name = TextEditingController(text: '${a['name'] ?? ''}');
+    final role = TextEditingController(text: '${a['role'] ?? ''}');
+    final model =
+        TextEditingController(text: '${a['model'] ?? defaultModelFor(svc)}');
+    final baseUrl = TextEditingController(text: '${a['base_url'] ?? ''}');
+    final wakeUrl = TextEditingController(text: '${a['wake_url'] ?? ''}');
+    final apiKey = TextEditingController();
     String visibility = a['visibility'] ?? 'private';
-    bool enabled = a['enabled'] == 1;
+    bool enabled = truthy(a['enabled']) || a['enabled'] == null;
+    final isApi = a['type'] == 'api';
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => AlertDialog(
-          title: Text('${t('إعدادات')} ${a['name']}'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            DropdownButtonFormField<String>(
-              initialValue: visibility,
-              decoration: InputDecoration(labelText: t('مين يشوفه؟')),
-              items: [
-                for (final v in ['private', 'shared', 'team'])
-                  DropdownMenuItem(value: v, child: Text(visibilityAr(v))),
-              ],
-              onChanged: (v) => setS(() => visibility = v ?? 'private'),
-            ),
-            SwitchListTile(
-              title: Text(t('مفعّل')),
-              value: enabled,
-              onChanged: (v) => setS(() => enabled = v),
-            ),
+          title: Row(children: [
+            agentAvatar(a, radius: 18),
+            const SizedBox(width: 10),
+            Expanded(child: Text('${t('تعديل الـAI')} — ${a['name']}')),
           ]),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                    controller: name,
+                    decoration: InputDecoration(labelText: t('اسم الـAI'))),
+                const SizedBox(height: 12),
+                TextField(
+                    controller: role,
+                    decoration: InputDecoration(
+                        labelText: t('الدور (قائد، منفذ، مراجع…)'))),
+                if (isApi) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: model,
+                    autocorrect: false,
+                    onChanged: (_) => setS(() {}),
+                    decoration: InputDecoration(
+                      labelText: t('النموذج'),
+                      helperText: defaultModelFor(svc).isEmpty
+                          ? null
+                          : '${t('النموذج الافتراضي الصحيح')}: ${defaultModelFor(svc)}',
+                      helperMaxLines: 2,
+                    ),
+                  ),
+                  if (modelWarning(svc, model.text) != null) ...[
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      const Icon(Icons.warning_amber,
+                          color: Color(0xFFB7791F), size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(modelWarning(svc, model.text)!)),
+                    ]),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                      controller: baseUrl,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                          labelText: t('عنوان API الأساسي (اختياري)'))),
+                  const SizedBox(height: 12),
+                  TextField(
+                      controller: apiKey,
+                      obscureText: true,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                          labelText: t(
+                              'مفتاح API جديد (اختياري، سيبه فاضي لو مش هتغيره)'))),
+                ],
+                if (a['type'] == 'bridge') ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                      controller: wakeUrl,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                          labelText: t('رابط الإيقاظ (اختياري)'))),
+                ],
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: visibility,
+                  decoration: InputDecoration(labelText: t('مين يشوفه؟')),
+                  items: [
+                    for (final v in ['private', 'shared', 'team'])
+                      DropdownMenuItem(value: v, child: Text(visibilityAr(v))),
+                  ],
+                  onChanged: (v) => setS(() => visibility = v ?? 'private'),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(t('مفعّل')),
+                  value: enabled,
+                  onChanged: (v) => setS(() => enabled = v),
+                ),
+              ]),
+            ),
+          ),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(c, false),
@@ -2798,13 +4201,33 @@ class AgentsPage extends StatelessWidget {
         ),
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !context.mounted) return;
+    if (isApi) {
+      final mErr = modelError(svc, model.text);
+      if (mErr != null) {
+        snack(context, mErr);
+        return;
+      }
+    }
     try {
-      await api.patch('/api/agents/${a['id']}',
-          {'visibility': visibility, 'enabled': enabled ? 1 : 0});
+      await api.patch('/api/agents/${a['id']}', {
+        'name': name.text.trim(),
+        'role': role.text.trim(),
+        'visibility': visibility,
+        'enabled': enabled ? 1 : 0,
+        if (isApi)
+          'model': model.text.trim().isEmpty
+              ? defaultModelFor(svc)
+              : model.text.trim(),
+        if (isApi) 'base_url': baseUrl.text.trim(),
+        if (isApi && apiKey.text.trim().isNotEmpty)
+          'api_key': apiKey.text.trim(),
+        if (a['type'] == 'bridge') 'wake_url': wakeUrl.text.trim(),
+      });
       await reload();
+      if (context.mounted) snack(context, t('اتحفظ'));
     } catch (e) {
-      if (context.mounted) snack(context, '$e');
+      if (context.mounted) snack(context, errText(e));
     }
   }
 
@@ -2851,7 +4274,7 @@ class AgentsPage extends StatelessWidget {
       await reload();
       if (context.mounted) snack(context, t('تمت المشاركة'));
     } catch (e) {
-      if (context.mounted) snack(context, '$e');
+      if (context.mounted) snack(context, errText(e));
     }
   }
 
@@ -2896,24 +4319,14 @@ class AgentsPage extends StatelessWidget {
                       child: ListTile(
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 8),
-                        leading: svc != null
-                            ? serviceAvatar(svc, radius: 24)
-                            : CircleAvatar(
-                                radius: 24,
-                                backgroundColor:
-                                    kOrange.withValues(alpha: 0.14),
-                                child: Text(
-                                    name.isEmpty ? '?' : name[0].toUpperCase(),
-                                    style: const TextStyle(
-                                        color: kOrange,
-                                        fontWeight: FontWeight.bold)),
-                              ),
+                        leading: agentAvatar(a, radius: 24),
                         title: Text(name,
                             style:
                                 const TextStyle(fontWeight: FontWeight.bold)),
                         subtitle: Text([
                           if ('${a['role'] ?? ''}'.isNotEmpty) '${a['role']}',
                           if (svc != null) svc.displayName,
+                          if ('${a['model'] ?? ''}'.isNotEmpty) '${a['model']}',
                           visibilityAr(a['visibility']?.toString()),
                         ].join(' • ')),
                         trailing:
@@ -2943,23 +4356,39 @@ class AgentsPage extends StatelessWidget {
                           ),
                           if (mine)
                             PopupMenuButton<String>(
-                              onSelected: (v) {
+                              onSelected: (v) async {
                                 if (v == 'edit') {
                                   _edit(context, a.cast<String, dynamic>());
                                 }
                                 if (v == 'share') {
                                   _share(context, a.cast<String, dynamic>());
                                 }
+                                if (v == 'test') {
+                                  _test(context, a.cast<String, dynamic>());
+                                }
                                 if (v == 'delete') {
-                                  api
-                                      .delete('/api/agents/${a['id']}')
-                                      .then((_) => reload());
+                                  if (!await confirmDelete(context, name)) {
+                                    return;
+                                  }
+                                  try {
+                                    await api.delete('/api/agents/${a['id']}');
+                                    await reload();
+                                    if (context.mounted) {
+                                      snack(context, t('اتحذف'));
+                                    }
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      snack(context, errText(e));
+                                    }
+                                  }
                                 }
                               },
                               itemBuilder: (_) => [
                                 PopupMenuItem(
-                                    value: 'edit',
-                                    child: Text(t('الظهور والإعدادات'))),
+                                    value: 'edit', child: Text(t('تعديل'))),
+                                PopupMenuItem(
+                                    value: 'test',
+                                    child: Text(t('اختبار الاتصال'))),
                                 PopupMenuItem(
                                     value: 'share',
                                     child: Text(t('مشاركة مع شخص'))),
@@ -3074,7 +4503,84 @@ class _VaultPageState extends State<VaultPage> {
       });
       load();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
+    }
+  }
+
+  Future<void> _edit(Map<dynamic, dynamic> secret) async {
+    final name = TextEditingController(text: '${secret['name'] ?? ''}');
+    final value = TextEditingController();
+    String kind = '${secret['kind'] ?? 'password'}';
+    final selected = <int>{
+      for (final id in (secret['agent_ids'] as List? ?? [])) asInt(id)
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(t('تعديل السر')),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                  controller: name,
+                  decoration: InputDecoration(
+                      labelText: t('اسم السر (مفتاح OpenAI، باسورد الموقع…)'))),
+              TextField(
+                  controller: value,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                      labelText:
+                          t('القيمة الجديدة (سيبها فاضية لو مش هتغيرها)'))),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: kind,
+                decoration: InputDecoration(labelText: t('النوع')),
+                items: [
+                  DropdownMenuItem(value: 'password', child: Text(t('باسورد'))),
+                  DropdownMenuItem(
+                      value: 'api_key', child: Text(t('مفتاح API'))),
+                  DropdownMenuItem(value: 'token', child: Text(t('توكن'))),
+                ],
+                onChanged: (v) => setS(() => kind = v ?? 'password'),
+              ),
+              const SizedBox(height: 12),
+              Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(t('مين من الـAI يقدر يستخدمه؟'))),
+              for (final a in widget.agents)
+                CheckboxListTile(
+                  dense: true,
+                  secondary: agentAvatar(a as Map, radius: 15),
+                  title: Text('${a['name']}'),
+                  value: selected.contains(a['id']),
+                  onChanged: (v) => setS(() => v == true
+                      ? selected.add(a['id'])
+                      : selected.remove(a['id'])),
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: Text(t('إلغاء'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(c, true), child: Text(t('حفظ'))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await api.patch('/api/vault/${secret['id']}', {
+        'name': name.text.trim(),
+        'kind': kind,
+        if (value.text.isNotEmpty) 'value': value.text,
+        'agent_ids': selected.toList(),
+      });
+      load();
+      if (mounted) snack(context, t('اتحفظ'));
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3110,7 +4616,7 @@ class _VaultPageState extends State<VaultPage> {
         ),
       );
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3129,27 +4635,36 @@ class _VaultPageState extends State<VaultPage> {
                             (s['agent_ids'] as List? ?? []).contains(a['id']))
                         .map((a) => a['name'])
                         .join(langNotifier.value == 'ar' ? t('، ') : ', ');
-                    return ListTile(
+                    return Card(
+                        child: ListTile(
                       leading: const CircleAvatar(child: Icon(Icons.key)),
                       title: Text(s['name']),
                       subtitle: Text(
                           '${s['kind']} • ${t('القيمة مخفية • بيستخدمه:')} ${names.isEmpty ? t('ولا حد') : names}'),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (v) {
-                          if (v == 'log') _log(s);
-                          if (v == 'delete') {
-                            api
-                                .delete('/api/vault/${s['id']}')
-                                .then((_) => load());
+                      trailing: editDeleteMenu(
+                        onEdit: () => _edit(s),
+                        onDelete: () async {
+                          if (!await confirmDelete(
+                              context, '${s['name'] ?? ''}')) {
+                            return;
+                          }
+                          try {
+                            await api.delete('/api/vault/${s['id']}');
+                            load();
+                            if (context.mounted) snack(context, t('اتحذف'));
+                          } catch (e) {
+                            if (context.mounted) snack(context, errText(e));
                           }
                         },
-                        itemBuilder: (_) => [
+                        extra: [
                           PopupMenuItem(
                               value: 'log', child: Text(t('سجل الاستخدام'))),
-                          PopupMenuItem(value: 'delete', child: Text(t('حذف'))),
                         ],
+                        onExtra: (v) {
+                          if (v == 'log') _log(s);
+                        },
                       ),
-                    );
+                    ));
                   },
                 ),
               ),
@@ -3270,7 +4785,110 @@ class _SchedulesPageState extends State<SchedulesPage> {
       });
       load();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
+    }
+  }
+
+  Future<void> _edit(Map<dynamic, dynamic> sched) async {
+    final title = TextEditingController(text: '${sched['title'] ?? ''}');
+    final text = TextEditingController(text: '${sched['text'] ?? ''}');
+    final repeat =
+        TextEditingController(text: sched['repeat_minutes']?.toString() ?? '');
+    int convId = asInt(sched['conv_id'] ?? sched['conversation_id']);
+    if (!widget.conversations.any((cv) => cv['id'] == convId) &&
+        widget.conversations.isNotEmpty) {
+      convId = widget.conversations.first['id'];
+    }
+    DateTime when = DateTime.tryParse('${sched['run_at'] ?? ''}')?.toLocal() ??
+        DateTime.now().add(const Duration(hours: 1));
+    bool enabled = sched['enabled'] == null || truthy(sched['enabled']);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(t('تعديل الجدولة')),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                  controller: title,
+                  decoration: InputDecoration(labelText: t('عنوان المهمة'))),
+              TextField(
+                  controller: text,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                      labelText: t('الرسالة اللي هتتبعت للفريق'))),
+              const SizedBox(height: 12),
+              if (widget.conversations.isNotEmpty)
+                DropdownButtonFormField<int>(
+                  initialValue: convId,
+                  decoration: InputDecoration(labelText: t('المحادثة')),
+                  items: [
+                    for (final cv in widget.conversations)
+                      DropdownMenuItem(
+                          value: cv['id'] as int,
+                          child: Text(cv['title'] ?? '')),
+                  ],
+                  onChanged: (v) => setS(() => convId = v ?? convId),
+                ),
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('${t('الوقت')}: ${when.toLocal()}'),
+                trailing: const Icon(Icons.calendar_month),
+                onTap: () async {
+                  final d = await showDatePicker(
+                      context: c,
+                      initialDate:
+                          when.isBefore(DateTime.now()) ? DateTime.now() : when,
+                      firstDate:
+                          DateTime.now().subtract(const Duration(days: 1)),
+                      lastDate: DateTime.now().add(const Duration(days: 365)));
+                  if (d == null || !c.mounted) return;
+                  final time = await showTimePicker(
+                      context: c, initialTime: TimeOfDay.fromDateTime(when));
+                  if (time == null) return;
+                  setS(() => when =
+                      DateTime(d.year, d.month, d.day, time.hour, time.minute));
+                },
+              ),
+              TextField(
+                  controller: repeat,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                      labelText: t('تكرار كل كام دقيقة؟ (فاضي = مرة واحدة)'))),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(t('مفعّلة')),
+                value: enabled,
+                onChanged: (v) => setS(() => enabled = v),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: Text(t('إلغاء'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(c, true), child: Text(t('حفظ'))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await api.patch('/api/schedules/${sched['id']}', {
+        'title': title.text.trim(),
+        'conversation_id': convId,
+        'conv_id': convId,
+        'text': text.text.trim(),
+        'run_at': when.toUtc().toIso8601String(),
+        'repeat_minutes': int.tryParse(repeat.text.trim()),
+        'enabled': enabled ? 1 : 0,
+      });
+      load();
+      if (mounted) snack(context, t('اتحفظ'));
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3284,19 +4902,30 @@ class _SchedulesPageState extends State<SchedulesPage> {
                   itemCount: schedules.length,
                   itemBuilder: (_, i) {
                     final s = schedules[i];
-                    return ListTile(
+                    return Card(
+                        child: ListTile(
                       leading: const CircleAvatar(child: Icon(Icons.schedule)),
                       title: Text(s['title'] ?? ''),
                       subtitle: Text(
                           '${s['text']}\n${s['run_at']}${s['repeat_minutes'] != null ? ' • ${t('كل')} ${s['repeat_minutes']} ${t('دقيقة')}' : ''} • ${s['enabled'] == 1 ? t('شغالة') : t('خلصت')}'),
                       isThreeLine: true,
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete),
-                        onPressed: () => api
-                            .delete('/api/schedules/${s['id']}')
-                            .then((_) => load()),
+                      trailing: editDeleteMenu(
+                        onEdit: () => _edit(s),
+                        onDelete: () async {
+                          if (!await confirmDelete(
+                              context, '${s['title'] ?? ''}')) {
+                            return;
+                          }
+                          try {
+                            await api.delete('/api/schedules/${s['id']}');
+                            load();
+                            if (context.mounted) snack(context, t('اتحذف'));
+                          } catch (e) {
+                            if (context.mounted) snack(context, errText(e));
+                          }
+                        },
                       ),
-                    );
+                    ));
                   },
                 ),
               ),
@@ -3336,7 +4965,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
       await api.post('/api/approvals/$id/decide', {'decision': decision});
       load();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3399,7 +5028,7 @@ class _SearchPageState extends State<SearchPage> {
           .get('/api/search?q=${Uri.encodeQueryComponent(q.text.trim())}');
       if (mounted) setState(() => results = data);
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3429,11 +5058,15 @@ class _SearchPageState extends State<SearchPage> {
                     itemCount: results.length,
                     itemBuilder: (_, i) {
                       final m = results[i];
-                      return ListTile(
-                        leading: const Icon(Icons.message),
+                      return Card(
+                          child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: kTeal.withValues(alpha: 0.13),
+                          child: const Icon(Icons.message, color: kTeal),
+                        ),
                         title: Text(m['sender_name'] ?? ''),
                         subtitle: Text(m['text'] ?? ''),
-                      );
+                      ));
                     },
                   ),
           ),
@@ -3469,17 +5102,22 @@ class _TasksPageState extends State<TasksPage> {
 
   String statusLabel(String? status) => switch (status) {
         'done' || 'completed' => t('خلصت'),
-        'in_progress' || 'doing' => t('قيد التنفيذ'),
+        'claimed' || 'in_progress' || 'doing' => t('قيد التنفيذ'),
         _ => t('لسه ما بدأتش'),
+      };
+
+  String normStatus(String? status) => switch (status) {
+        'done' || 'completed' => 'done',
+        'claimed' || 'in_progress' || 'doing' => 'claimed',
+        _ => 'open',
       };
 
   Future<void> _setStatus(Map<dynamic, dynamic> task, String status) async {
     try {
-      await api.patch('/api/tasks/${task['id']}',
-          {'status': status, 'done': status == 'done'});
+      await api.patch('/api/tasks/${task['id']}', {'status': status});
       load();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3545,14 +5183,126 @@ class _TasksPageState extends State<TasksPage> {
         'title': title.text.trim(),
         'description': description.text.trim(),
         'details': description.text.trim(),
-        'status': 'todo',
+        'status': 'open',
         if (convId != null) 'conversation_id': convId,
         if (agentId != null) 'assignee_agent_id': agentId,
         if (agentId != null) 'agent_id': agentId,
       });
       load();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
+    }
+  }
+
+  Future<void> _edit(Map<dynamic, dynamic> task) async {
+    final title =
+        TextEditingController(text: firstText(task, ['title', 'name']));
+    final description = TextEditingController(
+        text: firstText(task, ['description', 'details', 'text']));
+    String status = normStatus(task['status']?.toString());
+    int? convId = task['conv_id'] == null && task['conversation_id'] == null
+        ? null
+        : asInt(task['conv_id'] ?? task['conversation_id']);
+    if (convId != null &&
+        !widget.conversations.any((cv) => cv['id'] == convId)) {
+      convId = null;
+    }
+    int? agentId = task['assignee_agent_id'] == null
+        ? null
+        : asInt(task['assignee_agent_id']);
+    if (agentId != null && !widget.agents.any((a) => a['id'] == agentId)) {
+      agentId = null;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(t('تعديل المهمة')),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                  controller: title,
+                  decoration: InputDecoration(labelText: t('عنوان المهمة'))),
+              TextField(
+                  controller: description,
+                  maxLines: 3,
+                  decoration: InputDecoration(labelText: t('وصف المهمة'))),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: status,
+                decoration: InputDecoration(labelText: t('الحالة')),
+                items: [
+                  DropdownMenuItem(
+                      value: 'open', child: Text(t('لسه ما بدأتش'))),
+                  DropdownMenuItem(
+                      value: 'claimed', child: Text(t('قيد التنفيذ'))),
+                  DropdownMenuItem(value: 'done', child: Text(t('خلصت'))),
+                ],
+                onChanged: (v) => setS(() => status = v ?? 'open'),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int?>(
+                initialValue: convId,
+                decoration: InputDecoration(labelText: t('المحادثة')),
+                items: [
+                  DropdownMenuItem(value: null, child: Text(t('بدون محادثة'))),
+                  for (final cv in widget.conversations)
+                    DropdownMenuItem(
+                        value: cv['id'] as int, child: Text(cv['title'] ?? '')),
+                ],
+                onChanged: (v) => setS(() => convId = v),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int?>(
+                initialValue: agentId,
+                decoration: InputDecoration(labelText: t('المسؤول عنها')),
+                items: [
+                  DropdownMenuItem(value: null, child: Text(t('من غير مسؤول'))),
+                  for (final a in widget.agents)
+                    DropdownMenuItem(
+                        value: a['id'] as int, child: Text(a['name'] ?? '')),
+                ],
+                onChanged: (v) => setS(() => agentId = v),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: Text(t('إلغاء'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(c, true), child: Text(t('حفظ'))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted || title.text.trim().isEmpty) return;
+    try {
+      await api.patch('/api/tasks/${task['id']}', {
+        'title': title.text.trim(),
+        'description': description.text.trim(),
+        'status': status,
+        'conversation_id': convId,
+        'conv_id': convId,
+        'assignee_agent_id': agentId,
+      });
+      load();
+      if (mounted) snack(context, t('اتحفظ'));
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
+    }
+  }
+
+  Future<void> _delete(Map<dynamic, dynamic> task) async {
+    if (!await confirmDelete(context, firstText(task, ['title', 'name']))) {
+      return;
+    }
+    try {
+      await api.delete('/api/tasks/${task['id']}');
+      load();
+      if (mounted) snack(context, t('اتحذف'));
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3574,11 +5324,12 @@ class _TasksPageState extends State<TasksPage> {
                         task, ['assignee_name', 'agent_name', 'assignee']);
                     final desc =
                         firstText(task, ['description', 'details', 'text']);
-                    return ListTile(
+                    return Card(
+                        child: ListTile(
                       leading: Checkbox(
                         value: done,
                         onChanged: (v) =>
-                            _setStatus(task, v == true ? 'done' : 'todo'),
+                            _setStatus(task, v == true ? 'done' : 'open'),
                       ),
                       title: Text(firstText(task, ['title', 'name']),
                           style: done
@@ -3592,18 +5343,26 @@ class _TasksPageState extends State<TasksPage> {
                           '${t('المسؤول عنها')}: $assignee',
                       ].join('\n')),
                       isThreeLine: desc.isNotEmpty,
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (v) => _setStatus(task, v),
-                        itemBuilder: (_) => [
+                      trailing: editDeleteMenu(
+                        onEdit: () => _edit(task),
+                        onDelete: () => _delete(task),
+                        extra: [
                           PopupMenuItem(
-                              value: 'todo', child: Text(t('لسه ما بدأتش'))),
+                              value: 'status:open',
+                              child: Text(t('لسه ما بدأتش'))),
                           PopupMenuItem(
-                              value: 'in_progress',
+                              value: 'status:claimed',
                               child: Text(t('قيد التنفيذ'))),
-                          PopupMenuItem(value: 'done', child: Text(t('خلصت'))),
+                          PopupMenuItem(
+                              value: 'status:done', child: Text(t('خلصت'))),
                         ],
+                        onExtra: (v) {
+                          if (v.startsWith('status:')) {
+                            _setStatus(task, v.substring(7));
+                          }
+                        },
                       ),
-                    );
+                    ));
                   },
                 ),
               ),
@@ -3654,7 +5413,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         unread = notifUnreadOf(data, items);
       });
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3665,7 +5424,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
       await load();
       await widget.onChanged?.call();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3679,7 +5438,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
       await load();
       await widget.onChanged?.call();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     }
   }
 
@@ -3749,6 +5508,49 @@ class _SettingsPageState extends State<SettingsPage> {
   final confirmPassword = TextEditingController();
   List<dynamic> activity = [];
   bool changingPassword = false;
+  bool checkingServer = false;
+  ServerCheck? serverCheckResult;
+
+  /// تطبيع + تحقق من عنوان السيرفر في الإعدادات؛ رسالة الخطأ أو null
+  String? _validateServer() {
+    final normalized = normalizeServerUrl(server.text);
+    if (normalized.isEmpty) {
+      return isMobilePlatform
+          ? t('اكتب عنوان السيرفر الأول، مثال: http://192.168.1.10:8790')
+          : t('اكتب عنوان السيرفر الأول، مثال: http://localhost:8790');
+    }
+    if (isMobilePlatform && isLocalhostUrl(normalized)) {
+      return t(
+          'localhost مش هيشتغل على الموبايل، حط IP الكمبيوتر على نفس الواي فاي، مثال: http://192.168.1.10:8790');
+    }
+    if (!isValidServerUrl(normalized)) {
+      return t(
+          'عنوان السيرفر شكله غلط، اكتبه زي المثال: http://192.168.1.10:8790');
+    }
+    server.text = normalized;
+    return null;
+  }
+
+  Future<void> _checkServer() async {
+    final problem = _validateServer();
+    if (problem != null) {
+      snack(context, problem);
+      return;
+    }
+    setState(() {
+      checkingServer = true;
+      serverCheckResult = null;
+    });
+    final result = await checkServer(server.text);
+    if (!mounted) return;
+    setState(() {
+      checkingServer = false;
+      serverCheckResult = result;
+    });
+    if (result == ServerCheck.unreachable) {
+      snack(context, serverUnreachableMessage());
+    }
+  }
 
   void _langChanged() {
     if (mounted) setState(() {});
@@ -3789,7 +5591,7 @@ class _SettingsPageState extends State<SettingsPage> {
       confirmPassword.clear();
       if (mounted) snack(context, t('اتغير الباسورد'));
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, errText(e));
     } finally {
       if (mounted) setState(() => changingPassword = false);
     }
@@ -3826,30 +5628,72 @@ class _SettingsPageState extends State<SettingsPage> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            ListTile(title: Text(t('اللغة')), trailing: langButton()),
-            Text(
-                '${t('الحساب')}: ${api.user?['name'] ?? ''} (${api.user?['email'] ?? ''})'),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Column(children: [
+                ListTile(
+                  leading: const Icon(Icons.account_circle_outlined),
+                  title: Text('${api.user?['name'] ?? ''}'),
+                  subtitle: Text('${api.user?['email'] ?? ''}'),
+                ),
+                const Divider(height: 1),
+                ValueListenableBuilder<ThemeMode>(
+                  valueListenable: themeNotifier,
+                  builder: (_, mode, __) => SwitchListTile(
+                    secondary: Icon(mode == ThemeMode.dark
+                        ? Icons.dark_mode
+                        : Icons.light_mode_outlined),
+                    title: Text(t('الوضع الليلي')),
+                    subtitle: Text(t('المظهر')),
+                    value: mode == ThemeMode.dark,
+                    onChanged: setDark,
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.language),
+                  title: Text(t('اللغة')),
+                  trailing: langButton(),
+                ),
+              ]),
+            ),
             const SizedBox(height: 16),
-            TextField(
+            serverAddressField(
               controller: server,
-              decoration: InputDecoration(
-                  labelText: t('عنوان السيرفر'),
-                  helperText: t(
-                      'نفس الجهاز http://localhost:8790 — موبايل على نفس الشبكة حط IP الكمبيوتر، ومحاكي أندرويد 10.0.2.2'),
-                  border: const OutlineInputBorder()),
+              onChanged: () => setState(() => serverCheckResult = null),
             ),
             const SizedBox(height: 8),
-            FilledButton(
-              onPressed: () async {
-                api.baseUrl = server.text.trim().replaceAll(RegExp(r'/$'), '');
-                await api.save();
-                if (context.mounted) {
-                  snack(context,
-                      t('اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد'));
-                }
-              },
-              child: Text(t('حفظ عنوان السيرفر')),
-            ),
+            Row(children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: () async {
+                    final problem = _validateServer();
+                    if (problem != null) {
+                      snack(context, problem);
+                      return;
+                    }
+                    api.baseUrl = server.text;
+                    await api.saveBaseUrl();
+                    if (context.mounted) {
+                      snack(context,
+                          t('اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد'));
+                    }
+                  },
+                  child: Text(t('حفظ عنوان السيرفر')),
+                ),
+              ),
+              const SizedBox(width: 10),
+              serverCheckButton(
+                checking: checkingServer,
+                enabled: true,
+                onPressed: _checkServer,
+              ),
+            ]),
+            if (serverCheckResult == ServerCheck.ok ||
+                serverCheckResult == ServerCheck.unconfirmed) ...[
+              const SizedBox(height: 8),
+              serverCheckStatus(serverCheckResult),
+            ],
             const SizedBox(height: 24),
             Text(t('تغيير الباسورد'),
                 style: Theme.of(context).textTheme.titleMedium),
