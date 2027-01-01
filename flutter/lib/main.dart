@@ -240,7 +240,7 @@ String visibilityAr(String? v) => switch (v) {
       'shared' => t('مشترك مع ناس معينة'),
       _ => t('خاص بيا بس'),
     };
-String templateAr(String? t) => switch (t) {
+String templateAr(String? template) => switch (template) {
       'leader' => t('قائد يوزع الشغل'),
       'executor_reviewer' => t('منفذ ومراجع'),
       'all' => t('الكل يرد'),
@@ -543,7 +543,7 @@ class ChatsPage extends StatelessWidget {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => AlertDialog(
-          title: Text(t(t('محادثة جديدة'))),
+          title: Text(t('محادثة جديدة')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
@@ -554,8 +554,8 @@ class ChatsPage extends StatelessWidget {
                 value: template,
                 decoration: InputDecoration(labelText: t('مين يرد؟')),
                 items: [
-                  for (final t in ['mention', 'leader', 'executor_reviewer', 'all'])
-                    DropdownMenuItem(value: t, child: Text(templateAr(t))),
+                  for (final tmpl in ['mention', 'leader', 'executor_reviewer', 'all'])
+                    DropdownMenuItem(value: tmpl, child: Text(templateAr(tmpl))),
                 ],
                 onChanged: (v) => setS(() => template = v ?? 'mention'),
               ),
@@ -587,7 +587,7 @@ class ChatsPage extends StatelessWidget {
     if (ok != true || !context.mounted) return;
     try {
       await api.post('/api/conversations', {
-        'title': title.text.trim().isEmpty ? t(t('محادثة')) : title.text.trim(),
+        'title': title.text.trim().isEmpty ? t('محادثة') : title.text.trim(),
         'template': template,
         'agent_ids': selected.toList(),
       });
@@ -609,7 +609,7 @@ class ChatsPage extends StatelessWidget {
                     final cv = conversations[i];
                     return ListTile(
                       leading: CircleAvatar(child: Icon(Icons.group)),
-                      title: Text(cv['title'] ?? t(t('محادثة'))),
+                      title: Text(cv['title'] ?? t('محادثة')),
                       subtitle: Text(templateAr(cv['template'])),
                       onTap: () => Navigator.push(
                           context,
@@ -714,10 +714,10 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final mentionQuery = () {
-      final t = input.text;
-      final i = t.lastIndexOf('@');
-      if (i < 0 || t.substring(i).contains(' ')) return null;
-      return t.substring(i + 1);
+      final text = input.text;
+      final i = text.lastIndexOf('@');
+      if (i < 0 || text.substring(i).contains(' ')) return null;
+      return text.substring(i + 1);
     }();
     final suggestions = mentionQuery == null
         ? <dynamic>[]
@@ -725,7 +725,7 @@ class _ChatPageState extends State<ChatPage> {
             .where((a) => (a['name'] as String).contains(mentionQuery))
             .toList();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.conversation['title'] ?? t(t('محادثة')))),
+      appBar: AppBar(title: Text(widget.conversation['title'] ?? t('محادثة'))),
       body: Column(children: [
         Expanded(
           child: ListView.builder(
@@ -734,7 +734,7 @@ class _ChatPageState extends State<ChatPage> {
             itemCount: messages.length + (streaming.isNotEmpty ? 1 : 0),
             itemBuilder: (_, i) {
               if (i == messages.length) {
-                return _bubble(context, t(t('بيرد دلوقتي…')), streaming, false);
+                return _bubble(context, t('بيرد دلوقتي…'), streaming, false);
               }
               final m = messages[i];
               final mine = m['sender_type'] == 'user';
@@ -762,9 +762,9 @@ class _ChatPageState extends State<ChatPage> {
                     child: ActionChip(
                       label: Text('@${a['name']}'),
                       onPressed: () {
-                        final t = input.text;
+                        final text = input.text;
                         input.text =
-                            '${t.substring(0, t.lastIndexOf('@'))}@${a['name']} ';
+                            '${text.substring(0, text.lastIndexOf('@'))}@${a['name']} ';
                         input.selection = TextSelection.fromPosition(
                             TextPosition(offset: input.text.length));
                         setState(() {});
@@ -1361,11 +1361,11 @@ class _SchedulesPageState extends State<SchedulesPage> {
                       firstDate: DateTime.now(),
                       lastDate: DateTime.now().add(Duration(days: 365)));
                   if (d == null || !c.mounted) return;
-                  final t = await showTimePicker(
+                  final time = await showTimePicker(
                       context: c, initialTime: TimeOfDay.fromDateTime(when));
-                  if (t == null) return;
+                  if (time == null) return;
                   setS(() => when =
-                      DateTime(d.year, d.month, d.day, t.hour, t.minute));
+                      DateTime(d.year, d.month, d.day, time.hour, time.minute));
                 },
               ),
               TextField(
@@ -1389,7 +1389,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
     if (ok != true || !mounted) return;
     try {
       await api.post('/api/schedules', {
-        'title': title.text.trim().isEmpty ? t(t('مهمة')) : title.text.trim(),
+        'title': title.text.trim().isEmpty ? t('مهمة') : title.text.trim(),
         'conversation_id': convId,
         'text': text.text.trim(),
         'run_at': when.toUtc().toIso8601String(),
@@ -1416,7 +1416,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                       leading: CircleAvatar(child: Icon(Icons.schedule)),
                       title: Text(s['title'] ?? ''),
                       subtitle: Text(
-                          '${s['text']}\n${s['run_at']}${s['repeat_minutes'] != null ? ' • ${t(t('كل'))} ${s['repeat_minutes']} ${t(t('دقيقة'))}' : ''} • ${s['enabled'] == 1 ? t('شغالة') : t('خلصت')}'),
+                          '${s['text']}\n${s['run_at']}${s['repeat_minutes'] != null ? ' • ${t('كل')} ${s['repeat_minutes']} ${t('دقيقة')}' : ''} • ${s['enabled'] == 1 ? t('شغالة') : t('خلصت')}'),
                       isThreeLine: true,
                       trailing: IconButton(
                         icon: Icon(Icons.delete),
