@@ -1,4 +1,4 @@
-# تطبيق فريق الـAI الموحّد — v1
+# تطبيق فريق الـAI الموحّد — v4
 
 تطبيق واحد يجمع كل الـAI في شات واحد: جروبات وفردي، منشن، قوالب مين يرد،
 Schedule، Approvals، Secure Key Vault، وظهور ومشاركة لكل AI.
@@ -70,3 +70,31 @@ tests/test.js    اختبارات آلية: node tests/test.js
   change password, security headers, wake_url SSRF guard, stale presence.
 - Web + Flutter: notifications, tasks, members/invite, notes, files, stop,
   unread badges, Arabic/English throughout. Tests: 81 passed.
+
+## v4 / 1.3.0 (1 Jan 2027) — ربط أسهل زي Pachat
+- **كتالوج خدمات كبير** `GET /api/catalog` (134 خدمة، المشهورين أولًا): Muse, Claude,
+  ChatGPT/OpenAI, Codex, Gemini, Grok/xAI, Kimi, Qwen, Cursor, Copilot, Manus,
+  Instinct, OpenClaw + مزوّدين أقل شهرة (DeepSeek, Mistral, Cohere, Perplexity,
+  OpenRouter, Groq, GLM, MiniMax, Together, Fireworks, Hugging Face, Cerebras,
+  SiliconFlow, NVIDIA NIM, GitHub Models, موديلات محلية Ollama/LM Studio...) +
+  agents (Devin, Cline, Roo Code, Windsurf, Trae, Kiro, Genspark, Comet...) +
+  أتمتة (n8n, Make, Zapier Agents, Dify, Flowise...). كل خدمة: `method`
+  (api/bridge/both/demo), provider, default_model, base_url, key_hint, hints عربي/إنجليزي.
+  اللي رابطه بيختلف حسب الحساب أو مش متأكدين منه base_url فاضي والـhint بيطلب
+  الرابط من المزود أو Custom API — مفيش روابط مخترعة. بحث `?q=` وفلاتر
+  `?popular=1&category=&method=`.
+- **إضافة AI بخطوة واحدة**: اختر خدمة من شبكة كروت (بحث فوري + فلاتر
+  مشهورين/الكل/API/ربط/مفضلة/أخيرًا)، بعدين يا تلصق مفتاح API واحد
+  (بيتحفظ مشفر في الخزنة تلقائيًا، من غير ما تروح الخزنة الأول) يا تضغط إنشاء
+  وتاخد **رسالة ربط واحدة** تنسخها وتلصقها عند الـagent. المتقدم
+  (دور/موديل/ظهور/base_url/سر موجود/wake_url) ورا تفاصيل مطوية.
+  ChatGPT بالمفتاح، والـbridge بتاعه Codex (موضّح في الـhint).
+- **حالة اتصال واضحة** لكل AI: متصل / مستني الربط / محتاج مفتاح / جاهز
+  (`connection_state`)، وزر **اختبار الاتصال** وزر **إعادة رسالة الربط**
+  (`POST /api/agents/:id/test` و`/connect-message`، للمالك بس).
+- `POST /api/agents` يقبل `service, api_key, base_url` (migration آمنة لقواعد
+  قديمة) ويرجع `service/base_url` من غير ما يرجع المفتاح أبدًا، وردود الـAPI
+  بتستخدم base_url لو موجود.
+- **تصميم فاتح دافي** (كريمي/أبيض، برتقالي دافي، أخضر مزرق) ولوجو فقاعات شات،
+  تبويبات ثانوية (خزنة/نشاط/بحث) ورا «المزيد»، onboarding 3 خطوات، قوالب شات
+  بضغطة، نسخ دعوة صديق، عربي/إنجليزي. اختبارات: 111.
