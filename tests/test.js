@@ -1,4 +1,4 @@
-const {spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path');
+const {spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path'),http=require('http');
 const PORT=8799,B='http://localhost:'+PORT;
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'aiteam-'));
 const srv=spawn('node',['server.js'],{cwd:path.join(__dirname,'..'),
@@ -238,5 +238,117 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
  ok('session dead after logout',(await api('/api/me','GET',null,login1.j.token)).status===401);
  ok('login with new password',(await api('/api/auth/login','POST',
   {email:'x@test.com',password:'newpass1'})).status===200);
+
+ // ===== v4: catalog + one-step add =====
+ const catRes=await fetch(B+'/api/catalog');
+ const catalog=await catRes.json();
+ ok('catalog public + large list',catRes.status===200&&Array.isArray(catalog)&&catalog.length>=100);
+ const catIds=catalog.map(s=>s.id);
+ ok('catalog ids unique',new Set(catIds).size===catIds.length);
+ const required=['muse','claude','chatgpt','codex','gemini','instinct','grok','manus','kimi','qwen','cursor','copilot','openclaw','custom_api','bridge','demo'];
+ ok('catalog has original 16 services',required.every(id=>catIds.includes(id)));
+ ok('catalog has lesser-known services',['deepseek','mistral','cohere','perplexity','openrouter','glm','minimax','groq','cerebras','n8n','cline','devin','ollama','bedrock','cloudflare_workers_ai'].every(id=>catIds.includes(id)));
+ ok('catalog entries have contract fields',catalog.every(s=>s.id&&s.name&&['api','bridge','both','demo'].includes(s.method)
+  &&'provider' in s&&'default_model' in s&&'base_url' in s&&'key_hint' in s&&s.paste_hint_ar&&s.paste_hint_en));
+ const chatgptSvc=catalog.find(s=>s.id==='chatgpt');
+ ok('chatgpt hint explains Codex bridge',chatgptSvc.paste_hint_ar.includes('Codex')&&chatgptSvc.paste_hint_en.includes('Codex'));
+ ok('popular first + popular filter',catalog[0].popular===true
+  &&(await (await fetch(B+'/api/catalog?popular=1')).json()).every(s=>s.popular));
+ const catSearch=await (await fetch(B+'/api/catalog?q=deepseek')).json();
+ ok('catalog search q=deepseek',catSearch.length>=1&&catSearch[0].id==='deepseek');
+ const catSearchAr=await (await fetch(B+'/api/catalog?q='+encodeURIComponent('ميوز'))).json();
+ ok('catalog search by arabic keyword',catSearchAr.some(s=>s.id==='muse'));
+ ok('unknown base_url left empty with hint',catalog.filter(s=>s.method==='api'&&!s.base_url)
+  .every(s=>s.paste_hint_ar.includes('base_url')||s.paste_hint_ar.includes('Custom API')));
+ // one-step create with api_key (no vault visit first)
+ const grokAgent=await api('/api/agents','POST',{service:'grok',api_key:'xai-secret-999'},T);
+ ok('create agent with service+api_key one step',grokAgent.status===201&&grokAgent.j.service==='grok'
+  &&grokAgent.j.name==='Grok / xAI'&&grokAgent.j.provider==='custom'
+  &&grokAgent.j.base_url==='https://api.x.ai/v1'&&!!grokAgent.j.model&&!!grokAgent.j.secret_id);
+ ok('api_key never returned',!JSON.stringify(grokAgent.j).includes('xai-secret-999'));
+ ok('connection_state connected for key agent',grokAgent.j.connection_state==='connected');
+ const vaultAfter=await api('/api/vault','GET',null,T);
+ ok('vault secret auto-created masked',vaultAfter.j.some(v=>v.id===grokAgent.j.secret_id)
+  &&!JSON.stringify(vaultAfter.j).includes('xai-secret-999'));
+ const claudeAgent=await api('/api/agents','POST',{service:'claude',type:'api',name:'كلودي',api_key:'sk-ant-secret-1'},T);
+ ok('claude service provider/base_url',claudeAgent.j.provider==='claude'
+  &&claudeAgent.j.base_url==='https://api.anthropic.com/v1'&&claudeAgent.j.service==='claude');
+ const customAgent=await api('/api/agents','POST',{service:'custom_api',name:'مزودي',api_key:'k-1',
+  base_url:'https://example.com/v1/',model:'my-model'},T);
+ ok('custom base_url stored trimmed',customAgent.j.base_url==='https://example.com/v1'
+  &&customAgent.j.provider==='custom'&&customAgent.j.model==='my-model');
+ ok('invalid service rejected',(await api('/api/agents','POST',{service:'nope-nope',name:'x'},T)).status===400);
+ ok('base_url metadata blocked',(await api('/api/agents','POST',
+  {service:'custom_api',name:'شرير',api_key:'k',base_url:'http://169.254.169.254/v1'},T)).status===400);
+ const noKeyAgent=await api('/api/agents','POST',{service:'deepseek',type:'api',name:'من غير مفتاح'},T);
+ ok('connection_state needs_key',noKeyAgent.j.connection_state==='needs_key'&&noKeyAgent.j.base_url==='https://api.deepseek.com');
+ // bridge connect message
+ const museAgent=await api('/api/agents','POST',{service:'muse',name:'نورو'},T);
+ ok('bridge derived from service + waiting_link',museAgent.j.type==='bridge'
+  &&museAgent.j.service==='muse'&&museAgent.j.connection_state==='waiting_link');
+ ok('connect_message complete',!!museAgent.j.connect_message
+  &&museAgent.j.connect_message.includes('Muse')&&museAgent.j.connect_message.includes('نورو')
+  &&museAgent.j.connect_message.includes('localhost:'+PORT)
+  &&museAgent.j.connect_message.includes(museAgent.j.link_code)
+  &&museAgent.j.connect_message.includes('/api/bridge/poll')
+  &&museAgent.j.connect_message.includes('/api/bridge/reply'));
+ const resend=await api('/api/agents/'+museAgent.j.id+'/connect-message','POST',{},T);
+ ok('resend connect message owner',resend.status===200&&resend.j.connect_message.includes(museAgent.j.link_code));
+ ok('resend connect message blocked for other',(await api('/api/agents/'+museAgent.j.id+'/connect-message','POST',{},T2)).status===404);
+ const testBridge=await api('/api/agents/'+museAgent.j.id+'/test','POST',{},T);
+ ok('test bridge waiting',testBridge.status===200&&testBridge.j.ok===false&&testBridge.j.connection_state==='waiting_link');
+ // shared view: service/base_url visible, no key/secret
+ await api('/api/agents/'+grokAgent.j.id+'/share','POST',{email:'r@test.com',permission:'chat'},T);
+ const sharedGrok=(await api('/api/agents','GET',null,T2)).j.find(a=>a.id===grokAgent.j.id);
+ ok('shared agent service/base_url, no secret leak',!!sharedGrok&&sharedGrok.service==='grok'
+  &&sharedGrok.base_url==='https://api.x.ai/v1'&&!('secret_id' in sharedGrok)
+  &&!JSON.stringify(sharedGrok).includes('xai-secret'));
+ // providerReply honors base_url (mock OpenAI-compatible server)
+ let mockSeen=null;
+ const mock=http.createServer((req,res)=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{
+  mockSeen={url:req.url,auth:req.headers.authorization,body:JSON.parse(d||'{}')};
+  if(req.url.endsWith('/models')){res.writeHead(200,{'content-type':'application/json'});
+   return res.end(JSON.stringify({data:[{id:'mock-model'}]}));}
+  res.writeHead(200,{'content-type':'text/event-stream'});
+  res.end('data: '+JSON.stringify({choices:[{delta:{content:'رد من المزود الوهمي'}}]})+'\n\ndata: [DONE]\n');});});
+ await new Promise(r=>mock.listen(0,'127.0.0.1',r));
+ const mockBase='http://127.0.0.1:'+mock.address().port+'/v1';
+ const mockAgent=await api('/api/agents','POST',{service:'custom_api',name:'وهمي',type:'api',
+  api_key:'mock-key-1',base_url:mockBase,model:'mock-model'},T);
+ const testApi=await api('/api/agents/'+mockAgent.j.id+'/test','POST',{},T);
+ ok('test api agent against base_url',testApi.status===200&&testApi.j.ok===true);
+ const mockConv=await api('/api/conversations','POST',{title:'وهمي',template:'mention',agent_ids:[mockAgent.j.id]},T);
+ await api('/api/conversations/'+mockConv.j.id+'/messages','POST',{text:'@وهمي سلام'},T);
+ await sleep(800);
+ const mockMsgs=await api('/api/conversations/'+mockConv.j.id+'/messages','GET',null,T);
+ ok('providerReply used base_url + key',!!mockSeen&&mockSeen.url==='/v1/chat/completions'
+  &&mockSeen.auth==='Bearer mock-key-1'&&mockSeen.body.model==='mock-model'
+  &&mockMsgs.j.some(m=>m.text.includes('رد من المزود الوهمي')));
+ mock.close();
+ // migration: old DB without service/base_url columns
+ const oldData=fs.mkdtempSync(path.join(os.tmpdir(),'aiteam-old-'));
+ const {DatabaseSync}=require('node:sqlite');
+ const oldDb=new DatabaseSync(path.join(oldData,'app.db'));
+ oldDb.exec(`CREATE TABLE agents(id INTEGER PRIMARY KEY,owner_id INTEGER,name TEXT,role TEXT,type TEXT,provider TEXT,model TEXT,visibility TEXT DEFAULT 'private',secret_id INTEGER,wake_url TEXT,link_code TEXT,enabled INTEGER DEFAULT 1,status TEXT DEFAULT 'offline',last_seen TEXT,created_at TEXT);`);
+ oldDb.close();
+ const srv2=spawn('node',['server.js'],{cwd:path.join(__dirname,'..'),
+  env:{...process.env,PORT:8801,DATA_DIR:oldData},stdio:'pipe'});
+ await sleep(800);
+ const regOld=await fetch('http://localhost:8801/api/auth/register',{method:'POST',
+  headers:{'content-type':'application/json'},
+  body:JSON.stringify({name:'قديم',email:'old@test.com',password:'secret1'})}).then(r=>r.json());
+ const oldAgent=await fetch('http://localhost:8801/api/agents',{method:'POST',
+  headers:{'content-type':'application/json',Authorization:'Bearer '+regOld.token},
+  body:JSON.stringify({service:'deepseek',api_key:'sk-old-1'})}).then(r=>r.json());
+ ok('migration adds service/base_url to old DB',oldAgent.service==='deepseek'
+  &&oldAgent.base_url==='https://api.deepseek.com'&&!!oldAgent.secret_id);
+ srv2.kill();
+ // web: catalog search/filter/favorites present in app.js
+ const appJs=fs.readFileSync(path.join(__dirname,'..','public','app.js'),'utf8');
+ ok('web catalog search + filters + favorites',appJs.includes('catalogSearch')
+  &&appJs.includes('data-filter')&&appJs.includes('ai_team_fav_services')
+  &&appJs.includes('ai_team_recent_services')&&appJs.includes('quickTemplate'));
+ const indexHtml=fs.readFileSync(path.join(__dirname,'..','public','index.html'),'utf8');
+ ok('web more menu + onboarding',indexHtml.includes('moreMenu')&&indexHtml.includes('onboard-steps'));
  console.log('\n'+pass+' passed, '+fail+' failed');
  srv.kill();process.exit(fail?1:0);})();
