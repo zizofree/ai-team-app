@@ -144,7 +144,72 @@
     'كلمتا المرور غير متطابقتين': 'Passwords do not match',
     'تم تغيير كلمة المرور': 'Password changed', 'حفظ كلمة المرور': 'Save password',
     'اختر محادثة أولًا': 'Choose a conversation first',
-    'جديدة': 'New', 'ملف': 'File'
+    'جديدة': 'New', 'ملف': 'File',
+    'فريق AI': 'AI Team',
+    'كل مساعديك في شات واحد': 'All your assistants in one chat',
+    'اختر الخدمة، الصق المفتاح أو رسالة الربط، وخلاص': 'Pick a service, paste the key or connect message, done',
+    'مساعديني': 'My assistants',
+    'لسه ما ضفتش أي AI': 'You have not added any AI yet',
+    'إضافة أول AI': 'Add your first AI',
+    'نسخ دعوة صديق': 'Copy friend invite',
+    'المزيد': 'More',
+    'ابدأ في 3 خطوات': 'Start in 3 steps',
+    'ضيف AI': 'Add an AI',
+    'اختر خدمة والصق المفتاح أو رسالة الربط': 'Pick a service and paste the key or connect message',
+    'اعمل شات': 'Create a chat',
+    'اجمع مساعدينك في محادثة واحدة': 'Gather your assistants in one conversation',
+    'ابعت': 'Send',
+    'ونادي أي مساعد بعلامة': 'and mention any assistant with',
+    'أو ابدأ بقالب جاهز بضغطة': 'Or start with a one-tap template',
+    'فريق تسويق': 'Marketing team',
+    'مراجعة كود': 'Code review',
+    'كتابة محتوى': 'Content writing',
+    'بحث وتلخيص': 'Research & summary',
+    'إضافة AI — اختر الخدمة': 'Add AI — pick a service',
+    'ابحث بالاسم… مثال': 'Search by name… e.g.',
+    'المشهورين': 'Popular',
+    'الكل': 'All',
+    'بمفتاح API': 'With API key',
+    'برسالة ربط': 'With connect message',
+    'مفتاح أو ربط': 'Key or link',
+    'المفضلة': 'Favorites',
+    'أخيرًا': 'Recent',
+    'خدمة': 'services',
+    'مفيش خدمة بالاسم ده': 'No service with that name',
+    'جرّب كلمة تانية أو اختر': 'Try another word or pick',
+    'إضافة': 'Add',
+    'هنحفظه مشفر في الخزنة تلقائيًا — مش لازم تروح الخزنة الأول': 'We store it encrypted in the vault automatically — no need to visit the vault first',
+    'اضغط إنشاء وهنطلعلك رسالة واحدة تنسخها وتلصقها عند الـagent': 'Tap create and we will give you one message to copy and paste to the agent',
+    'الاسم (اختياري)': 'Name (optional)',
+    'متقدم (اختياري)': 'Advanced (optional)',
+    'رابط الـAPI': 'API URL',
+    'أو سر موجود في الخزنة': 'Or an existing vault secret',
+    'بدون سر موجود': 'No existing secret',
+    'إنشاء رسالة الربط': 'Create connect message',
+    'رجوع للخدمات': 'Back to services',
+    'جارٍ الإضافة…': 'Adding…',
+    'الصق مفتاح API، أو اختر سرًا موجودًا من': 'Paste an API key, or pick an existing secret from',
+    'رسالة الربط — انسخ والصق': 'Connect message — copy & paste',
+    'انسخ الرسالة دي كلها والصقها عند': 'Copy this whole message and paste it to',
+    'هو هيتصل ويفضل يفحص الرسائل ويرد': 'It will connect, keep polling and reply',
+    'الحالة هتتغير لـ': 'Status will change to',
+    'أول ما يفحص': 'as soon as it polls',
+    'نسخ رسالة الربط': 'Copy connect message',
+    'تم نسخ رسالة الربط': 'Connect message copied',
+    'مستني الربط': 'Waiting to link',
+    'محتاج مفتاح': 'Needs a key',
+    'جاهز': 'Ready',
+    'الحالة': 'Status',
+    'اختبار الاتصال': 'Test connection',
+    'جارٍ اختبار الاتصال…': 'Testing connection…',
+    'رسالة الربط': 'Connect message',
+    'مفتاح API جديد (اختياري)': 'New API key (optional)',
+    'سيبه فاضي لو مش هتغيره': 'Leave empty to keep the current one',
+    'افتح أو اعمل محادثة الأول، وبعدين انسخ دعوتها لصديقك': 'Open or create a conversation first, then copy its invite for your friend',
+    'تم نسخ كود الدعوة — ابعته لصديقك': 'Invite code copied — send it to your friend',
+    'ضيف AI الأول وبعدين ابدأ بقالب جاهز': 'Add an AI first, then start with a template',
+    'تم إنشاء محادثة': 'Conversation created'
+  
   };
   var keys = Object.keys(EN).sort(function (a, b) { return b.length - a.length; });
 
@@ -173,7 +238,7 @@
   function apply() {
     document.documentElement.lang = lang === 'en' ? 'en' : 'ar';
     document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
-    document.title = lang === 'en' ? 'AI Team' : 'فريق الذكاء الاصطناعي';
+    document.title = lang === 'en' ? 'AI Team' : 'فريق AI';
     if (lang === 'en') translateNode(document.body);
   }
   function addButtons() {

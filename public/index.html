@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>فريق الذكاء الاصطناعي</title>
+<title>فريق AI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 48 48%27%3E%3Crect x=%273%27 y=%276%27 width=%2727%27 height=%2720%27 rx=%2710%27 fill=%27%23f97316%27/%3E%3Crect x=%2719%27 y=%2723%27 width=%2726%27 height=%2719%27 rx=%279%27 fill=%27%230f766e%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -13,10 +14,10 @@
   <div class="auth-card">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v1h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3V6a4 4 0 0 1 4-4z"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/><path d="M9.5 17.5h5"/></svg>
+        <svg viewBox="0 0 48 48" width="34" height="34" fill="none" aria-hidden="true"><rect x="3" y="6" width="27" height="20" rx="10" fill="#f97316"/><path d="M12 24l-2 9 11-7z" fill="#f97316"/><circle cx="12" cy="16" r="2.6" fill="#fff7ed"/><circle cx="19" cy="16" r="2.6" fill="#fff7ed"/><circle cx="26" cy="16" r="2.6" fill="#fff7ed"/><rect x="19" y="23" width="26" height="19" rx="9.5" fill="#0f766e"/><path d="M37 40l1 7-9-5z" fill="#0f766e"/><circle cx="27" cy="32.5" r="2.4" fill="#ecfdf5"/><circle cx="34" cy="32.5" r="2.4" fill="#ecfdf5"/></svg>
       </div>
-      <h1>فريق الذكاء الاصطناعي</h1>
-      <p>مساعدوك في مكان واحد — محادثات جماعية، جدولة، وخزنة أسرار آمنة.</p>
+      <h1>فريق AI</h1>
+      <p>كل مساعديك في شات واحد. اختر الخدمة، الصق المفتاح أو رسالة الربط، وخلاص.</p>
     </div>
 
     <div class="auth-tabs" role="tablist">
@@ -51,9 +52,9 @@
     <div class="sidebar-head">
       <div class="brand brand-sm">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v1h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3V6a4 4 0 0 1 4-4z"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/><path d="M9.5 17.5h5"/></svg>
+          <svg viewBox="0 0 48 48" width="26" height="26" fill="none" aria-hidden="true"><rect x="3" y="6" width="27" height="20" rx="10" fill="#f97316"/><path d="M12 24l-2 9 11-7z" fill="#f97316"/><circle cx="12" cy="16" r="2.6" fill="#fff7ed"/><circle cx="19" cy="16" r="2.6" fill="#fff7ed"/><circle cx="26" cy="16" r="2.6" fill="#fff7ed"/><rect x="19" y="23" width="26" height="19" rx="9.5" fill="#0f766e"/><path d="M37 40l1 7-9-5z" fill="#0f766e"/><circle cx="27" cy="32.5" r="2.4" fill="#ecfdf5"/><circle cx="34" cy="32.5" r="2.4" fill="#ecfdf5"/></svg>
         </div>
-        <strong>فريق الذكاء الاصطناعي</strong>
+        <strong>فريق AI</strong>
       </div>
       <button type="button" id="closeSidebar" class="icon-btn only-mobile" aria-label="إغلاق القائمة">✕</button>
     </div>
@@ -61,21 +62,30 @@
     <div class="sidebar-scroll">
       <div class="side-section">
         <div class="side-section-head">
-          <h2>المحادثات</h2>
-          <button type="button" id="newConversationBtn" class="btn btn-primary btn-sm">+ محادثة جديدة</button>
+          <h2>مساعديني</h2>
+          <button type="button" id="newAgentBtn" class="btn btn-primary btn-sm">+ إضافة AI</button>
         </div>
-        <button type="button" id="joinCodeBtn" class="btn btn-soft btn-sm btn-block side-join">انضمام بكود دعوة</button>
-        <ul id="conversationList" class="side-list"></ul>
-        <p id="conversationEmpty" class="empty-note" hidden>لا توجد محادثات بعد. أنشئ أول محادثة جماعية.</p>
+        <ul id="agentList" class="side-list"></ul>
+        <div id="agentEmpty" class="empty-note" hidden>
+          <p>لسه ما ضفتش أي AI.</p>
+          <button type="button" class="btn btn-primary btn-sm" data-action="add-agent">+ إضافة أول AI</button>
+        </div>
       </div>
 
       <div class="side-section">
         <div class="side-section-head">
-          <h2>المساعدون</h2>
-          <button type="button" id="newAgentBtn" class="btn btn-soft btn-sm">+ إضافة AI</button>
+          <h2>المحادثات</h2>
+          <button type="button" id="newConversationBtn" class="btn btn-soft btn-sm">+ محادثة جديدة</button>
         </div>
-        <ul id="agentList" class="side-list"></ul>
-        <p id="agentEmpty" class="empty-note" hidden>لا يوجد مساعدون بعد. أضف أول مساعد ذكاء اصطناعي.</p>
+        <div class="side-row-btns">
+          <button type="button" id="joinCodeBtn" class="btn btn-soft btn-sm">انضمام بكود دعوة</button>
+          <button type="button" id="inviteFriendBtn" class="btn btn-soft btn-sm">نسخ دعوة صديق</button>
+        </div>
+        <ul id="conversationList" class="side-list"></ul>
+        <div id="conversationEmpty" class="empty-note" hidden>
+          <p>لا توجد محادثات بعد.</p>
+          <button type="button" class="btn btn-soft btn-sm" data-action="new-conversation">+ محادثة جديدة</button>
+        </div>
       </div>
     </div>
 
@@ -97,13 +107,18 @@
       <button type="button" id="openSidebar" class="icon-btn only-mobile" aria-label="فتح القائمة">☰</button>
       <nav class="tabs" aria-label="أقسام التطبيق">
         <button type="button" class="tab active" data-view="chat">المحادثة</button>
+        <button type="button" class="tab" data-view="tasks">المهام</button>
         <button type="button" class="tab" data-view="schedule">الجدولة</button>
         <button type="button" class="tab" data-view="approvals">الموافقات <span id="approvalsBadge" class="badge" hidden>0</span></button>
         <button type="button" class="tab" data-view="notifications">الإشعارات <span id="notificationsBadge" class="badge" hidden>0</span></button>
-        <button type="button" class="tab" data-view="tasks">المهام</button>
-        <button type="button" class="tab" data-view="vault">الخزنة</button>
-        <button type="button" class="tab" data-view="activity">النشاط</button>
-        <button type="button" class="tab" data-view="search">البحث</button>
+        <span class="more-wrap">
+          <button type="button" id="moreBtn" class="tab" aria-haspopup="true" aria-expanded="false">المزيد ▾</button>
+          <span id="moreMenu" class="more-menu" hidden>
+            <button type="button" class="tab more-item" data-view="vault">الخزنة</button>
+            <button type="button" class="tab more-item" data-view="activity">النشاط</button>
+            <button type="button" class="tab more-item" data-view="search">البحث</button>
+          </span>
+        </span>
       </nav>
       <span id="wsStatus" class="ws-status" title="حالة الاتصال المباشر"><span class="dot dot-off"></span><span class="ws-label">غير متصل</span></span>
     </header>
@@ -112,9 +127,23 @@
     <section id="view-chat" class="view view-chat active">
       <div id="chatEmpty" class="chat-empty">
         <div class="chat-empty-icon" aria-hidden="true">💬</div>
-        <h2>اختر محادثة أو أنشئ واحدة جديدة</h2>
-        <p>اجمع مساعديك في محادثة واحدة، ووجّه الكلام لأيٍّ منهم بعلامة <b dir="ltr">@</b>.</p>
-        <button type="button" class="btn btn-primary" data-action="new-conversation">+ محادثة جديدة</button>
+        <h2>ابدأ في 3 خطوات</h2>
+        <ol class="onboard-steps">
+          <li><strong>ضيف AI</strong><span>اختر خدمة والصق المفتاح أو رسالة الربط</span></li>
+          <li><strong>اعمل شات</strong><span>اجمع مساعدينك في محادثة واحدة</span></li>
+          <li><strong>ابعت</strong><span>ونادي أي مساعد بعلامة @</span></li>
+        </ol>
+        <div class="chat-empty-actions">
+          <button type="button" class="btn btn-primary" data-action="add-agent">+ إضافة AI</button>
+          <button type="button" class="btn btn-soft" data-action="new-conversation">+ محادثة جديدة</button>
+        </div>
+        <p class="quick-templates-label">أو ابدأ بقالب جاهز بضغطة:</p>
+        <div class="quick-templates">
+          <button type="button" class="btn btn-soft btn-sm" data-quick-template="marketing">فريق تسويق</button>
+          <button type="button" class="btn btn-soft btn-sm" data-quick-template="code">مراجعة كود</button>
+          <button type="button" class="btn btn-soft btn-sm" data-quick-template="content">كتابة محتوى</button>
+          <button type="button" class="btn btn-soft btn-sm" data-quick-template="research">بحث وتلخيص</button>
+        </div>
       </div>
 
       <div id="chatPane" class="chat-pane" hidden>

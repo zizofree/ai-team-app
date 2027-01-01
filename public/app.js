@@ -10,6 +10,8 @@ var state = {
   agents: [],
   conversations: [],
   vaultItems: [],
+  catalog: [],
+  catalogLoaded: false,
   currentConversationId: null,
   currentView: 'chat',
   presence: {},          // agent_id -> status
@@ -279,6 +281,7 @@ function enterApp() {
   $('#authScreen').hidden = true;
   $('#appScreen').hidden = false;
   renderUser();
+  loadCatalog().then(function () { state.catalogLoaded = true; });
   loadMe().then(function () {
     connectWs();
     loadApprovals(true);
@@ -436,12 +439,15 @@ function renderAgents() {
   $('#agentEmpty').hidden = state.agents.length > 0;
   list.innerHTML = state.agents.map(function (a) {
     var p = presenceOf(a);
-    var sub = [a.role, AGENT_TYPES[a.type] || a.type].filter(Boolean).join(' · ');
+    var svcName = a.service || '';
+    var conn = connectionLabel(a);
+    var sub = [a.role, svcName, AGENT_TYPES[a.type] || a.type].filter(Boolean).join(' · ');
     if (a.enabled === false || a.enabled === 0) sub += (sub ? ' · ' : '') + 'معطّل';
     return '<li><div class="side-item" data-agent-row="' + esc(a.id) + '">' +
       '<span class="avatar">' + esc(initial(a.name)) + '</span>' +
       '<span class="grow"><span class="title">' + esc(a.name) + '</span>' +
       '<span class="sub">' + esc(sub) + '</span></span>' +
+      '<span class="conn-label conn-' + conn.state + '">' + conn.label + '</span>' +
       '<span class="dot dot-' + p + '" title="' + presenceLabel(p) + '"></span>' +
       '<span class="agent-actions">' +
       '<button type="button" data-agent-edit="' + esc(a.id) + '" title="تعديل">✎</button>' +
@@ -462,6 +468,11 @@ function renderAgents() {
 
 function switchView(view) {
   state.currentView = view;
+  var moreBtn = $('#moreBtn');
+  if (moreBtn) moreBtn.classList.toggle('active',
+    ['vault', 'activity', 'search'].indexOf(view) !== -1);
+  var moreMenu = $('#moreMenu');
+  if (moreMenu) moreMenu.hidden = true;
   $all('.tab').forEach(function (t) {
     t.classList.toggle('active', t.getAttribute('data-view') === view);
   });
@@ -876,111 +887,335 @@ function openConversationModal() {
 
 /* ================= المساعدون: إضافة / تعديل / مشاركة / حذف ================= */
 
+/* ================= إضافة AI: اختر خدمة ثم خطوة واحدة ================= */
+
+var FALLBACK_CATALOG = [
+  { id: 'muse', name: 'Muse', method: 'bridge', provider: '', default_model: '', base_url: '', key_hint: '', popular: true, category: 'agent', keywords: '',
+    paste_hint_ar: 'هنعملك رسالة ربط واحدة — انسخها والصقها عند Muse.', paste_hint_en: 'We create one connect message — copy and paste it to Muse.' },
+  { id: 'claude', name: 'Claude / Anthropic', method: 'both', provider: 'claude', default_model: 'claude-sonnet-4-5', base_url: 'https://api.anthropic.com/v1', key_hint: 'sk-ant-…', popular: true, category: 'api', keywords: '',
+    paste_hint_ar: 'الصق مفتاح API أو اعمل رسالة ربط.', paste_hint_en: 'Paste an API key or create a connect message.' },
+  { id: 'chatgpt', name: 'ChatGPT / OpenAI', method: 'api', provider: 'openai', default_model: 'gpt-5-mini', base_url: 'https://api.openai.com/v1', key_hint: 'sk-…', popular: true, category: 'api', keywords: '',
+    paste_hint_ar: 'الصق مفتاح OpenAI. تطبيق ChatGPT ما يقدرش يفضل متصل، فالـbridge بتاعه Codex.', paste_hint_en: 'Paste your OpenAI key. The ChatGPT app cannot stay connected; its bridge is Codex.' },
+  { id: 'custom_api', name: 'Custom API', method: 'api', provider: 'custom', default_model: '', base_url: '', key_hint: 'sk-…', popular: true, category: 'api', keywords: '',
+    paste_hint_ar: 'الصق المفتاح وحط base_url والموديل في متقدم.', paste_hint_en: 'Paste the key and put base_url and model under Advanced.' },
+  { id: 'bridge', name: 'Other agent (Bridge)', method: 'bridge', provider: '', default_model: '', base_url: '', key_hint: '', popular: true, category: 'agent', keywords: '',
+    paste_hint_ar: 'رسالة ربط واحدة لأي agent.', paste_hint_en: 'One connect message for any agent.' },
+  { id: 'demo', name: 'Demo', method: 'demo', provider: '', default_model: '', base_url: '', key_hint: '', popular: true, category: 'demo', keywords: '',
+    paste_hint_ar: 'تجريبي من غير مفتاح.', paste_hint_en: 'Demo with no key.' }
+];
+
+function uiLang() { return localStorage.getItem('ai_team_lang') || 'ar'; }
+function svcHint(s) { return uiLang() === 'en' ? (s.paste_hint_en || s.paste_hint_ar || '') : (s.paste_hint_ar || ''); }
+
+function loadCatalog() {
+  return api('/api/catalog').then(function (data) {
+    var list = asArray(data, ['services', 'catalog', 'items']);
+    if (list.length) state.catalog = list;
+  }).catch(function () { /* fallback list stays */ });
+}
+
+function favServices() {
+  try { return JSON.parse(localStorage.getItem('ai_team_fav_services') || '[]'); } catch (e) { return []; }
+}
+function toggleFav(id) {
+  var favs = favServices();
+  var i = favs.indexOf(id);
+  if (i === -1) favs.push(id); else favs.splice(i, 1);
+  localStorage.setItem('ai_team_fav_services', JSON.stringify(favs));
+  return favs;
+}
+function recentServices() {
+  try { return JSON.parse(localStorage.getItem('ai_team_recent_services') || '[]'); } catch (e) { return []; }
+}
+function markRecent(id) {
+  var list = recentServices().filter(function (x) { return x !== id; });
+  list.unshift(id);
+  localStorage.setItem('ai_team_recent_services', JSON.stringify(list.slice(0, 8)));
+}
+
+var SVC_COLORS = ['#ea6a12', '#0f766e', '#b45309', '#0369a1', '#be185d', '#4d7c0f', '#7c3aed', '#0e7490'];
+function svcColor(id) {
+  var h = 0, s = String(id || '');
+  for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return SVC_COLORS[h % SVC_COLORS.length];
+}
+function methodLabel(method) {
+  if (method === 'api') return 'بمفتاح API';
+  if (method === 'bridge') return 'برسالة ربط';
+  if (method === 'both') return 'مفتاح أو ربط';
+  return 'تجريبي';
+}
+function connectionLabel(a) {
+  var cs = a.connection_state ||
+    (a.type === 'demo' ? 'ready' : a.type === 'bridge'
+      ? (presenceOf(a) === 'off' ? 'waiting_link' : 'connected')
+      : (a.secret_id ? 'connected' : 'needs_key'));
+  var labels = {
+    connected: 'متصل', waiting_link: 'مستني الربط',
+    needs_key: 'محتاج مفتاح', ready: 'جاهز'
+  };
+  return { state: cs, label: labels[cs] || cs };
+}
+
 function openAgentModal() {
+  if (!state.catalog.length) state.catalog = FALLBACK_CATALOG;
+  var filter = 'popular';
+  var query = '';
+  var m = openModal('إضافة AI — اختر الخدمة',
+    '<div class="catalog-tools">' +
+    '<input id="catalogSearch" class="catalog-search" type="search" placeholder="ابحث بالاسم… مثال: DeepSeek أو Cursor">' +
+    '<div class="filter-chips" id="catalogFilters">' +
+    '<button type="button" class="filter-chip active" data-filter="popular">المشهورين</button>' +
+    '<button type="button" class="filter-chip" data-filter="all">الكل</button>' +
+    '<button type="button" class="filter-chip" data-filter="api">بمفتاح API</button>' +
+    '<button type="button" class="filter-chip" data-filter="bridge">برسالة ربط</button>' +
+    '<button type="button" class="filter-chip" data-filter="favorites">المفضلة ★</button>' +
+    '<button type="button" class="filter-chip" data-filter="recent">أخيرًا</button>' +
+    '</div>' +
+    '<span class="catalog-count" id="catalogCount"></span>' +
+    '</div>' +
+    '<div id="serviceGrid" class="service-grid"></div>');
+  var modalEl = $('.modal', m);
+  if (modalEl) modalEl.classList.add('modal-wide');
+
+  function visibleServices() {
+    var list = state.catalog.slice();
+    var favs = favServices(), recents = recentServices();
+    if (filter === 'popular') list = list.filter(function (s) { return s.popular; });
+    else if (filter === 'api') list = list.filter(function (s) { return s.method === 'api' || s.method === 'both'; });
+    else if (filter === 'bridge') list = list.filter(function (s) { return s.method === 'bridge' || s.method === 'both'; });
+    else if (filter === 'favorites') list = list.filter(function (s) { return favs.indexOf(s.id) !== -1; });
+    else if (filter === 'recent') {
+      list = recents.map(function (id) {
+        return list.filter(function (s) { return s.id === id; })[0];
+      }).filter(Boolean);
+    }
+    if (query) {
+      var q = query.toLowerCase();
+      list = state.catalog.filter(function (s) {
+        return (s.id + ' ' + s.name + ' ' + (s.keywords || '') + ' ' + (s.category || ''))
+          .toLowerCase().indexOf(q) !== -1;
+      });
+    }
+    return list;
+  }
+
+  function renderGrid() {
+    var list = visibleServices();
+    var favs = favServices();
+    $('#catalogCount', m).textContent = list.length + ' خدمة';
+    var grid = $('#serviceGrid', m);
+    if (!list.length) {
+      grid.innerHTML = '<p class="empty-note">مفيش خدمة بالاسم ده. جرّب كلمة تانية أو اختر «الكل».</p>';
+      return;
+    }
+    grid.innerHTML = list.map(function (s) {
+      var fav = favs.indexOf(s.id) !== -1;
+      return '<div class="service-card" role="button" tabindex="0" data-service="' + esc(s.id) + '">' +
+        '<button type="button" class="fav-btn' + (fav ? ' on' : '') + '" data-fav="' + esc(s.id) +
+        '" title="المفضلة" aria-label="المفضلة">' + (fav ? '★' : '☆') + '</button>' +
+        '<span class="service-avatar" style="background:' + svcColor(s.id) + '">' +
+        esc(initial(s.name)) + '</span>' +
+        '<span class="svc-name">' + esc(s.name) + '</span>' +
+        '<span class="method-badge ' + esc(s.method) + '">' + methodLabel(s.method) + '</span>' +
+        '</div>';
+    }).join('');
+    $all('[data-service]', grid).forEach(function (card) {
+      var pick = function () {
+        var s = state.catalog.filter(function (x) {
+          return x.id === card.getAttribute('data-service');
+        })[0];
+        if (s) openAgentStep(s);
+      };
+      card.addEventListener('click', pick);
+      card.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); }
+      });
+    });
+    $all('[data-fav]', grid).forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        toggleFav(b.getAttribute('data-fav'));
+        renderGrid();
+      });
+    });
+  }
+
+  $('#catalogSearch', m).addEventListener('input', function (ev) {
+    query = ev.target.value.trim();
+    renderGrid();
+  });
+  $all('[data-filter]', m).forEach(function (b) {
+    b.addEventListener('click', function () {
+      filter = b.getAttribute('data-filter');
+      $all('[data-filter]', m).forEach(function (x) {
+        x.classList.toggle('active', x === b);
+      });
+      renderGrid();
+    });
+  });
+  renderGrid();
+  if (!state.catalogLoaded) {
+    loadCatalog().then(function () { state.catalogLoaded = true; renderGrid(); });
+  }
+}
+
+function openAgentStep(service) {
   loadVault(true).then(function () {
-    var secretOptions = '<option value="">— بدون سر —</option>' +
+    var method = service.method === 'both' ? 'api' : service.method;
+    var secretOptions = '<option value="">— بدون سر موجود —</option>' +
       state.vaultItems.map(function (v) {
-        return '<option value="' + esc(v.id) + '">' + esc(v.name) +
-          (v.kind ? ' (' + esc(v.kind) + ')' : '') + '</option>';
+        return '<option value="' + esc(v.id) + '">' + esc(v.name) + '</option>';
       }).join('');
-    var m = openModal('إضافة مساعد ذكاء اصطناعي',
+    var m = openModal('إضافة ' + service.name,
       '<form id="agentForm">' +
+      '<div class="step-head">' +
+      '<span class="service-avatar" style="background:' + svcColor(service.id) + '">' +
+      esc(initial(service.name)) + '</span>' +
+      '<div><h3>' + esc(service.name) + '</h3>' +
+      '<span class="method-badge ' + esc(service.method) + '">' + methodLabel(service.method) + '</span></div>' +
+      '</div>' +
+      '<p class="hint" style="color:var(--muted)">' + esc(svcHint(service)) + '</p>' +
+      (service.method === 'both'
+        ? '<div class="method-choice">' +
+          '<button type="button" data-method="api" class="active">بمفتاح API</button>' +
+          '<button type="button" data-method="bridge">برسالة ربط</button></div>'
+        : '') +
+      '<div id="apiStep">' +
+      '<div class="field"><label for="agKey">مفتاح API</label>' +
+      '<input id="agKey" type="password" autocomplete="off" dir="ltr" placeholder="' +
+      esc(service.key_hint || 'الصق المفتاح هنا') + '">' +
+      '<p class="hint">هنحفظه مشفر في الخزنة تلقائيًا — مش لازم تروح الخزنة الأول.</p></div>' +
+      '</div>' +
+      '<div id="bridgeStep" hidden>' +
+      '<p class="hint" style="color:var(--muted)">اضغط إنشاء وهنطلعلك رسالة واحدة تنسخها وتلصقها عند الـagent.</p>' +
+      '</div>' +
+      '<div class="field"><label for="agName">الاسم (اختياري)</label>' +
+      '<input id="agName" type="text" placeholder="' + esc(service.name) + '"></div>' +
+      '<details class="advanced"><summary>متقدم (اختياري)</summary>' +
       '<div class="grid-2">' +
-      '<div class="field"><label for="agName">الاسم</label>' +
-      '<input id="agName" type="text" placeholder="مثال: نورو" required></div>' +
       '<div class="field"><label for="agRole">الدور</label>' +
       '<input id="agRole" type="text" placeholder="مثال: كاتب محتوى"></div>' +
-      '</div>' +
-      '<div class="grid-2">' +
-      '<div class="field"><label for="agType">النوع</label>' +
-      '<select id="agType">' + optionsHtml(AGENT_TYPES, 'api') + '</select></div>' +
       '<div class="field"><label for="agVisibility">الظهور</label>' +
       '<select id="agVisibility">' + optionsHtml(VISIBILITY, 'private') + '</select></div>' +
       '</div>' +
-      '<div id="apiFields"><div class="grid-2">' +
-      '<div class="field"><label for="agProvider">المزوّد</label>' +
-      '<select id="agProvider">' + optionsHtml(PROVIDERS, 'openai') + '</select></div>' +
+      '<div id="advancedApi">' +
+      '<div class="grid-2">' +
       '<div class="field"><label for="agModel">الموديل</label>' +
-      '<input id="agModel" type="text" placeholder="مثال: gpt-4o" dir="ltr"></div>' +
+      '<input id="agModel" type="text" dir="ltr" value="' + esc(service.default_model || '') + '"></div>' +
+      '<div class="field"><label for="agBaseUrl">رابط الـAPI (base_url)</label>' +
+      '<input id="agBaseUrl" type="url" dir="ltr" value="' + esc(service.base_url || '') +
+      '" placeholder="https://…"></div>' +
       '</div>' +
-      '<div class="field"><label for="agSecret">سر من الخزنة (مفتاح API)</label>' +
-      '<select id="agSecret">' + secretOptions + '</select>' +
-      '<p class="hint">أضف المفتاح أولًا في تبويب الخزنة، ثم اختره هنا. لا يُعرض السر أبدًا.</p></div></div>' +
-      '<div id="bridgeFields" hidden>' +
+      '<div class="field"><label for="agSecret">أو سر موجود في الخزنة</label>' +
+      '<select id="agSecret">' + secretOptions + '</select></div>' +
+      '</div>' +
+      '<div id="advancedBridge" hidden>' +
       '<div class="field"><label for="agWake">رابط الإيقاظ (Wake URL)</label>' +
-      '<input id="agWake" type="url" placeholder="https://…" dir="ltr">' +
-      '<p class="hint">بعد الإنشاء سيظهر لك كود ربط (Link Code) لربط المساعد الخارجي.</p></div></div>' +
+      '<input id="agWake" type="url" placeholder="https://…" dir="ltr"></div>' +
+      '</div>' +
+      '</details>' +
       '<p class="form-error" id="agError" hidden></p>' +
-      '<div class="modal-foot"><button type="submit" class="btn btn-primary">إضافة المساعد</button>' +
-      '<button type="button" class="btn btn-ghost" data-close2>إلغاء</button></div></form>');
+      '<div class="modal-foot">' +
+      '<button type="submit" class="btn btn-primary" id="agSubmit">إضافة الـAI</button>' +
+      '<button type="button" class="btn btn-ghost" id="agBack">رجوع للخدمات</button>' +
+      '</div></form>');
 
-    var typeSel = $('#agType', m);
-    function syncType() {
-      $('#apiFields', m).hidden = typeSel.value !== 'api';
-      $('#bridgeFields', m).hidden = typeSel.value !== 'bridge';
+    function syncMethod() {
+      $('#apiStep', m).hidden = method !== 'api';
+      $('#bridgeStep', m).hidden = method !== 'bridge';
+      $('#advancedApi', m).hidden = method !== 'api';
+      $('#advancedBridge', m).hidden = method !== 'bridge';
+      $('#agSubmit', m).textContent = method === 'bridge'
+        ? 'إنشاء رسالة الربط' : 'إضافة الـAI';
+      $all('[data-method]', m).forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-method') === method);
+      });
     }
-    typeSel.addEventListener('change', syncType);
-    syncType();
-    $('[data-close2]', m).addEventListener('click', closeModal);
+    $all('[data-method]', m).forEach(function (b) {
+      b.addEventListener('click', function () {
+        method = b.getAttribute('data-method');
+        syncMethod();
+      });
+    });
+    syncMethod();
+    $('#agBack', m).addEventListener('click', openAgentModal);
 
     $('#agentForm', m).addEventListener('submit', function (ev) {
       ev.preventDefault();
       var errEl = $('#agError', m);
-      var name = $('#agName', m).value.trim();
-      if (!name) {
-        errEl.textContent = 'اكتب اسم المساعد.';
+      errEl.hidden = true;
+      var apiKey = $('#agKey', m).value.trim();
+      var secretVal = $('#agSecret', m).value;
+      if (method === 'api' && !apiKey && !secretVal) {
+        errEl.textContent = 'الصق مفتاح API، أو اختر سرًا موجودًا من «متقدم».';
         errEl.hidden = false;
         return;
       }
-      var secretVal = $('#agSecret', m).value;
       var body = {
-        name: name,
+        service: service.id,
+        name: $('#agName', m).value.trim() || service.name,
         role: $('#agRole', m).value.trim(),
-        type: typeSel.value,
-        provider: $('#agProvider', m).value,
-        model: $('#agModel', m).value.trim(),
+        type: method,
+        provider: service.provider || null,
+        model: $('#agModel', m).value.trim() || null,
+        base_url: $('#agBaseUrl', m).value.trim() || null,
         visibility: $('#agVisibility', m).value,
-        secret_id: secretVal ? (isNaN(Number(secretVal)) ? secretVal : Number(secretVal)) : null,
         wake_url: $('#agWake', m).value.trim() || null
       };
-      var btn = $('button[type="submit"]', m);
+      if (method === 'api' && apiKey) body.api_key = apiKey;
+      if (method === 'api' && !apiKey && secretVal) {
+        body.secret_id = isNaN(Number(secretVal)) ? secretVal : Number(secretVal);
+      }
+      var btn = $('#agSubmit', m);
       btn.disabled = true;
+      btn.textContent = 'جارٍ الإضافة…';
       api('/api/agents', { method: 'POST', body: body }).then(function (data) {
         var agent = (data && data.agent) || data;
+        markRecent(service.id);
         closeModal();
-        toast('تمت إضافة المساعد.', 'success');
+        toast('تمت إضافة ' + (agent.name || service.name) + '.', 'success');
         return refreshAgents().then(function () {
-          if (agent && agent.link_code) showLinkCode(agent);
+          if (agent && agent.connect_message) showConnectMessage(agent);
+          else if (agent && agent.link_code) showConnectMessage(agent);
         });
       }).catch(function (err) {
         errEl.textContent = err.message;
         errEl.hidden = false;
         btn.disabled = false;
+        syncMethod();
       });
     });
   });
 }
 
-function showLinkCode(agent) {
-  var m = openModal('كود ربط المساعد',
-    '<p style="margin-top:0;color:var(--muted)">استخدم هذا الكود لربط «' + esc(agent.name) +
-    '» بالتطبيق من جهة المساعد الخارجي. احتفظ به ولا تشاركه مع أحد.</p>' +
-    '<div class="link-code" dir="ltr">' + esc(agent.link_code) + '</div>' +
+function fallbackConnectMessage(agent) {
+  var origin = location.origin;
+  return 'أنت «' + agent.name + '» في فريق AI. اربط نفسك بالسيرفر ده وافضل متصل:\n' +
+    'السيرفر: ' + origin + '\nكود الربط: ' + agent.link_code + '\n' +
+    '١) افحص الرسائل: GET ' + origin + '/api/bridge/poll بهيدر X-Agent-Code: ' + agent.link_code + '\n' +
+    '٢) رد: POST ' + origin + '/api/bridge/reply بنفس الهيدر وJSON: {"conversation_id": <id>, "text": "<ردك>"}\n' +
+    '٣) كرر الفحص كل دقيقة تقريبًا. ما تشاركش الكود مع حد.';
+}
+
+function showConnectMessage(agent) {
+  var message = agent.connect_message || fallbackConnectMessage(agent);
+  var m = openModal('رسالة الربط — انسخ والصق',
+    '<p style="margin-top:0;color:var(--muted)">انسخ الرسالة دي كلها والصقها عند «' +
+    esc(agent.name) + '». هو هيتصل ويفضل يفحص الرسائل ويرد. الحالة هتتغير لـ«متصل» أول ما يفحص.</p>' +
+    '<textarea id="connectMessageText" class="connect-message" readonly dir="auto">' +
+    esc(message) + '</textarea>' +
     '<div class="modal-foot">' +
-    '<button type="button" class="btn btn-primary" id="copyCode">نسخ الكود</button>' +
+    '<button type="button" class="btn btn-primary" id="copyConnect">نسخ رسالة الربط</button>' +
     '<button type="button" class="btn btn-ghost" data-close2>تم</button></div>');
   $('[data-close2]', m).addEventListener('click', closeModal);
-  $('#copyCode', m).addEventListener('click', function () {
-    var code = String(agent.link_code);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(code).then(function () {
-        toast('تم نسخ الكود.', 'success');
-      }).catch(function () { toast('انسخ الكود يدويًا من فضلك.', 'error'); });
-    } else {
-      toast('انسخ الكود يدويًا من فضلك.', 'error');
-    }
+  $('#copyConnect', m).addEventListener('click', function () {
+    copyText(message, 'تم نسخ رسالة الربط.');
   });
 }
+
+function showLinkCode(agent) { showConnectMessage(agent); }
+
 
 function openAgentEditModal(id) {
   var a = agentById(id);
@@ -996,16 +1231,53 @@ function openAgentEditModal(id) {
     '</div>' +
     '<div class="field"><label for="edVisibility">الظهور</label>' +
     '<select id="edVisibility">' + optionsHtml(VISIBILITY, a.visibility || 'private') + '</select></div>' +
+    (a.type === 'api'
+      ? '<div class="grid-2">' +
+        '<div class="field"><label for="edModel">الموديل</label>' +
+        '<input id="edModel" type="text" dir="ltr" value="' + esc(a.model || '') + '"></div>' +
+        '<div class="field"><label for="edBaseUrl">رابط الـAPI (base_url)</label>' +
+        '<input id="edBaseUrl" type="url" dir="ltr" value="' + esc(a.base_url || '') + '"></div></div>' +
+        '<div class="field"><label for="edKey">مفتاح API جديد (اختياري)</label>' +
+        '<input id="edKey" type="password" autocomplete="off" dir="ltr" placeholder="سيبه فاضي لو مش هتغيره"></div>'
+      : '') +
+    '<p class="hint">الحالة: <span class="conn-label conn-' + connectionLabel(a).state + '">' +
+    connectionLabel(a).label + '</span></p>' +
+    '<div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
+    '<button type="button" class="btn btn-soft btn-sm" id="edTest">اختبار الاتصال</button>' +
+    (a.type === 'bridge'
+      ? '<button type="button" class="btn btn-soft btn-sm" id="edConnect">رسالة الربط</button>' : '') +
+    '</div><p class="hint" id="edTestResult" hidden></p>' +
     '<label class="switch-row"><span>المساعد مفعّل</span>' +
     '<input type="checkbox" id="edEnabled"' + (enabled ? ' checked' : '') + '></label>' +
-    (a.link_code
-      ? '<div class="field"><label>كود الربط</label><div class="link-code" dir="ltr">' +
-        esc(a.link_code) + '</div></div>'
-      : '') +
+    '' +
     '<p class="form-error" id="edError" hidden></p>' +
     '<div class="modal-foot"><button type="submit" class="btn btn-primary">حفظ التعديلات</button>' +
     '<button type="button" class="btn btn-ghost" data-close2>إلغاء</button></div></form>');
   $('[data-close2]', m).addEventListener('click', closeModal);
+  var testBtn = $('#edTest', m);
+  if (testBtn) testBtn.addEventListener('click', function () {
+    testBtn.disabled = true;
+    var out = $('#edTestResult', m);
+    out.hidden = false;
+    out.textContent = 'جارٍ اختبار الاتصال…';
+    api('/api/agents/' + encodeURIComponent(id) + '/test', { method: 'POST', body: {} })
+      .then(function (r) {
+        out.textContent = (r.ok ? '✔ ' : '✘ ') + (r.detail || '');
+        refreshAgents();
+      })
+      .catch(function (err) { out.textContent = err.message; })
+      .finally(function () { testBtn.disabled = false; });
+  });
+  var connectBtn = $('#edConnect', m);
+  if (connectBtn) connectBtn.addEventListener('click', function () {
+    connectBtn.disabled = true;
+    api('/api/agents/' + encodeURIComponent(id) + '/connect-message', { method: 'POST', body: {} })
+      .then(function (r) {
+        showConnectMessage({ name: a.name, link_code: a.link_code, connect_message: r.connect_message });
+      })
+      .catch(function () { showConnectMessage(a); })
+      .finally(function () { connectBtn.disabled = false; });
+  });
   $('#agentEditForm', m).addEventListener('submit', function (ev) {
     ev.preventDefault();
     var btn = $('button[type="submit"]', m);
@@ -1016,7 +1288,10 @@ function openAgentEditModal(id) {
         name: $('#edName', m).value.trim(),
         role: $('#edRole', m).value.trim(),
         visibility: $('#edVisibility', m).value,
-        enabled: $('#edEnabled', m).checked
+        enabled: $('#edEnabled', m).checked,
+        model: $('#edModel', m) ? $('#edModel', m).value.trim() : undefined,
+        base_url: $('#edBaseUrl', m) ? $('#edBaseUrl', m).value.trim() : undefined,
+        api_key: ($('#edKey', m) && $('#edKey', m).value.trim()) || undefined
       }
     }).then(function () {
       closeModal();
@@ -2106,6 +2381,57 @@ function runSearch(ev) {
   });
 }
 
+
+/* ================= دعوة صديق + قوالب جاهزة ================= */
+
+function inviteFriend() {
+  var conv = conversationById(state.currentConversationId);
+  if (!conv) {
+    toast('افتح أو اعمل محادثة الأول، وبعدين انسخ دعوتها لصديقك.');
+    openConversationModal();
+    return;
+  }
+  if (conv.invite_code) {
+    copyText(conv.invite_code, 'تم نسخ كود الدعوة — ابعته لصديقك.');
+    return;
+  }
+  fetchInviteCode(conv.id).then(function (code) {
+    if (!code) throw new Error('حدث خطأ');
+    conv.invite_code = code;
+    copyText(code, 'تم نسخ كود الدعوة — ابعته لصديقك.');
+  }).catch(function (err) { toast(err.message, 'error'); });
+}
+
+var QUICK_TEMPLATES = {
+  marketing: { title: 'فريق تسويق', template: 'all' },
+  code: { title: 'مراجعة كود', template: 'executor_reviewer' },
+  content: { title: 'كتابة محتوى', template: 'sequential' },
+  research: { title: 'بحث وتلخيص', template: 'debate' }
+};
+
+function quickTemplate(key) {
+  var preset = QUICK_TEMPLATES[key];
+  if (!preset) return;
+  if (!state.agents.length) {
+    toast('ضيف AI الأول وبعدين ابدأ بقالب جاهز.');
+    openAgentModal();
+    return;
+  }
+  var agentIds = state.agents.map(function (a) { return a.id; });
+  api('/api/conversations', {
+    method: 'POST',
+    body: { title: preset.title, template: preset.template, agent_ids: agentIds }
+  }).then(function (data) {
+    var conv = (data && data.conversation) || data;
+    if (conv && conv.id) {
+      if (!conv.agent_ids) conv.agent_ids = agentIds;
+      state.conversations.unshift(conv);
+      toast('تم إنشاء محادثة «' + preset.title + '».', 'success');
+      openConversation(conv.id);
+    }
+  }).catch(function (err) { toast(err.message, 'error'); });
+}
+
 /* ================= التهيئة وربط الأحداث ================= */
 
 function init() {
@@ -2139,6 +2465,24 @@ function init() {
     t.addEventListener('click', function () { switchView(t.getAttribute('data-view')); });
   });
 
+  var moreBtnEl = $('#moreBtn');
+  if (moreBtnEl) moreBtnEl.addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    var menu = $('#moreMenu');
+    menu.hidden = !menu.hidden;
+    moreBtnEl.setAttribute('aria-expanded', String(!menu.hidden));
+  });
+  document.addEventListener('click', function () {
+    var menu = $('#moreMenu');
+    if (menu) menu.hidden = true;
+  });
+  var inviteBtn = $('#inviteFriendBtn');
+  if (inviteBtn) inviteBtn.addEventListener('click', inviteFriend);
+  $all('[data-quick-template]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      quickTemplate(b.getAttribute('data-quick-template'));
+    });
+  });
   $('#newConversationBtn').addEventListener('click', openConversationModal);
   $('#newAgentBtn').addEventListener('click', openAgentModal);
   $('#newScheduleBtn').addEventListener('click', openScheduleModal);
@@ -2149,6 +2493,7 @@ function init() {
     b.addEventListener('click', function () {
       var action = b.getAttribute('data-action');
       if (action === 'new-conversation') openConversationModal();
+      else if (action === 'add-agent') openAgentModal();
       else if (action === 'refresh-approvals') loadApprovals(false);
       else if (action === 'refresh-activity') loadActivity();
       else if (action === 'refresh-notifications') loadNotifications(false);
