@@ -49,3 +49,11 @@ tests/test.js    اختبارات آلية: node tests/test.js
 - تطبيق Flutter نفسه: الهيكل جاهز في `flutter/` والـAPI ثابت، لكن بناء
   نسخ Windows/Mac/Mobile محتاج Flutter SDK على جهاز التطوير.
 - Push Notifications للموبايل، وDesktop Companion للـwake-up المحلي.
+
+## v1.1 (1 Jan 2027)
+- Fixed macOS sandbox network error (`Operation not permitted`, errno=1): CI now applies
+  `tools/apply_platform_fixes.py` after `flutter create` — macOS network.client entitlement,
+  Android INTERNET + cleartext, iOS ATS local networking, Windows title.
+- App name: **AI Team** / **فريق AI** (Arabic where the platform supports it) + orange/black icon on all platforms.
+- Arabic/English toggle in the Flutter app (login, app bar, settings; saved, RTL/LTR)
+  and in the web UI (login + sidebar; saved in localStorage).
