@@ -57,3 +57,16 @@ tests/test.js    اختبارات آلية: node tests/test.js
 - App name: **AI Team** / **فريق AI** (Arabic where the platform supports it) + orange/black icon on all platforms.
 - Arabic/English toggle in the Flutter app (login, app bar, settings; saved, RTL/LTR)
   and in the web UI (login + sidebar; saved in localStorage).
+
+## v3 / 1.2.0 (1 Jan 2027)
+- Conversation members: invite by email or rotating invite code, join by code,
+  separate accounts see shared conversations with unread counts.
+- In-app notifications, conversation knowledge notes (fed to API providers),
+  tasks board with atomic claim, file list/download, stop button.
+- Templates: sequential and debate added; executor/reviewer now hands the
+  executor's actual output to the reviewer.
+- Security: vault-log/bridge/file/schedule authorization fixes, no secret_id or
+  wake_url leaked to shared users, auth rate limit, 30-day sessions, logout,
+  change password, security headers, wake_url SSRF guard, stale presence.
+- Web + Flutter: notifications, tasks, members/invite, notes, files, stop,
+  unread badges, Arabic/English throughout. Tests: 81 passed.
