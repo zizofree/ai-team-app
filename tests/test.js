@@ -65,5 +65,178 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
  ok('search',search.j.length>=1);
  const act=await api('/api/activity','GET',null,T);
  ok('activity log',act.j.length>=3);
+ // ===== security + new features =====
+ const reg3=await api('/api/auth/register','POST',{name:'خارجي',email:'x@test.com',password:'secret1'});
+ const T3=reg3.j.token;
+ const health=await fetch(B+'/api/health');
+ ok('health no auth + security headers',health.status===200&&health.headers.get('x-content-type-options')==='nosniff'
+  &&!!health.headers.get('x-frame-options'));
+ const trav=await fetch(B+'/%2e%2e%2fserver.js');
+ ok('static traversal blocked',trav.status===404&&!(await trav.text()).includes('DatabaseSync'));
+ const badEmail=await api('/api/auth/register','POST',{name:'x',email:'not-an-email',password:'secret1'});
+ ok('email validation',badEmail.status===400);
+ let lastLogin;for(let i=0;i<11;i++)
+  lastLogin=await api('/api/auth/login','POST',{email:'ghost@test.com',password:'wrong-pass'});
+ ok('auth rate limit',lastLogin.status===429);
+ ok('empty message rejected',(await api('/api/conversations/'+conv.j.id+'/messages','POST',{text:'   '},T)).status===400);
+ ok('long message rejected',(await api('/api/conversations/'+conv.j.id+'/messages','POST',{text:'a'.repeat(10001)},T)).status===400);
+ ok('oversized body rejected 413',(await api('/api/conversations/'+conv.j.id+'/messages','POST',{text:'a'.repeat(1100000)},T)).status===413);
+ ok('wake_url metadata blocked',(await api('/api/agents','POST',{name:'شرير',type:'bridge',wake_url:'http://169.254.169.254/latest'},T)).status===400);
+ ok('wake_url scheme blocked',(await api('/api/agents','POST',{name:'شرير2',type:'bridge',wake_url:'ftp://example.com'},T)).status===400);
+ ok('agent with other user secret rejected',
+  (await api('/api/agents','POST',{name:'سارق',type:'api',secret_id:v.j.id},T2)).status===403);
+ const secretAgent=await api('/api/agents','POST',{name:'سري',type:'api',secret_id:v.j.id,wake_url:'https://example.com/wake'},T);
+ ok('agent with own secret ok',secretAgent.status===201&&secretAgent.j.secret_id===v.j.id);
+ await api('/api/agents/'+secretAgent.j.id+'/share','POST',{email:'r@test.com',permission:'chat'},T);
+ const t2agents=await api('/api/agents','GET',null,T2);
+ const sharedView=t2agents.j.find(a=>a.id===secretAgent.j.id);
+ ok('visibleAgents strips secret_id/wake_url/link_code for non-owner',
+  !!sharedView&&!('secret_id' in sharedView)&&!('wake_url' in sharedView)&&!('link_code' in sharedView));
+ ok('vault log IDOR blocked',(await api('/api/vault/'+v.j.id+'/log','GET',null,T2)).status===404);
+ ok('vault log owner ok',(await api('/api/vault/'+v.j.id+'/log','GET',null,T)).status===200);
+ const convNoBridge=await api('/api/conversations','POST',{title:'من غير بريدج',agent_ids:[a1.j.id]},T);
+ const bridgeWrong=await fetch(B+'/api/bridge/reply',{method:'POST',
+  headers:{'content-type':'application/json','X-Agent-Code':bridge.j.link_code},
+  body:JSON.stringify({conversation_id:convNoBridge.j.id,text:'رد في مكان غلط'})});
+ ok('bridge reply to non-member conv blocked',bridgeWrong.status===403);
+ ok('schedule in other user conv blocked',(await api('/api/schedules','POST',
+  {title:'x',conversation_id:conv.j.id,text:'hi',run_at:new Date(Date.now()+60000).toISOString()},T3)).status===403);
+ // members
+ const invite=await api('/api/conversations/'+conv.j.id+'/members','POST',{email:'r@test.com',role:'member'},T);
+ ok('invite member by email',invite.status===201&&invite.j.role==='member');
+ const me2=await api('/api/me','GET',null,T2);
+ const memberConv=me2.j.conversations.find(c=>c.id===conv.j.id);
+ ok('member sees conversation in /api/me with role+unread',
+  !!memberConv&&memberConv.member_role==='member'&&typeof memberConv.unread_count==='number');
+ const members=await api('/api/conversations/'+conv.j.id+'/members','GET',null,T2);
+ ok('members list for member',members.status===200&&members.j.length===2);
+ ok('members list hidden from outsider',(await api('/api/conversations/'+conv.j.id+'/members','GET',null,T3)).status===404);
+ ok('plain member cannot invite',(await api('/api/conversations/'+conv.j.id+'/members','POST',{email:'x@test.com'},T2)).status===403);
+ ok('cannot remove owner',(await api('/api/conversations/'+conv.j.id+'/members/'+reg.j.user.id,'DELETE',null,T)).status===400);
+ await api('/api/conversations/'+conv.j.id+'/messages','POST',{text:'@نورو كلمةسريةللبحث'},T);
+ await sleep(500);
+ const me2b=await api('/api/me','GET',null,T2);
+ ok('unread_count for member',me2b.j.conversations.find(c=>c.id===conv.j.id).unread_count>=1);
+ await api('/api/conversations/'+conv.j.id+'/read','POST',{},T2);
+ const me2c=await api('/api/me','GET',null,T2);
+ ok('read zeroes unread',me2c.j.conversations.find(c=>c.id===conv.j.id).unread_count===0);
+ const search2=await api('/api/search?q='+encodeURIComponent('كلمةسريةللبحث'),'GET',null,T2);
+ ok('search includes member conversations',search2.j.length>=1);
+ // notes
+ const note=await api('/api/conversations/'+conv.j.id+'/notes','POST',{title:'معرفة',text:'العميل بيحب الرد المختصر'},T2);
+ ok('member adds note',note.status===201);
+ const notes=await api('/api/conversations/'+conv.j.id+'/notes','GET',null,T);
+ ok('owner lists notes',notes.j.some(n=>n.text.includes('الرد المختصر')));
+ ok('outsider notes blocked',(await api('/api/conversations/'+conv.j.id+'/notes','GET',null,T3)).status===404);
+ const note2=await api('/api/conversations/'+conv.j.id+'/notes','POST',{text:'ملاحظة هتتمسح'},T);
+ await api('/api/conversations/'+conv.j.id+'/notes/'+note2.j.id,'DELETE',null,T2);
+ const notes2=await api('/api/conversations/'+conv.j.id+'/notes','GET',null,T);
+ ok('member deletes note',!notes2.j.some(n=>n.id===note2.j.id));
+ // files
+ const up=await api('/api/files','POST',{name:'تقرير "نهائي".txt',conversation_id:conv.j.id,
+  data_base64:Buffer.from('hello-file').toString('base64')},T);
+ ok('file upload to member conv',up.status===201);
+ ok('outsider upload to conv blocked',(await api('/api/files','POST',
+  {name:'x.txt',conversation_id:conv.j.id,data_base64:'aGk='},T3)).status===403);
+ const fileList=await api('/api/files?conversation_id='+conv.j.id,'GET',null,T2);
+ ok('member lists files',fileList.status===200&&fileList.j.some(f=>f.id===up.j.id&&!('path' in f)));
+ ok('outsider file list blocked',(await api('/api/files?conversation_id='+conv.j.id,'GET',null,T3)).status===404);
+ const dl=await fetch(B+'/api/files/'+up.j.id+'/download',{headers:{Authorization:'Bearer '+T2}});
+ ok('member downloads file safely',dl.status===200&&(await dl.text())==='hello-file'
+  &&(dl.headers.get('content-disposition')||'').startsWith('attachment;'));
+ ok('outsider download blocked',(await api('/api/files/'+up.j.id+'/download','GET',null,T3)).status===404);
+ // tasks + atomic claim
+ const task=await api('/api/tasks','POST',{title:'راجع المقال',conversation_id:conv.j.id},T);
+ ok('task create',task.status===201&&task.j.status==='open');
+ const t2tasks=await api('/api/tasks','GET',null,T2);
+ ok('conv participant sees task',t2tasks.j.some(t=>t.id===task.j.id));
+ const claim=await api('/api/tasks/'+task.j.id,'PATCH',{status:'claimed'},T2);
+ ok('task claim',claim.status===200&&claim.j.claimed_by_user_id===reg2.j.user.id);
+ ok('second claim conflict 409',(await api('/api/tasks/'+task.j.id,'PATCH',{status:'claimed'},T)).status===409);
+ const doneTask=await api('/api/tasks/'+task.j.id,'PATCH',{status:'done'},T2);
+ ok('task done',doneTask.status===200&&doneTask.j.status==='done');
+ ok('assignee without permission blocked',(await api('/api/tasks','POST',{title:'x',assignee_agent_id:a1.j.id},T3)).status===403);
+ const assigned=await api('/api/tasks','POST',{title:'مهمة للوكيل',conversation_id:conv.j.id,assignee_agent_id:a1.j.id},T);
+ ok('assignee with permission ok',assigned.status===201&&assigned.j.assignee_agent_id===a1.j.id);
+ // notifications
+ const notifs=await api('/api/notifications','GET',null,T2);
+ ok('notifications generated (invite/share/message)',
+  notifs.j.some(n=>n.type==='conv_invite')&&notifs.j.some(n=>n.type==='agent_share')
+  &&notifs.j.some(n=>n.type==='message'));
+ const oneNotif=notifs.j.find(n=>!n.is_read);
+ if(oneNotif)await api('/api/notifications/'+oneNotif.id+'/read','POST',{},T2);
+ await api('/api/notifications/read-all','POST',{},T2);
+ const notifs2=await api('/api/notifications','GET',null,T2);
+ ok('notifications read + read-all',notifs2.j.every(n=>n.is_read===1));
+ await fetch(B+'/api/bridge/approval',{method:'POST',
+  headers:{'content-type':'application/json','X-Agent-Code':bridge.j.link_code},
+  body:JSON.stringify({title:'نشر من البريدج',detail:'تفاصيل'})});
+ const notifsT=await api('/api/notifications','GET',null,T);
+ ok('approval notification to owner',notifsT.j.some(n=>n.type==='approval'));
+ // invite code join + remove
+ const codeRes=await api('/api/conversations/'+conv.j.id+'/invite-code','POST',{},T);
+ ok('invite code rotate',codeRes.status===200&&!!codeRes.j.invite_code);
+ ok('join with wrong code blocked',(await api('/api/conversations/join','POST',{code:'wrong-code'},T3)).status===404);
+ const joined=await api('/api/conversations/join','POST',{code:codeRes.j.invite_code},T3);
+ ok('join with invite code',joined.status===200&&joined.j.member_role==='member'&&!('invite_code' in joined.j));
+ const me3=await api('/api/me','GET',null,T3);
+ ok('joined user sees conversation',me3.j.conversations.some(c=>c.id===conv.j.id));
+ await api('/api/conversations/'+conv.j.id+'/members/'+reg3.j.user.id,'DELETE',null,T);
+ const me3b=await api('/api/me','GET',null,T3);
+ ok('removed member loses conversation',!me3b.j.conversations.some(c=>c.id===conv.j.id));
+ // templates
+ const seqConv=await api('/api/conversations','POST',{title:'متسلسل',template:'sequential',agent_ids:[a1.j.id,a2.j.id]},T);
+ await api('/api/conversations/'+seqConv.j.id+'/messages','POST',{text:'مهمة متسلسلة'},T);
+ await sleep(600);
+ const seqMsgs=await api('/api/conversations/'+seqConv.j.id+'/messages','GET',null,T);
+ const seqSecond=seqMsgs.j.find(m=>m.sender_name==='مساعد');
+ ok('sequential: second sees first output',!!seqSecond&&seqSecond.text.includes('ردود اللي قبلك')&&seqSecond.text.includes('نورو'));
+ const erConv=await api('/api/conversations','POST',{title:'منفذ ومراجع',template:'executor_reviewer',agent_ids:[a2.j.id,a1.j.id]},T);
+ await api('/api/conversations/'+erConv.j.id+'/messages','POST',{text:'نفذ وراجع'},T);
+ await sleep(600);
+ const erMsgs=await api('/api/conversations/'+erConv.j.id+'/messages','GET',null,T);
+ const reviewer=erMsgs.j.find(m=>m.sender_name==='نورو');
+ ok('executor_reviewer: reviewer gets executor output',!!reviewer&&reviewer.text.includes('راجع ناتج المنفذ'));
+ const debateConv=await api('/api/conversations','POST',{title:'نقاش',template:'debate',agent_ids:[a1.j.id,a2.j.id]},T);
+ await api('/api/conversations/'+debateConv.j.id+'/messages','POST',{text:'ناقشوا الفكرة'},T);
+ await sleep(900);
+ const debateMsgs=await api('/api/conversations/'+debateConv.j.id+'/messages','GET',null,T);
+ ok('debate: all reply + review round',
+  debateMsgs.j.filter(m=>m.sender_type==='agent').length>=4
+  &&debateMsgs.j.some(m=>m.text.includes('جولة مراجعة')));
+ // stop
+ const stopIds=[];
+ for(let i=0;i<8;i++){const sa=await api('/api/agents','POST',{name:'Stop'+i,type:'demo'},T);stopIds.push(sa.j.id);}
+ const stopConv=await api('/api/conversations','POST',{title:'إيقاف',template:'sequential',agent_ids:stopIds},T);
+ await api('/api/conversations/'+stopConv.j.id+'/messages','POST',{text:'اشتغلوا كلكم'},T);
+ const stopRes=await api('/api/conversations/'+stopConv.j.id+'/stop','POST',{},T);
+ await sleep(900);
+ const stopMsgs=await api('/api/conversations/'+stopConv.j.id+'/messages','GET',null,T);
+ ok('stop halts running agents',stopRes.status===200
+  &&stopMsgs.j.filter(m=>m.sender_type==='agent').length<8);
+ // presence: fresh bridge never polled => offline for others, no link_code
+ const bridge2=await api('/api/agents','POST',{name:'Bridge2',type:'bridge'},T);
+ await api('/api/agents/'+bridge2.j.id+'/share','POST',{email:'r@test.com',permission:'view'},T);
+ const t2agents2=await api('/api/agents','GET',null,T2);
+ const b2view=t2agents2.j.find(a=>a.id===bridge2.j.id);
+ ok('stale bridge presence offline + no link_code',!!b2view&&b2view.status==='offline'&&!('link_code' in b2view));
+ // export
+ const exp=await api('/api/export','GET',null,T);
+ ok('export includes schedules/notes/tasks/notifications, no secrets',
+  Array.isArray(exp.j.schedules)&&exp.j.notes.length>=1&&exp.j.tasks.length>=1
+  &&Array.isArray(exp.j.notifications)&&!JSON.stringify(exp.j).includes('sk-hidden'));
+ // change-password revokes other sessions + logout
+ const login1=await api('/api/auth/login','POST',{email:'x@test.com',password:'secret1'});
+ const login2=await api('/api/auth/login','POST',{email:'x@test.com',password:'secret1'});
+ ok('change-password wrong current blocked',(await api('/api/auth/change-password','POST',
+  {current_password:'nope-nope',new_password:'newpass1'},login1.j.token)).status===401);
+ ok('change-password ok',(await api('/api/auth/change-password','POST',
+  {current_password:'secret1',new_password:'newpass1'},login1.j.token)).status===200);
+ ok('other session revoked after change-password',(await api('/api/me','GET',null,login2.j.token)).status===401);
+ ok('current session survives change-password',(await api('/api/me','GET',null,login1.j.token)).status===200);
+ ok('logout ok',(await api('/api/auth/logout','POST',{},login1.j.token)).status===200);
+ ok('session dead after logout',(await api('/api/me','GET',null,login1.j.token)).status===401);
+ ok('login with new password',(await api('/api/auth/login','POST',
+  {email:'x@test.com',password:'newpass1'})).status===200);
  console.log('\n'+pass+' passed, '+fail+' failed');
  srv.kill();process.exit(fail?1:0);})();
