@@ -1,0 +1,168 @@
+'use strict';
+/* AI Team web UI language toggle: Arabic (RTL) / English (LTR).
+   Translates visible UI text nodes + placeholders via dictionary + MutationObserver,
+   without touching app logic. Choice saved in localStorage. Switching back to
+   Arabic reloads the page (login token is preserved). */
+(function () {
+  var KEY = 'ai_team_lang';
+  var lang = localStorage.getItem(KEY) || 'ar';
+  var EN = {
+    'فريق الذكاء الاصطناعي': 'AI Team',
+    'مساعدوك في مكان واحد — محادثات جماعية، جدولة، وخزنة أسرار آمنة': 'Your assistants in one place — group chats, scheduling, and a secure vault',
+    'تسجيل الدخول': 'Log in', 'حساب جديد': 'New account', 'إنشاء الحساب': 'Create account',
+    'الاسم': 'Name', 'اسمك': 'Your name', 'البريد الإلكتروني': 'Email', 'كلمة المرور': 'Password',
+    'دخول': 'Log in', 'خروج': 'Log out', 'تم تسجيل الخروج': 'Logged out',
+    'المحادثات': 'Conversations', 'محادثة جديدة': 'New conversation',
+    'لا توجد محادثات بعد': 'No conversations yet', 'أنشئ أول محادثة جماعية': 'Create your first group conversation',
+    'المساعدون': 'Assistants', 'إضافة AI': 'Add AI', 'لا يوجد مساعدون بعد': 'No assistants yet',
+    'أضف أول مساعد ذكاء اصطناعي': 'Add your first AI assistant',
+    'إغلاق القائمة': 'Close menu', 'فتح القائمة': 'Open menu', 'إغلاق': 'Close',
+    'الجدولة': 'Schedule', 'الخزنة': 'Vault', 'خزنة الأسرار': 'Secrets vault',
+    'الموافقات': 'Approvals', 'البحث': 'Search', 'بحث': 'Search', 'النشاط': 'Activity',
+    'سجل النشاط': 'Activity log', 'أحدث ما حدث في حسابك وفريقك': 'Latest activity in your account and team',
+    'إجراءات يطلب المساعدون إذنك قبل تنفيذها': 'Actions assistants ask your permission for',
+    'رسائل ومهام تُرسل تلقائيًا في وقتها، مع إمكانية التكرار': 'Messages and tasks sent automatically on time, with repeat',
+    'مفاتيح وأسرار محفوظة بأمان — لا تُعرض قيمتها أبدًا بعد الحفظ': 'Keys and secrets stored safely — values are never shown after saving',
+    'اجمع مساعديك في محادثة واحدة، ووجّه الكلام لأيٍّ منهم بعلامة': 'Gather your assistants in one conversation and address any of them with',
+    'اختر محادثة أو أنشئ واحدة جديدة': 'Choose a conversation or create a new one',
+    'لا رسائل بعد — ابدأ الكلام مع فريقك': 'No messages yet — start talking to your team',
+    'اكتب رسالتك… استخدم': 'Write your message… use', 'لمناداة مساعد بعينه': 'to mention a specific assistant',
+    'إرسال': 'Send', 'يكتب الآن…': 'is typing…', 'متصل مباشرة': 'Live connected',
+    'متصل': 'Online', 'غير متصل': 'Offline', 'مشغول': 'Busy', 'مباشر': 'Live',
+    'إنشاء محادثة': 'Create conversation', 'محادثة جماعية جديدة': 'New group conversation',
+    'عنوان المحادثة': 'Conversation title', 'اكتب عنوانًا للمحادثة': 'Write a conversation title',
+    'مثال: فريق التسويق': 'e.g. Marketing team', 'المساعدون المشاركون': 'Participating assistants',
+    'طريقة عمل الفريق': 'How the team works', 'المنشن': 'Mention only',
+    'يرد فقط من تناديه بعلامة': 'Only the one you mention replies',
+    'القائد': 'Leader', 'قائد واحد ينسّق ويوزّع العمل على الباقين': 'One leader coordinates and assigns work',
+    'منفّذ ومراجع': 'Executor & reviewer', 'الأول ينفّذ والثاني يراجع ويصحّح': 'First executes, second reviews and fixes',
+    'الكل يرد': 'Everyone replies', 'كل المساعدين يردّون على كل رسالة': 'All assistants reply to every message',
+    'إنشاء المحادثة': 'Create conversation', 'إلغاء': 'Cancel', 'تم إنشاء المحادثة': 'Conversation created',
+    'إضافة مساعد ذكاء اصطناعي': 'Add AI assistant', 'إضافة المساعد': 'Add assistant',
+    'تعديل المساعد': 'Edit assistant', 'اكتب اسم المساعد': 'Assistant name', 'مثال: نورو': 'e.g. Noroo',
+    'الدور': 'Role', 'مثال: كاتب محتوى': 'e.g. Content writer', 'النوع': 'Type',
+    'تجريبي': 'Demo', 'جسر': 'Bridge', 'المزوّد': 'Provider', 'الموديل': 'Model',
+    'مثال: gpt-4o': 'e.g. gpt-4o', 'سر من الخزنة (مفتاح': 'Vault secret (key',
+    'بدون سر': 'No secret', 'أضف المفتاح أولًا في تبويب الخزنة، ثم اختره هنا': 'Add the key in the Vault tab first, then choose it here',
+    'رابط الإيقاظ': 'Wake-up URL', 'الظهور': 'Visibility', 'خاص بي': 'Private',
+    'مشارك': 'Shared', 'الفريق كله': 'Whole team', 'المساعد مفعّل': 'Assistant enabled',
+    'إضافة': 'Add', 'تعديل': 'Edit', 'حذف': 'Delete', 'حذف المساعد': 'Delete assistant',
+    'حذف نهائي': 'Delete permanently', 'هل أنت متأكد؟': 'Are you sure?', 'متأكد؟': 'Sure?',
+    'تمت إضافة المساعد': 'Assistant added', 'تم حذف المساعد': 'Assistant deleted',
+    'تم حفظ التعديلات': 'Changes saved', 'حفظ التعديلات': 'Save changes',
+    'مشاركة': 'Share', 'بريد الشخص': "Person's email", 'الصلاحية': 'Permission',
+    'عرض فقط': 'View only', 'عرض فقط: يرى المساعد': 'View only: sees the assistant',
+    'محادثة: يكلمه': 'Chat: can talk to it', 'تنفيذ مهام': 'Assign tasks',
+    'تنفيذ مهام: يكلّفه بمهام': 'Assign tasks: can give it tasks',
+    'تمت مشاركة المساعد مع': 'Assistant shared with',
+    'كود الربط': 'Link code', 'كود ربط المساعد': 'Assistant link code', 'نسخ الكود': 'Copy code',
+    'تم نسخ الكود': 'Code copied', 'انسخ الكود يدويًا من فضلك': 'Please copy the code manually',
+    'احتفظ به ولا تشاركه مع أحد': 'Keep it safe and do not share it',
+    'استخدم هذا الكود لربط': 'Use this code to connect', 'لربط المساعد الخارجي': 'to connect the external assistant',
+    'بعد الإنشاء سيظهر لك كود ربط': 'After creation you will get a link code',
+    'إضافة سر إلى الخزنة': 'Add secret to vault', 'إضافة سر': 'Add secret',
+    'احفظ مفاتيح': 'Store keys', 'هنا واربطها بمساعديك بأمان': 'here and link them to your assistants safely',
+    'مثال: مفتاح': 'e.g. key', 'القيمة السرية': 'Secret value', 'الصق المفتاح هنا': 'Paste the key here',
+    'تُحفظ مشفّرة ولا تُعرض مرة أخرى أبدًا': 'Stored encrypted and never shown again',
+    'المساعدون المسموح لهم باستخدامه': 'Assistants allowed to use it',
+    'حفظ في الخزنة': 'Save to vault', 'الخزنة فارغة': 'Vault is empty',
+    'القيمة مخفية': 'Value hidden', 'لا يُعرض السر أبدًا': 'Secret is never shown',
+    'غير مربوط بأي مساعد بعد': 'Not linked to any assistant yet',
+    'سجل الاستخدام': 'Usage log', 'سجل استخدام': 'Usage log for',
+    'لم يُستخدم هذا السر بعد': 'This secret has not been used yet',
+    'حذف السر': 'Delete secret', 'سيُحذف هذا السر نهائيًا ولن يستطيع المساعدون المرتبطون به استخدامه': 'This secret will be deleted permanently and linked assistants will not be able to use it',
+    'تم حذف السر': 'Secret deleted', 'تم حفظ السر في الخزنة': 'Secret saved in vault',
+    'جدولة جديدة': 'New schedule', 'جدول رسالة تُرسل لفريقك في وقت محدد': 'Schedule a message to your team at a set time',
+    'العنوان': 'Title', 'مثال: تقرير الصباح': 'e.g. Morning report', 'المحادثة': 'Conversation',
+    'نص الرسالة': 'Message text', 'وقت التنفيذ': 'Run time', 'التكرار (بالدقائق)': 'Repeat (minutes)',
+    'صفر يعني مرة واحدة فقط': 'Zero means once only', 'حفظ الجدولة': 'Save schedule',
+    'لا توجد مهام مجدولة بعد': 'No scheduled tasks yet', 'أنشئ محادثة أولًا لتجدول رسائلها': 'Create a conversation first to schedule its messages',
+    'اختر وقت تنفيذ صحيحًا': 'Choose a valid run time', 'تم حفظ الجدولة': 'Schedule saved',
+    'حذف الجدولة': 'Delete schedule', 'ستُلغى هذه المهمة المجدولة': 'This scheduled task will be cancelled',
+    'تم حذف الجدولة': 'Schedule deleted', 'مهمة مجدولة': 'Scheduled task',
+    'يتكرر كل': 'Repeats every', 'دقيقة': 'minutes', 'مرة واحدة': 'Once', 'كل يوم': 'Every day',
+    'لا توجد طلبات موافقة': 'No approval requests',
+    'عندما يحتاج مساعد إذنك قبل إجراء ما، سيظهر هنا': 'When an assistant needs your permission, it will appear here',
+    'بانتظار قرارك': 'Awaiting your decision', 'موافقة': 'Approve', 'رفض': 'Reject',
+    'تمت الموافقة': 'Approved', 'تم الرفض': 'Rejected', 'مرفوض': 'Rejected',
+    'طلب موافقة': 'Approval request', 'طلب موافقة جديد بانتظارك': 'New approval request awaiting you',
+    'ابحث في الرسائل والمحادثات والمساعدين': 'Search messages, conversations and assistants',
+    'اكتب كلمة للبحث…': 'Type to search…', 'جارٍ البحث…': 'Searching…',
+    'لا نتائج عن': 'No results for', 'نتيجة': 'result',
+    'لا نشاط مسجل بعد': 'No activity recorded yet',
+    'جارٍ التحميل…': 'Loading…', 'جارٍ تحميل الرسائل…': 'Loading messages…', 'جارٍ التنفيذ…': 'Working…',
+    'املأ كل الحقول من فضلك': 'Please fill in all fields',
+    'انتهت الجلسة، سجّل الدخول من جديد': 'Session ended, please log in again',
+    'حدث خطأ': 'An error occurred', 'تحديث': 'Refresh', 'تأكيد': 'Confirm', 'تم': 'Done',
+    'رسالة جديدة من': 'New message from', 'فتح المحادثة': 'Open conversation',
+    'مستخدم': 'User', 'مساعد': 'Assistant', 'محادثة': 'Conversation', 'سر': 'Secret',
+    'استخدام': 'Use', 'أُضيف': 'Added', 'نشاط': 'Activity', 'معطّل': 'Disabled',
+    'الاتصال بالـ': 'Connection to', 'بالتطبيق من جهة المساعد الخارجي': 'to the app from the external assistant'
+  };
+  var keys = Object.keys(EN).sort(function (a, b) { return b.length - a.length; });
+
+  function tr(s) {
+    if (!s || lang !== 'en') return s;
+    var out = s;
+    for (var i = 0; i < keys.length; i++) {
+      if (out.indexOf(keys[i]) !== -1) out = out.split(keys[i]).join(EN[keys[i]]);
+    }
+    return out;
+  }
+  function translateNode(node) {
+    if (node.nodeType === 3) {
+      var v = tr(node.nodeValue);
+      if (v !== node.nodeValue) node.nodeValue = v;
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    ['placeholder', 'title', 'aria-label'].forEach(function (a) {
+      if (node.getAttribute && node.getAttribute(a)) {
+        node.setAttribute(a, tr(node.getAttribute(a)));
+      }
+    });
+    for (var i = 0; i < node.childNodes.length; i++) translateNode(node.childNodes[i]);
+  }
+  function apply() {
+    document.documentElement.lang = lang === 'en' ? 'en' : 'ar';
+    document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
+    document.title = lang === 'en' ? 'AI Team' : 'فريق الذكاء الاصطناعي';
+    if (lang === 'en') translateNode(document.body);
+  }
+  function addButtons() {
+    var label = lang === 'en' ? 'العربية' : 'English';
+    function btn() {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-soft btn-sm lang-toggle';
+      b.textContent = '🌐 ' + label;
+      b.addEventListener('click', function () {
+        var next = lang === 'en' ? 'ar' : 'en';
+        localStorage.setItem(KEY, next);
+        location.reload();
+      });
+      return b;
+    }
+    var card = document.querySelector('.auth-card');
+    if (card && !card.querySelector('.lang-toggle')) {
+      var wrap = document.createElement('div');
+      wrap.style.textAlign = 'end';
+      wrap.appendChild(btn());
+      card.insertBefore(wrap, card.firstChild);
+    }
+    var head = document.querySelector('.sidebar-head');
+    if (head && !head.querySelector('.lang-toggle')) head.appendChild(btn());
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    addButtons();
+    apply();
+    if (lang === 'en') {
+      new MutationObserver(function (muts) {
+        muts.forEach(function (m) {
+          m.addedNodes.forEach(translateNode);
+          if (m.type === 'characterData') translateNode(m.target);
+        });
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    }
+  });
+})();
