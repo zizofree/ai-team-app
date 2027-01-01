@@ -409,19 +409,20 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
  await sleep(800);
  const badMsgs=await api('/api/conversations/'+badConv.j.id+'/messages','GET',null,T);
  const sysErr=badMsgs.j.find(m=>m.sender_type==='system');
- ok('v5 provider 400 detail + hint in chat',!!sysErr
-  &&sysErr.text.includes('does not exist')&&sysErr.text.includes('bad-model')
-  &&(sysErr.text.includes('الموديل')||sysErr.text.includes('الافتراضي')));
+ ok('v6 provider error short + clear, no raw detail',!!sysErr
+  &&sysErr.text.includes('مش متاح')&&!sysErr.text.includes('does not exist')
+  &&sysErr.text.length<220);
  const gptMock=await api('/api/agents','POST',{service:'chatgpt',name:'جي بي تي وهمي',
   api_key:'sk-mock',base_url:mock2Base,model:'gpt-4o-mini'},T);
  const testMissing=await api('/api/agents/'+gptMock.j.id+'/test','POST',{},T);
- ok('v5 test detects model missing from account list',testMissing.status===200
-  &&testMissing.j.ok===false&&testMissing.j.code==='model_not_found'
-  &&testMissing.j.detail.includes('gpt-4o-mini'));
+ ok('v6 test auto-picks available model',testMissing.status===200
+  &&testMissing.j.ok===true&&testMissing.j.model==='gpt-4o'
+  &&testMissing.j.model_changed===true);
  mockMode='key401';
  const testKey=await api('/api/agents/'+gptMock.j.id+'/test','POST',{},T);
- ok('v5 test surfaces provider key error',testKey.j.ok===false
-  &&testKey.j.detail.includes('Incorrect API key')&&testKey.j.detail.includes('المفتاح'));
+ ok('v6 test key error short + health',testKey.j.ok===false
+  &&testKey.j.code==='key_error'&&testKey.j.detail.includes('المفتاح')
+  &&!testKey.j.detail.includes('Incorrect'));
  mock2.close();
 
  // ===== v5: join code + copy/share links =====
@@ -592,6 +593,52 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
  ok('v5 web copy/share + join link',appJs.includes('navigator.share')
   &&appJs.includes('shareText')&&appJs.includes('ai_team_pending_join')
   &&appJs.includes('rotateInviteCode')&&appJs.includes('clientModelCheck'));
+
+
+ // ===== v6: no-credit health, dedupe, logos, enter, topbar =====
+ let mode6='nocredit';
+ const mock6=http.createServer((req,res)=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{
+  if(req.url.endsWith('/models')){res.writeHead(200,{'content-type':'application/json'});
+   return res.end(JSON.stringify({data:[{id:'claude-sonnet-5-6'},{id:'claude-haiku-5-5'}]}));}
+  if(mode6==='nocredit'){res.writeHead(429,{'content-type':'application/json'});
+   return res.end(JSON.stringify({error:{message:'You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/.',code:'insufficient_quota'}}));}
+  res.writeHead(200,{'content-type':'text/event-stream'});
+  res.end('data: '+JSON.stringify({choices:[{delta:{content:'تمام'}}]})+'\n\ndata: [DONE]\n\n');});});
+ await new Promise(r=>mock6.listen(0,'127.0.0.1',r));
+ const mock6Base='http://127.0.0.1:'+mock6.address().port+'/v1';
+ const ncAgent=await api('/api/agents','POST',{service:'chatgpt',name:'بدون رصيد',
+  api_key:'sk-mock6',base_url:mock6Base,model:'gpt-4o-mini'},T);
+ const ncConv=await api('/api/conversations','POST',{title:'رصيد',agent_ids:[ncAgent.j.id]},T);
+ await api('/api/conversations/'+ncConv.j.id+'/messages','POST',{text:'@بدون رصيد اهلا'},T);
+ await sleep(700);
+ await api('/api/conversations/'+ncConv.j.id+'/messages','POST',{text:'@بدون رصيد تاني'},T);
+ await sleep(700);
+ const ncMsgs=await api('/api/conversations/'+ncConv.j.id+'/messages','GET',null,T);
+ const ncErrs=ncMsgs.j.filter(m=>m.sender_type==='system');
+ ok('v6 no-credit short message once (deduped)',ncErrs.length===1
+  &&ncErrs[0].text.includes('مفيش رصيد')&&ncErrs[0].text.length<200);
+ const ncList=await api('/api/agents','GET',null,T);
+ const ncSeen=ncList.j.find(a=>a.id===ncAgent.j.id);
+ ok('v6 not Online when no credit',ncSeen.status==='no_credit'
+  &&ncSeen.connection_state==='no_credit'&&ncSeen.health==='no_credit');
+ // claude model auto-pick from account list
+ const clAgent=await api('/api/agents','POST',{service:'claude',name:'كلود وهمي',
+  api_key:'sk-ant-mock',base_url:mock6Base,model:'claude-sonnet-4-5'},T);
+ const clTest=await api('/api/agents/'+clAgent.j.id+'/test','POST',{},T);
+ ok('v6 claude picks available sonnet from account',clTest.j.ok===true
+  &&clTest.j.model==='claude-sonnet-5-6'&&clTest.j.model_changed===true);
+ const clList=await api('/api/agents','GET',null,T);
+ ok('v6 picked model saved',clList.j.find(a=>a.id===clAgent.j.id).model==='claude-sonnet-5-6');
+ mock6.close();
+ ok('v6 web real logos + topbar shortcuts + enter hint',
+  appJs.includes('SERVICE_LOGOS')&&appJs.includes('logoSvg')
+  &&indexHtml.includes('topbar-actions')&&indexHtml.includes('logo.png')
+  &&indexHtml.includes('Shift+Enter')&&appJs.includes("ev.key === 'Enter' && !ev.shiftKey"));
+ const dartMain=fs.readFileSync(path.join(__dirname,'..','flutter','lib','main.dart'),'utf8');
+ ok('v6 flutter real logos + enter/shift-enter + approved icon',
+  dartMain.includes('kServiceLogoPaths')&&dartMain.includes('BrandLogo')
+  &&dartMain.includes('isShiftPressed')&&dartMain.includes("assets/icon.png")
+  &&dartMain.includes('مفيش رصيد'));
 
  console.log('\n'+pass+' passed, '+fail+' failed');
  srv.kill();process.exit(fail?1:0);})();
