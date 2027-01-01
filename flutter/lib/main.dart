@@ -15,6 +15,7 @@ Future<void> setLang(String v) async {
   final p = await SharedPreferences.getInstance();
   await p.setString('lang', v);
 }
+
 Widget langButton() => ValueListenableBuilder<String>(
       valueListenable: langNotifier,
       builder: (_, v, __) => TextButton.icon(
@@ -23,7 +24,8 @@ Widget langButton() => ValueListenableBuilder<String>(
         label: Text(v == 'ar' ? 'English' : 'العربية'),
       ),
     );
-const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Account agent (Muse/Instinct)',
+const _en = <String, String>{
+  'Agent صاحب حساب (Muse/Instinct)': 'Account agent (Muse/Instinct)',
   'إرسال': 'Send',
   'إضافة': 'Add',
   'إضافة AI': 'Add AI',
@@ -32,9 +34,11 @@ const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Accou
   'إنشاء حساب': 'Create account',
   'إيميل الشخص': 'Person\'s email',
   'ابحث في كل الرسائل…': 'Search all messages…',
-  'اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد': 'Saved. Close and reopen the app to connect to the new server',
+  'اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد':
+      'Saved. Close and reopen the app to connect to the new server',
   'اختار الـAI اللي في المحادثة': 'Choose the AIs in this conversation',
-  'اسم السر (مفتاح OpenAI، باسورد الموقع…)': 'Secret name (OpenAI key, website password…)',
+  'اسم السر (مفتاح OpenAI، باسورد الموقع…)':
+      'Secret name (OpenAI key, website password…)',
   'اسم المحادثة': 'Conversation name',
   'اسم النموذج (اختياري)': 'Model name (optional)',
   'اعمل محادثة الأول': 'Create a conversation first',
@@ -45,7 +49,8 @@ const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Accou
   'الباسورد': 'Password',
   'الجدولة': 'Schedule',
   'الخزنة': 'Vault',
-  'الخزنة فاضية، ضيف باسورد أو مفتاح API': 'Vault is empty. Add a password or API key',
+  'الخزنة فاضية، ضيف باسورد أو مفتاح API':
+      'Vault is empty. Add a password or API key',
   'الدور (قائد، منفذ، مراجع…)': 'Role (leader, executor, reviewer…)',
   'الرسالة اللي هتتبعت للفريق': 'Message to send to the team',
   'الشاتات': 'Chats',
@@ -65,7 +70,8 @@ const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Accou
   'بيشتغل': 'Working',
   'تجريبي': 'Demo',
   'تسجيل خروج': 'Log out',
-  'تكرار كل كام دقيقة؟ (فاضي = مرة واحدة)': 'Repeat every how many minutes? (empty = once)',
+  'تكرار كل كام دقيقة؟ (فاضي = مرة واحدة)':
+      'Repeat every how many minutes? (empty = once)',
   'تمام': 'OK',
   'تمت المشاركة': 'Shared',
   'توكن': 'Token',
@@ -83,7 +89,8 @@ const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Accou
   'سر': 'Secret',
   'سر جديد في الخزنة': 'New vault secret',
   'ظاهر للفريق كله': 'Visible to whole team',
-  'على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر': 'Same device: http://localhost:8790 — on mobile use the computer IP',
+  'على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر':
+      'Same device: http://localhost:8790 — on mobile use the computer IP',
   'عندي حساب، دخول': 'I have an account, log in',
   'عنوان السيرفر': 'Server address',
   'عنوان المهمة': 'Task title',
@@ -104,7 +111,8 @@ const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Accou
   'مفعّل': 'Enabled',
   'مفيش AI لسه، ضيف أول واحد': 'No AI yet. Add the first one',
   'مفيش طلبات موافقة': 'No approval requests',
-  'مفيش محادثات لسه، اعمل أول محادثة': 'No conversations yet. Create the first one',
+  'مفيش محادثات لسه، اعمل أول محادثة':
+      'No conversations yet. Create the first one',
   'مفيش مهام مجدولة': 'No scheduled tasks',
   'مفيش نتائج': 'No results',
   'من غير مفتاح': 'No key',
@@ -115,7 +123,8 @@ const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Accou
   'مين من الـAI يقدر يستخدمه؟': 'Which AIs can use it?',
   'مين يرد؟': 'Who replies?',
   'مين يشوفه؟': 'Who can see it?',
-  'نفس الجهاز http://localhost:8790 — موبايل على نفس الشبكة حط IP الكمبيوتر، ومحاكي أندرويد 10.0.2.2': 'Same device http://localhost:8790 — phone on same network: use computer IP; Android emulator: 10.0.2.2',
+  'نفس الجهاز http://localhost:8790 — موبايل على نفس الشبكة حط IP الكمبيوتر، ومحاكي أندرويد 10.0.2.2':
+      'Same device http://localhost:8790 — phone on same network: use computer IP; Android emulator: 10.0.2.2',
   'نموذج API (رد فوري)': 'API model (instant reply)',
   'يشوف بس': 'View only',
   'يشوف ويكلم': 'View & chat',
@@ -151,7 +160,8 @@ const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Accou
   'مفيش أعضاء لسه': 'No members yet',
   'دعوة عضو': 'Invite a member',
   'إنشاء كود دعوة': 'Create invite code',
-  'ابعت الكود ده للشخص عشان ينضم': 'Send this code to the person so they can join',
+  'ابعت الكود ده للشخص عشان ينضم':
+      'Send this code to the person so they can join',
   'رابط الدعوة': 'Invite link',
   'عضو': 'Member',
   'ملاحظات المحادثة': 'Conversation notes',
@@ -182,17 +192,247 @@ const _en = <String, String>{  'Agent صاحب حساب (Muse/Instinct)': 'Accou
   'الباسورد الحالي': 'Current password',
   'الباسورد الجديد': 'New password',
   'تأكيد الباسورد الجديد': 'Confirm new password',
-  'الباسورد الجديد مش زي التأكيد': 'New password does not match the confirmation',
+  'الباسورد الجديد مش زي التأكيد':
+      'New password does not match the confirmation',
   'اكتب الباسورد الحالي والجديد': 'Enter your current and new password',
   'اتغير الباسورد': 'Password changed',
   'متأكد إنك عايز تسجل خروج؟': 'Are you sure you want to log out?',
   'أيوه، خروج': 'Yes, log out',
-  '، ': ', '};
+  'المزيد': 'More',
+  'ابحث عن AI… مثال: DeepSeek': 'Search for an AI… e.g. DeepSeek',
+  'المشهورين': 'Popular',
+  'نماذج ومزودين API': 'API models & providers',
+  'وكلاء برمجة': 'Coding agents',
+  'صوت وصورة وفيديو': 'Voice, image & video',
+  'منصات وأتمتة': 'Platforms & automation',
+  'محلي ومخصص': 'Local & custom',
+  'مفتاح أو رسالة ربط': 'API key or connect message',
+  'رسالة ربط': 'Connect message',
+  'API مخصص': 'Custom API',
+  'AI صاحب حساب': 'Account AI',
+  'اختار الـAI اللي عايز تضيفه': 'Choose the AI you want to add',
+  'هنربطه بخطوة واحدة بس': 'We will connect it in just one step',
+  'رجوع': 'Back',
+  'الاسم (اختياري)': 'Name (optional)',
+  'سيبه فاضي وهنسميه باسم الخدمة': 'Leave empty to use the service name',
+  'حط مفتاح API بتاعك هنا': 'Paste your API key here',
+  'المفتاح بيتحفظ مشفر في الخزنة تلقائيًا':
+      'The key is saved encrypted in the vault automatically',
+  'إضافة الـAI': 'Add the AI',
+  'إنشاء وتجهيز رسالة الربط': 'Create & prepare connect message',
+  'هنعمل الـAI ونجهزلك رسالة واحدة. انسخها وابعتها له في الشات بتاعه، وهو هيتصل بالفريق لوحده.':
+      'We will create the AI and prepare one message. Copy it and send it in its chat, and it will connect to the team by itself.',
+  'ازاي تحب تربطه؟': 'How do you want to connect it?',
+  'بمفتاح API': 'With an API key',
+  'برسالة ربط': 'With a connect message',
+  'رد فوري من النموذج مباشرة': 'Instant replies straight from the model',
+  'ابعت رسالة واحدة لحسابك وهو يتصل':
+      'Send one message to your account and it connects',
+  'الربط بحساب ChatGPT بيكون عن طريق Codex. لو عايز تربط حسابك ارجع واختار Codex، وهنا الربط بمفتاح API.':
+      'Connecting a ChatGPT account is done through Codex. To connect your account, go back and choose Codex; here the connection uses an API key.',
+  'متقدم': 'Advanced',
+  'عنوان API الأساسي (اختياري)': 'API base URL (optional)',
+  'رابط الإيقاظ (اختياري)': 'Wake URL (optional)',
+  'أو اختر مفتاح محفوظ في الخزنة': 'Or pick a key saved in the vault',
+  'حط مفتاح API الأول، أو اختر مفتاح من الخزنة في المتقدم':
+      'Enter an API key first, or pick one from the vault under Advanced',
+  'اتضاف': 'Added',
+  'انسخ الرسالة دي وابعتها للـAI في الشات بتاعه':
+      'Copy this message and send it to the AI in its chat',
+  'نسخ رسالة الربط': 'Copy connect message',
+  'مفيش AI بالاسم ده': 'No AI with that name',
+  'جرّب اسم تاني، أو استخدم API مخصص': 'Try another name, or use a custom API',
+  'استخدم API مخصص': 'Use a custom API',
+  'عنوان السيرفر (متقدم)': 'Server address (advanced)',
+  'سجل دخولك عشان تكمل': 'Log in to continue',
+  'اعمل حسابك في ثواني': 'Create your account in seconds',
+  'المهام والخزنة والجدولة وكل حاجة تانية':
+      'Tasks, vault, schedule and everything else',
+  'تابع شغل الفريق': "Track the team's work",
+  'مفاتيح وباسوردات مشفرة': 'Encrypted keys & passwords',
+  'رسائل ومهام في وقتها': 'Messages & tasks on time',
+  'طلبات مستنية موافقتك': 'Requests waiting for your approval',
+  'دور في كل الرسائل': 'Search all messages',
+  'الحساب والسيرفر واللغة': 'Account, server & language',
+  'ابدأ في 3 خطوات': 'Get started in 3 steps',
+  'ضيف AI من القائمة': 'Add an AI from the list',
+  'اربطه بمفتاح API أو رسالة ربط واحدة':
+      'Connect it with an API key or one connect message',
+  'ابدأ شات وكلم فريقك كله في مكان واحد':
+      'Start a chat and talk to your whole team in one place',
+  'مستني الربط': 'Waiting to connect',
+  'محتاج مفتاح': 'Needs a key',
+  'ابحث في الشاتات…': 'Search chats…',
+  'اجتماع فريق': 'Team meeting',
+  'مراجعة وتنفيذ': 'Review & execute',
+  'عصف ذهني': 'Brainstorm',
+  'سؤال سريع': 'Quick question',
+  'قوالب جاهزة': 'Ready templates',
+  'هيرد عليك مباشرة بمفتاح API بتاعك.':
+      'It will reply directly using your API key.',
+  'اختار الطريقة الأسهل ليك.': 'Pick whichever way is easier for you.',
+  'تجريبي للتجربة من غير أي ربط.':
+      'A demo for trying things out, no connection needed.',
+  '، ': ', '
+};
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final p = await SharedPreferences.getInstance();
   langNotifier.value = p.getString('lang') ?? 'ar';
   runApp(const AiTeamApp());
+}
+
+// ألوان الهوية: كريمي دافي، برتقالي أساسي، أخضر مزرق ثانوي
+const kCream = Color(0xFFFFF6EA);
+const kCreamDeep = Color(0xFFFFEEDD);
+const kOrange = Color(0xFFE86A17);
+const kTeal = Color(0xFF0E7C86);
+const kInk = Color(0xFF2E2118);
+const kLine = Color(0xFFF0DFC9);
+
+ThemeData warmTheme() {
+  final scheme = ColorScheme.fromSeed(
+    seedColor: kOrange,
+    brightness: Brightness.light,
+  ).copyWith(
+    primary: kOrange,
+    onPrimary: Colors.white,
+    secondary: kTeal,
+    onSecondary: Colors.white,
+    surface: const Color(0xFFFFFBF4),
+    onSurface: kInk,
+  );
+  final radius = BorderRadius.circular(16);
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: kCream,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: kCream,
+      foregroundColor: kInk,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+    ),
+    cardTheme: CardThemeData(
+      color: Colors.white,
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: kLine),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: OutlineInputBorder(
+          borderRadius: radius, borderSide: const BorderSide(color: kLine)),
+      enabledBorder: OutlineInputBorder(
+          borderRadius: radius, borderSide: const BorderSide(color: kLine)),
+      focusedBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: const BorderSide(color: kOrange, width: 1.6)),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 52),
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(64, 48),
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        side: const BorderSide(color: kLine),
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: kCreamDeep,
+      indicatorColor: const Color(0xFFFFD9B3),
+      height: 68,
+      labelTextStyle: WidgetStateProperty.all(
+          const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+    ),
+    navigationRailTheme: const NavigationRailThemeData(
+      backgroundColor: kCreamDeep,
+      indicatorColor: Color(0xFFFFD9B3),
+    ),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      backgroundColor: kOrange,
+      foregroundColor: Colors.white,
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: const Color(0xFF3A2A1C),
+      contentTextStyle: const TextStyle(color: Colors.white),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    dividerTheme: const DividerThemeData(color: kLine),
+    expansionTileTheme: const ExpansionTileThemeData(
+      shape: Border(),
+      collapsedShape: Border(),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: EdgeInsets.only(bottom: 8),
+    ),
+  );
+}
+
+/// لوجو مرسوم بالكود: فقاعتين شات (برتقالي + أخضر مزرق) ونقط
+class AiTeamLogo extends StatelessWidget {
+  final double size;
+  const AiTeamLogo({super.key, this.size = 64});
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(painter: _LogoPainter()),
+      );
+}
+
+class _LogoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final orange = Paint()..color = kOrange;
+    final teal = Paint()..color = kTeal;
+    final white = Paint()..color = Colors.white;
+    // فقاعة برتقالية كبيرة
+    final big = RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.04, h * 0.08, w * 0.72, h * 0.56),
+        Radius.circular(w * 0.20));
+    canvas.drawRRect(big, orange);
+    final tail1 = Path()
+      ..moveTo(w * 0.22, h * 0.62)
+      ..lineTo(w * 0.18, h * 0.82)
+      ..lineTo(w * 0.42, h * 0.64)
+      ..close();
+    canvas.drawPath(tail1, orange);
+    for (var i = 0; i < 3; i++) {
+      canvas.drawCircle(
+          Offset(w * (0.24 + i * 0.16), h * 0.36), w * 0.055, white);
+    }
+    // فقاعة خضراء مزرقة أصغر فوقها من تحت
+    final small = RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.44, h * 0.46, w * 0.52, h * 0.40),
+        Radius.circular(w * 0.16));
+    canvas.drawRRect(small, teal);
+    final tail2 = Path()
+      ..moveTo(w * 0.78, h * 0.84)
+      ..lineTo(w * 0.84, h * 0.98)
+      ..lineTo(w * 0.62, h * 0.86)
+      ..close();
+    canvas.drawPath(tail2, teal);
+    for (var i = 0; i < 2; i++) {
+      canvas.drawCircle(
+          Offset(w * (0.62 + i * 0.17), h * 0.66), w * 0.045, white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class AiTeamApp extends StatelessWidget {
@@ -201,16 +441,8 @@ class AiTeamApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'AI Team',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          colorSchemeSeed: Colors.deepOrange,
-          brightness: Brightness.light,
-        ),
-        darkTheme: ThemeData(
-          useMaterial3: true,
-          colorSchemeSeed: Colors.deepOrange,
-          brightness: Brightness.dark,
-        ),
+        theme: warmTheme(),
+        themeMode: ThemeMode.light,
         builder: (context, child) => ValueListenableBuilder<String>(
           valueListenable: langNotifier,
           child: child,
@@ -254,18 +486,19 @@ class Api {
     final r = await f;
     final data = r.body.isEmpty ? null : jsonDecode(r.body);
     if (r.statusCode >= 400) {
-      throw Exception(
-          (data is Map && data['error'] != null) ? data['error'] : '${t('خطأ')} ${r.statusCode}');
+      throw Exception((data is Map && data['error'] != null)
+          ? data['error']
+          : '${t('خطأ')} ${r.statusCode}');
     }
     return data;
   }
 
   Future<dynamic> get(String path) =>
       _call(http.get(Uri.parse('$baseUrl$path'), headers: _h));
-  Future<dynamic> post(String path, Map<String, dynamic> body) => _call(
-      http.post(Uri.parse('$baseUrl$path'), headers: _h, body: jsonEncode(body)));
-  Future<dynamic> patch(String path, Map<String, dynamic> body) => _call(
-      http.patch(Uri.parse('$baseUrl$path'), headers: _h, body: jsonEncode(body)));
+  Future<dynamic> post(String path, Map<String, dynamic> body) => _call(http
+      .post(Uri.parse('$baseUrl$path'), headers: _h, body: jsonEncode(body)));
+  Future<dynamic> patch(String path, Map<String, dynamic> body) => _call(http
+      .patch(Uri.parse('$baseUrl$path'), headers: _h, body: jsonEncode(body)));
   Future<dynamic> delete(String path) =>
       _call(http.delete(Uri.parse('$baseUrl$path'), headers: _h));
 
@@ -383,8 +616,15 @@ class _BootPageState extends State<BootPage> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      const Scaffold(body: Center(child: CircularProgressIndicator()));
+  Widget build(BuildContext context) => const Scaffold(
+        body: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            AiTeamLogo(size: 84),
+            SizedBox(height: 20),
+            CircularProgressIndicator(),
+          ]),
+        ),
+      );
 }
 
 class LoginPage extends StatefulWidget {
@@ -401,21 +641,33 @@ class _LoginPageState extends State<LoginPage> {
   bool register = false;
   bool busy = false;
   String? error;
-  void _langChanged() { if (mounted) setState(() {}); }
+  void _langChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
-  void initState() { super.initState(); langNotifier.addListener(_langChanged); }
+  void initState() {
+    super.initState();
+    langNotifier.addListener(_langChanged);
+  }
+
   @override
-  void dispose() { langNotifier.removeListener(_langChanged); super.dispose(); }
+  void dispose() {
+    langNotifier.removeListener(_langChanged);
+    super.dispose();
+  }
 
   Future<void> submit() async {
     setState(() {
       busy = true;
       error = null;
     });
-    api.baseUrl = server.text.trim().replaceAll(RegExp(r'/$'), '');
+    if (server.text.trim().isNotEmpty) {
+      api.baseUrl = server.text.trim().replaceAll(RegExp(r'/$'), '');
+    }
     try {
-      final data = await api.post(
-          register ? '/api/auth/register' : '/api/auth/login', {
+      final data =
+          await api.post(register ? '/api/auth/register' : '/api/auth/login', {
         if (register) 'name': name.text.trim(),
         'email': email.text.trim(),
         'password': password.text,
@@ -443,52 +695,109 @@ class _LoginPageState extends State<LoginPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Align(alignment: AlignmentDirectional.centerEnd, child: langButton()),
-                  const Icon(Icons.groups, size: 64, color: Colors.deepOrange),
-                  const SizedBox(height: 8),
+                  Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: langButton()),
+                  const AiTeamLogo(size: 92),
+                  const SizedBox(height: 12),
                   Text(t('فريق الـAI'),
-                      style: Theme.of(context).textTheme.headlineMedium),
-                  Text(t('كل مساعدينك في شات واحد')),
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  Text(t('كل مساعدينك في شات واحد'),
+                      style: const TextStyle(color: Color(0xFF7A6A5C))),
                   const SizedBox(height: 24),
-                  if (register)
-                    TextField(
-                        controller: name,
-                        decoration: InputDecoration(
-                            labelText: t('الاسم'), border: const OutlineInputBorder())),
-                  if (register) const SizedBox(height: 12),
-                  TextField(
-                      controller: email,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: InputDecoration(
-                          labelText: t('الإيميل'), border: const OutlineInputBorder())),
-                  const SizedBox(height: 12),
-                  TextField(
-                      controller: password,
-                      obscureText: true,
-                      onSubmitted: (_) => submit(),
-                      decoration: InputDecoration(
-                          labelText: t('الباسورد'), border: const OutlineInputBorder())),
-                  const SizedBox(height: 12),
-                  TextField(
-                      controller: server,
-                      decoration: InputDecoration(
-                          labelText: t('عنوان السيرفر'),
-                          helperText:
-                              t('على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر'),
-                          border: const OutlineInputBorder())),
-                  if (error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(error!, style: const TextStyle(color: Colors.red)),
-                  ],
-                  const SizedBox(height: 16),
-                  FilledButton(
-                      onPressed: busy ? null : submit,
-                      child: Text(register ? t('إنشاء حساب') : t('دخول'))),
-                  TextButton(
-                      onPressed: () => setState(() => register = !register),
-                      child: Text(register
-                          ? t('عندي حساب، دخول')
-                          : t('معنديش حساب، إنشاء حساب'))),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                                register
+                                    ? t('اعمل حسابك في ثواني')
+                                    : t('سجل دخولك عشان تكمل'),
+                                style: const TextStyle(
+                                    fontSize: 16, fontWeight: FontWeight.bold)),
+                          ),
+                          const SizedBox(height: 16),
+                          if (register) ...[
+                            TextField(
+                                controller: name,
+                                decoration: InputDecoration(
+                                    labelText: t('الاسم'),
+                                    prefixIcon:
+                                        const Icon(Icons.badge_outlined))),
+                            const SizedBox(height: 12),
+                          ],
+                          TextField(
+                              controller: email,
+                              keyboardType: TextInputType.emailAddress,
+                              autocorrect: false,
+                              decoration: InputDecoration(
+                                  labelText: t('الإيميل'),
+                                  prefixIcon: const Icon(Icons.mail_outline))),
+                          const SizedBox(height: 12),
+                          TextField(
+                              controller: password,
+                              obscureText: true,
+                              onSubmitted: (_) => submit(),
+                              decoration: InputDecoration(
+                                  labelText: t('الباسورد'),
+                                  prefixIcon: const Icon(Icons.lock_outline))),
+                          const SizedBox(height: 4),
+                          ExpansionTile(
+                            title: Text(t('عنوان السيرفر (متقدم)'),
+                                style: const TextStyle(fontSize: 14)),
+                            subtitle: Text(api.baseUrl,
+                                style: const TextStyle(fontSize: 12)),
+                            children: [
+                              TextField(
+                                  controller: server,
+                                  keyboardType: TextInputType.url,
+                                  autocorrect: false,
+                                  decoration: InputDecoration(
+                                      labelText: t('عنوان السيرفر'),
+                                      helperText: t(
+                                          'على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر'))),
+                            ],
+                          ),
+                          if (error != null) ...[
+                            const SizedBox(height: 8),
+                            Text(error!,
+                                style:
+                                    const TextStyle(color: Color(0xFFC75146))),
+                          ],
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                                onPressed: busy ? null : submit,
+                                child: busy
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2))
+                                    : Text(register
+                                        ? t('إنشاء حساب')
+                                        : t('دخول'))),
+                          ),
+                          TextButton(
+                              onPressed: () =>
+                                  setState(() => register = !register),
+                              child: Text(register
+                                  ? t('عندي حساب، دخول')
+                                  : t('معنديش حساب، إنشاء حساب'))),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -511,7 +820,10 @@ class _HomePageState extends State<HomePage> {
   WebSocketChannel? channel;
   final _events = StreamController<Map<String, dynamic>>.broadcast();
 
-  void _langChanged() { if (mounted) setState(() {}); }
+  void _langChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
@@ -527,7 +839,11 @@ class _HomePageState extends State<HomePage> {
         try {
           final e = jsonDecode(raw as String) as Map<String, dynamic>;
           _events.add(e);
-          if (e['type'] == 'presence' || e['type'] == 'message' || e['type'] == 'notification') load();
+          if (e['type'] == 'presence' ||
+              e['type'] == 'message' ||
+              e['type'] == 'notification') {
+            load();
+          }
         } catch (_) {}
       }, onDone: () {
         // إعادة اتصال بعد 5 ثواني
@@ -568,55 +884,97 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      ChatsPage(conversations: conversations, agents: agents, reload: load, events: _events.stream),
+      ChatsPage(
+          conversations: conversations,
+          agents: agents,
+          reload: load,
+          events: _events.stream),
       AgentsPage(agents: agents, reload: load),
-      TasksPage(conversations: conversations, agents: agents),
-      VaultPage(agents: agents),
-      SchedulesPage(conversations: conversations),
-      const ApprovalsPage(),
-      const SearchPage(),
-      SettingsPage(onLogout: () async {
-        final navigator = Navigator.of(context);
-        // خروج فعلي من السيرفر الأول، وبعدين مسح التوكن من الجهاز
-        try {
-          await api.post('/api/auth/logout', {});
-        } catch (_) {}
-        api.token = null;
-        api.user = null;
-        await api.save();
-        if (!mounted) return;
-        navigator.pushReplacement(
-            MaterialPageRoute(builder: (_) => const LoginPage()));
-      }),
+      MorePage(entries: [
+        (
+          Icons.task_alt,
+          t('المهام'),
+          t('تابع شغل الفريق'),
+          TasksPage(conversations: conversations, agents: agents)
+        ),
+        (
+          Icons.lock_outline,
+          t('الخزنة'),
+          t('مفاتيح وباسوردات مشفرة'),
+          VaultPage(agents: agents)
+        ),
+        (
+          Icons.schedule,
+          t('الجدولة'),
+          t('رسائل ومهام في وقتها'),
+          SchedulesPage(conversations: conversations)
+        ),
+        (
+          Icons.verified_outlined,
+          t('الموافقات'),
+          t('طلبات مستنية موافقتك'),
+          const ApprovalsPage()
+        ),
+        (Icons.search, t('بحث'), t('دور في كل الرسائل'), const SearchPage()),
+        (
+          Icons.settings_outlined,
+          t('الإعدادات'),
+          t('الحساب والسيرفر واللغة'),
+          SettingsPage(onLogout: () async {
+            final navigator = Navigator.of(context);
+            // خروج فعلي من السيرفر الأول، وبعدين مسح التوكن من الجهاز
+            try {
+              await api.post('/api/auth/logout', {});
+            } catch (_) {}
+            api.token = null;
+            api.user = null;
+            await api.save();
+            if (!mounted) return;
+            navigator.pushReplacement(
+                MaterialPageRoute(builder: (_) => const LoginPage()));
+          })
+        ),
+      ]),
     ];
     final dests = [
-      (Icons.chat, t('الشاتات')),
-      (Icons.smart_toy, t('الـAI')),
-      (Icons.task_alt, t('المهام')),
-      (Icons.lock, t('الخزنة')),
-      (Icons.schedule, t('الجدولة')),
-      (Icons.verified, t('الموافقات')),
-      (Icons.search, t('بحث')),
-      (Icons.settings, t('الإعدادات')),
+      (Icons.chat_bubble_outline, Icons.chat_bubble, t('الشاتات')),
+      (Icons.smart_toy_outlined, Icons.smart_toy, t('الـAI')),
+      (Icons.more_horiz, Icons.more_horiz, t('المزيد')),
     ];
     final wide = MediaQuery.of(context).size.width >= 800;
+    final userName = '${api.user?['name'] ?? ''}';
     return Scaffold(
       appBar: AppBar(
-        title: Text('${t('فريق الـAI')} — ${api.user?['name'] ?? ''}'),
+        title: Row(mainAxisSize: MainAxisSize.min, children: [
+          const AiTeamLogo(size: 36),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(t('فريق الـAI'),
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.bold)),
+              if (userName.isNotEmpty)
+                Text(userName,
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFF7A6A5C))),
+            ],
+          ),
+        ]),
         actions: [
           IconButton(
             tooltip: t('الإشعارات'),
             icon: Badge(
               isLabelVisible: notifUnread > 0,
               label: Text(notifUnread > 99 ? '99+' : '$notifUnread'),
-              child: const Icon(Icons.notifications),
+              child: const Icon(Icons.notifications_outlined),
             ),
             onPressed: () async {
               await Navigator.push(
                   context,
                   MaterialPageRoute(
-                      builder: (_) =>
-                          NotificationsPage(onChanged: load)));
+                      builder: (_) => NotificationsPage(onChanged: load)));
               load();
             },
           ),
@@ -633,7 +991,9 @@ class _HomePageState extends State<HomePage> {
                 destinations: [
                   for (final d in dests)
                     NavigationRailDestination(
-                        icon: Icon(d.$1), label: Text(d.$2)),
+                        icon: Icon(d.$1),
+                        selectedIcon: Icon(d.$2),
+                        label: Text(d.$3)),
                 ],
               ),
               const VerticalDivider(width: 1),
@@ -647,7 +1007,8 @@ class _HomePageState extends State<HomePage> {
               onDestinationSelected: (i) => setState(() => tab = i),
               destinations: [
                 for (final d in dests)
-                  NavigationDestination(icon: Icon(d.$1), label: d.$2),
+                  NavigationDestination(
+                      icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
               ],
             ),
     );
@@ -655,7 +1016,7 @@ class _HomePageState extends State<HomePage> {
 }
 
 // ---------- الشاتات ----------
-class ChatsPage extends StatelessWidget {
+class ChatsPage extends StatefulWidget {
   final List<dynamic> conversations;
   final List<dynamic> agents;
   final Future<void> Function() reload;
@@ -666,10 +1027,23 @@ class ChatsPage extends StatelessWidget {
       required this.agents,
       required this.reload,
       required this.events});
+  @override
+  State<ChatsPage> createState() => _ChatsPageState();
+}
+
+class _ChatsPageState extends State<ChatsPage> {
+  final _search = TextEditingController();
+  String _query = '';
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<void> _newChat(BuildContext context) async {
     final title = TextEditingController();
     String template = 'mention';
+    String? preset;
     final selected = <int>{};
     final ok = await showDialog<bool>(
       context: context,
@@ -681,13 +1055,45 @@ class ChatsPage extends StatelessWidget {
               TextField(
                   controller: title,
                   decoration: InputDecoration(labelText: t('اسم المحادثة'))),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
+              Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(t('قوالب جاهزة'),
+                      style: const TextStyle(fontWeight: FontWeight.bold))),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final p in [
+                  ('اجتماع فريق', 'leader'),
+                  ('مراجعة وتنفيذ', 'executor_reviewer'),
+                  ('عصف ذهني', 'debate'),
+                  ('الكل يرد', 'all'),
+                  ('سؤال سريع', 'mention'),
+                ])
+                  ChoiceChip(
+                    label: Text(t(p.$1)),
+                    selected: preset == p.$1,
+                    onSelected: (_) => setS(() {
+                      preset = p.$1;
+                      template = p.$2;
+                      title.text = t(p.$1);
+                    }),
+                  ),
+              ]),
+              const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 initialValue: template,
                 decoration: InputDecoration(labelText: t('مين يرد؟')),
                 items: [
-                  for (final tmpl in ['mention', 'leader', 'executor_reviewer', 'all', 'sequential', 'debate'])
-                    DropdownMenuItem(value: tmpl, child: Text(templateAr(tmpl))),
+                  for (final tmpl in [
+                    'mention',
+                    'leader',
+                    'executor_reviewer',
+                    'all',
+                    'sequential',
+                    'debate'
+                  ])
+                    DropdownMenuItem(
+                        value: tmpl, child: Text(templateAr(tmpl))),
                 ],
                 onChanged: (v) => setS(() => template = v ?? 'mention'),
               ),
@@ -695,13 +1101,14 @@ class ChatsPage extends StatelessWidget {
               Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(t('اختار الـAI اللي في المحادثة'))),
-              for (final a in agents)
+              for (final a in widget.agents)
                 CheckboxListTile(
                   dense: true,
                   title: Text('${a['name']} — ${a['role'] ?? ''}'),
                   value: selected.contains(a['id']),
-                  onChanged: (v) => setS(() =>
-                      v == true ? selected.add(a['id']) : selected.remove(a['id'])),
+                  onChanged: (v) => setS(() => v == true
+                      ? selected.add(a['id'])
+                      : selected.remove(a['id'])),
                 ),
             ]),
           ),
@@ -723,7 +1130,7 @@ class ChatsPage extends StatelessWidget {
         'template': template,
         'agent_ids': selected.toList(),
       });
-      await reload();
+      await widget.reload();
     } catch (e) {
       if (context.mounted) snack(context, '$e');
     }
@@ -754,7 +1161,7 @@ class ChatsPage extends StatelessWidget {
     try {
       await api.post('/api/conversations/join',
           {'code': code.text.trim(), 'invite_code': code.text.trim()});
-      await reload();
+      await widget.reload();
       if (context.mounted) snack(context, t('تم الانضمام للمحادثة'));
     } catch (e) {
       if (context.mounted) snack(context, '$e');
@@ -762,77 +1169,137 @@ class ChatsPage extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: OutlinedButton.icon(
-                onPressed: () => _joinByCode(context),
-                icon: const Icon(Icons.group_add),
-                label: Text(t('انضمام بكود')),
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final shown = q.isEmpty
+        ? widget.conversations
+        : widget.conversations
+            .where((cv) => '${cv['title'] ?? ''}'.toLowerCase().contains(q))
+            .toList();
+    return Scaffold(
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _search,
+                onChanged: (v) => setState(() => _query = v),
+                decoration: InputDecoration(
+                  hintText: t('ابحث في الشاتات…'),
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: q.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => setState(() {
+                                _search.clear();
+                                _query = '';
+                              })),
+                  isDense: true,
+                ),
               ),
             ),
-          ),
-          Expanded(
-            child: conversations.isEmpty
-                ? Center(child: Text(t('مفيش محادثات لسه، اعمل أول محادثة')))
-                : RefreshIndicator(
-                    onRefresh: reload,
-                    child: ListView.builder(
-                      itemCount: conversations.length,
-                      itemBuilder: (_, i) {
-                        final cv = conversations[i];
-                        final unread = asInt(cv['unread_count']);
-                        return ListTile(
-                          leading: const CircleAvatar(child: Icon(Icons.group)),
-                          title: Text(cv['title'] ?? t('محادثة'),
-                              style: unread > 0
-                                  ? const TextStyle(fontWeight: FontWeight.bold)
-                                  : null),
-                          subtitle: Text(templateAr(cv['template'])),
-                          trailing: unread > 0
-                              ? Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                      unread > 99 ? '99+' : '$unread',
-                                      style: TextStyle(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onPrimary,
-                                          fontWeight: FontWeight.bold)),
-                                )
-                              : null,
-                          onTap: () async {
-                            await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                    builder: (_) => ChatPage(
-                                        conversation: cv,
-                                        agents: agents,
-                                        events: events)));
-                            reload();
-                          },
-                        );
-                      },
-                    ),
-                  ),
-          ),
-        ]),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _newChat(context),
-          icon: const Icon(Icons.add),
-          label: Text(t('محادثة')),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: () => _joinByCode(context),
+              icon: const Icon(Icons.group_add),
+              label: Text(t('انضمام بكود')),
+            ),
+          ]),
         ),
-      );
+        Expanded(
+          child: widget.conversations.isEmpty
+              ? ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    const SizedBox(height: 16),
+                    const Center(child: AiTeamLogo(size: 88)),
+                    const SizedBox(height: 16),
+                    Center(
+                      child: Text(t('مفيش محادثات لسه، اعمل أول محادثة'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(fontWeight: FontWeight.bold)),
+                    ),
+                    const SizedBox(height: 20),
+                    if (widget.agents.isEmpty) ...[
+                      const OnboardingSteps(),
+                      const SizedBox(height: 20),
+                    ],
+                    FilledButton.icon(
+                      onPressed: () => _newChat(context),
+                      icon: const Icon(Icons.add),
+                      label: Text(t('محادثة جديدة')),
+                    ),
+                  ],
+                )
+              : shown.isEmpty
+                  ? Center(child: Text(t('مفيش نتائج')))
+                  : RefreshIndicator(
+                      onRefresh: widget.reload,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.only(top: 6, bottom: 88),
+                        itemCount: shown.length,
+                        itemBuilder: (_, i) {
+                          final cv = shown[i];
+                          final unread = asInt(cv['unread_count']);
+                          return Card(
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 6),
+                              leading: CircleAvatar(
+                                backgroundColor: kTeal.withValues(alpha: 0.13),
+                                child: const Icon(Icons.forum_outlined,
+                                    color: kTeal),
+                              ),
+                              title: Text(cv['title'] ?? t('محادثة'),
+                                  style: TextStyle(
+                                      fontWeight: unread > 0
+                                          ? FontWeight.bold
+                                          : FontWeight.w600)),
+                              subtitle: Text(templateAr(cv['template'])),
+                              trailing: unread > 0
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: kOrange,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                          unread > 99 ? '99+' : '$unread',
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold)),
+                                    )
+                                  : null,
+                              onTap: () async {
+                                await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                        builder: (_) => ChatPage(
+                                            conversation: cv,
+                                            agents: widget.agents,
+                                            events: widget.events)));
+                                widget.reload();
+                              },
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+        ),
+      ]),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _newChat(context),
+        icon: const Icon(Icons.add),
+        label: Text(t('محادثة')),
+      ),
+    );
+  }
 }
 
 class ChatPage extends StatefulWidget {
@@ -858,7 +1325,10 @@ class _ChatPageState extends State<ChatPage> {
 
   int get convId => widget.conversation['id'];
 
-  void _langChanged() { if (mounted) setState(() {}); }
+  void _langChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
@@ -939,8 +1409,7 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) snack(context, '$e');
     }
     if (!mounted) return;
-    String inviteCode =
-        firstText(widget.conversation, ['invite_code', 'code']);
+    String inviteCode = firstText(widget.conversation, ['invite_code', 'code']);
     String inviteLink = '';
     showDialog(
       context: context,
@@ -959,16 +1428,11 @@ class _ChatPageState extends State<ChatPage> {
                       dense: true,
                       leading: const CircleAvatar(child: Icon(Icons.person)),
                       title: Text(member is Map
-                          ? firstText(member, [
-                              'name',
-                              'user_name',
-                              'member_name',
-                              'email'
-                            ])
+                          ? firstText(member,
+                              ['name', 'user_name', 'member_name', 'email'])
                           : '$member'),
                       subtitle: Text(member is Map
-                          ? firstText(member,
-                              ['email', 'role', 'permission'])
+                          ? firstText(member, ['email', 'role', 'permission'])
                           : ''),
                     ),
                 const Divider(),
@@ -998,10 +1462,9 @@ class _ChatPageState extends State<ChatPage> {
                             firstText(data, ['invite_link', 'link', 'url']);
                         final nested = data['invite'];
                         if (inviteCode.isEmpty && nested is Map) {
-                          inviteCode = firstText(
-                              nested, ['invite_code', 'code']);
-                          inviteLink =
-                              firstText(nested, ['link', 'url']);
+                          inviteCode =
+                              firstText(nested, ['invite_code', 'code']);
+                          inviteLink = firstText(nested, ['link', 'url']);
                         }
                       }
                       setS(() {});
@@ -1092,8 +1555,8 @@ class _ChatPageState extends State<ChatPage> {
                                     await api
                                         .delete('/api/notes/${note['id']}');
                                   }
-                                  final data = await api.get(
-                                      '/api/conversations/$convId/notes');
+                                  final data = await api
+                                      .get('/api/conversations/$convId/notes');
                                   setS(() => notes = asList(data, ['notes']));
                                 } catch (e) {
                                   if (c.mounted) snack(c, '$e');
@@ -1115,8 +1578,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: Text(t('إلغاء'))),
+                onPressed: () => Navigator.pop(c), child: Text(t('إلغاء'))),
             FilledButton(
               onPressed: () async {
                 final value = noteInput.text.trim();
@@ -1169,8 +1631,8 @@ class _ChatPageState extends State<ChatPage> {
                         dense: true,
                         leading: const Icon(Icons.insert_drive_file),
                         title: Text(file is Map
-                            ? firstText(file,
-                                ['name', 'filename', 'original_name'])
+                            ? firstText(
+                                file, ['name', 'filename', 'original_name'])
                             : '$file'),
                         subtitle: Text(file is Map
                             ? firstText(
@@ -1179,7 +1641,9 @@ class _ChatPageState extends State<ChatPage> {
                         trailing: const Icon(Icons.download),
                         onTap: () {
                           Navigator.pop(c);
-                          if (file is Map) _downloadFile(Map<dynamic, dynamic>.from(file));
+                          if (file is Map) {
+                            _downloadFile(Map<dynamic, dynamic>.from(file));
+                          }
                         },
                       ),
                   ]),
@@ -1197,8 +1661,7 @@ class _ChatPageState extends State<ChatPage> {
     final rawUrl = firstText(file, ['download_url', 'url', 'path']);
     final url = api.absoluteUrl(
         rawUrl.isNotEmpty ? rawUrl : '/api/files/${file['id']}/download');
-    final fileName =
-        firstText(file, ['name', 'filename', 'original_name']);
+    final fileName = firstText(file, ['name', 'filename', 'original_name']);
     String info = '';
     String preview = '';
     if (!mounted) return;
@@ -1260,8 +1723,7 @@ class _ChatPageState extends State<ChatPage> {
               label: Text(t('تنزيل')),
             ),
             TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: Text(t('إلغاء'))),
+                onPressed: () => Navigator.pop(c), child: Text(t('إلغاء'))),
           ],
         ),
       ),
@@ -1322,7 +1784,8 @@ class _ChatPageState extends State<ChatPage> {
               }
               final m = messages[i];
               final mine = m['sender_type'] == 'user';
-              return _bubble(context, m['sender_name'] ?? '', m['text'] ?? '', mine,
+              return _bubble(
+                  context, m['sender_name'] ?? '', m['text'] ?? '', mine,
                   system: m['sender_type'] == 'system');
             },
           ),
@@ -1397,8 +1860,9 @@ class _ChatPageState extends State<ChatPage> {
       {bool system = false}) {
     final cs = Theme.of(context).colorScheme;
     return Align(
-      alignment:
-          mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+      alignment: mine
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.all(10),
@@ -1414,7 +1878,8 @@ class _ChatPageState extends State<ChatPage> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
           const SizedBox(height: 2),
           SelectableText(text),
         ]),
@@ -1424,133 +1889,879 @@ class _ChatPageState extends State<ChatPage> {
 }
 
 // ---------- الـAI ----------
+// ---------- كتالوج خدمات الـAI (قائمة محلية، المشهورين الأول) ----------
+// كل عنصر: [id, الاسم, الطريقة api|bridge|both|demo, الفئة, أسماء بحث بديلة]
+const _catalogRaw = <List<String>>[
+  // المشهورين
+  ['muse', 'Muse', 'bridge', 'popular'],
+  ['claude', 'Claude', 'both', 'popular', 'anthropic'],
+  ['chatgpt', 'ChatGPT', 'api', 'popular', 'openai gpt'],
+  ['codex', 'Codex', 'bridge', 'popular', 'openai'],
+  ['gemini', 'Gemini', 'both', 'popular', 'google'],
+  ['instinct', 'Instinct', 'bridge', 'popular'],
+  ['grok', 'Grok', 'both', 'popular', 'xai x'],
+  ['manus', 'Manus', 'bridge', 'popular'],
+  ['kimi', 'Kimi', 'both', 'popular', 'moonshot'],
+  ['qwen', 'Qwen', 'both', 'popular', 'alibaba'],
+  ['cursor', 'Cursor', 'bridge', 'popular'],
+  ['copilot', 'Copilot', 'bridge', 'popular', 'microsoft github'],
+  ['openclaw', 'OpenClaw', 'bridge', 'popular'],
+  ['perplexity', 'Perplexity', 'both', 'popular'],
+  ['deepseek', 'DeepSeek', 'both', 'popular'],
+  ['custom_api', 'API مخصص', 'api', 'popular', 'custom openai compatible'],
+  ['bridge', 'AI صاحب حساب', 'bridge', 'popular', 'account agent'],
+  ['demo', 'تجريبي', 'demo', 'popular', 'demo test'],
+  // نماذج ومزودين API
+  ['mistral', 'Mistral', 'api', 'api'],
+  ['cohere', 'Cohere', 'api', 'api'],
+  ['together', 'Together AI', 'api', 'api'],
+  ['fireworks', 'Fireworks AI', 'api', 'api'],
+  ['openrouter', 'OpenRouter', 'api', 'api'],
+  ['huggingface', 'Hugging Face', 'api', 'api', 'hf huggingface'],
+  ['replicate', 'Replicate', 'api', 'api'],
+  ['groq', 'Groq', 'api', 'api'],
+  ['cerebras', 'Cerebras', 'api', 'api'],
+  ['sambanova', 'SambaNova', 'api', 'api'],
+  ['siliconflow', 'SiliconFlow', 'api', 'api'],
+  ['novita', 'Novita AI', 'api', 'api'],
+  ['hyperbolic', 'Hyperbolic', 'api', 'api'],
+  ['ai21', 'AI21', 'api', 'api'],
+  ['reka', 'Reka', 'api', 'api'],
+  ['writer', 'Writer', 'api', 'api'],
+  ['meta_llama', 'Meta Llama', 'api', 'api', 'llama meta'],
+  ['azure_openai', 'Microsoft Azure AI', 'api', 'api', 'azure openai microsoft'],
+  ['bedrock', 'Amazon Bedrock', 'api', 'api', 'aws amazon'],
+  ['watsonx', 'IBM watsonx', 'api', 'api', 'ibm'],
+  [
+    'cloudflare_workers_ai',
+    'Cloudflare Workers AI',
+    'api',
+    'api',
+    'cloudflare'
+  ],
+  ['nvidia_nim', 'NVIDIA NIM', 'api', 'api', 'nvidia'],
+  ['glm', 'GLM (Zhipu)', 'both', 'api', 'zhipu chatglm'],
+  ['minimax', 'MiniMax', 'api', 'api'],
+  ['yi', 'Yi (01.AI)', 'api', 'api'],
+  ['doubao', 'Doubao', 'api', 'api', 'bytedance'],
+  ['hunyuan', 'Hunyuan', 'api', 'api', 'tencent'],
+  ['ernie', 'ERNIE', 'api', 'api', 'baidu'],
+  ['spark', 'iFlytek Spark', 'api', 'api', 'iflytek'],
+  ['stepfun', 'StepFun', 'api', 'api'],
+  ['baichuan', 'Baichuan', 'api', 'api'],
+  ['sensenova', 'SenseNova', 'api', 'api'],
+  ['internlm', 'InternLM', 'api', 'api'],
+  ['skywork', 'Skywork', 'api', 'api'],
+  ['aleph_alpha', 'Aleph Alpha', 'api', 'api'],
+  ['voyage', 'Voyage AI', 'api', 'api'],
+  ['jina', 'Jina AI', 'api', 'api'],
+  ['baseten', 'Baseten', 'api', 'api'],
+  ['modal', 'Modal', 'api', 'api'],
+  ['fal', 'fal.ai', 'api', 'api'],
+  ['poe', 'Poe', 'both', 'api', 'quora'],
+  ['character_ai', 'Character.AI', 'bridge', 'api'],
+  ['pi', 'Pi', 'bridge', 'api', 'inflection'],
+  // وكلاء برمجة
+  ['openhands', 'OpenHands', 'bridge', 'coding'],
+  ['devin', 'Devin', 'bridge', 'coding'],
+  ['replit_agent', 'Replit Agent', 'bridge', 'coding', 'replit'],
+  ['windsurf', 'Windsurf', 'bridge', 'coding', 'codeium'],
+  ['continue', 'Continue', 'bridge', 'coding'],
+  ['aider', 'Aider', 'bridge', 'coding'],
+  ['cline', 'Cline', 'bridge', 'coding'],
+  ['roo_code', 'Roo Code', 'bridge', 'coding'],
+  ['trae', 'Trae', 'bridge', 'coding'],
+  ['kiro', 'Kiro', 'bridge', 'coding', 'aws'],
+  ['antigravity', 'Antigravity', 'bridge', 'coding', 'google'],
+  ['hermes', 'Hermes', 'bridge', 'coding'],
+  ['opencode', 'OpenCode', 'bridge', 'coding'],
+  ['lovable', 'Lovable', 'bridge', 'coding'],
+  ['bolt', 'Bolt', 'bridge', 'coding', 'stackblitz'],
+  ['v0', 'v0', 'bridge', 'coding', 'vercel'],
+  ['jules', 'Jules', 'bridge', 'coding', 'google'],
+  ['cody', 'Cody', 'bridge', 'coding', 'sourcegraph'],
+  ['tabnine', 'Tabnine', 'both', 'coding'],
+  ['amazon_q', 'Amazon Q', 'bridge', 'coding', 'aws'],
+  ['browser_use', 'Browser Use', 'bridge', 'coding'],
+  ['crewai', 'CrewAI', 'bridge', 'coding'],
+  ['autogen', 'AutoGen', 'bridge', 'coding', 'microsoft'],
+  ['langgraph', 'LangGraph', 'bridge', 'coding', 'langchain'],
+  ['letta', 'Letta', 'bridge', 'coding'],
+  // صوت وصورة وفيديو
+  ['stability', 'Stability AI', 'api', 'media', 'stable diffusion'],
+  ['runway', 'Runway', 'api', 'media'],
+  ['elevenlabs', 'ElevenLabs', 'api', 'media', 'voice'],
+  ['deepgram', 'Deepgram', 'api', 'media', 'voice'],
+  ['assemblyai', 'AssemblyAI', 'api', 'media', 'voice'],
+  ['midjourney', 'Midjourney', 'bridge', 'media'],
+  ['ideogram', 'Ideogram', 'api', 'media'],
+  ['leonardo', 'Leonardo AI', 'api', 'media'],
+  ['black_forest', 'Black Forest Labs', 'api', 'media', 'flux'],
+  ['luma', 'Luma AI', 'api', 'media'],
+  ['pika', 'Pika', 'both', 'media'],
+  ['kling', 'Kling AI', 'api', 'media'],
+  ['hailuo', 'Hailuo AI', 'api', 'media', 'minimax'],
+  ['heygen', 'HeyGen', 'api', 'media'],
+  ['synthesia', 'Synthesia', 'bridge', 'media'],
+  ['suno', 'Suno', 'bridge', 'media', 'music'],
+  ['udio', 'Udio', 'bridge', 'media', 'music'],
+  ['cartesia', 'Cartesia', 'api', 'media', 'voice'],
+  ['playht', 'PlayHT', 'api', 'media', 'voice'],
+  ['murf', 'Murf AI', 'api', 'media', 'voice'],
+  ['descript', 'Descript', 'bridge', 'media'],
+  // منصات وأتمتة
+  ['genspark', 'Genspark', 'bridge', 'platform'],
+  ['lindy', 'Lindy', 'bridge', 'platform'],
+  ['dify', 'Dify', 'both', 'platform'],
+  ['flowise', 'Flowise', 'both', 'platform'],
+  ['n8n', 'n8n', 'both', 'platform'],
+  ['botpress', 'Botpress', 'both', 'platform'],
+  ['make', 'Make', 'both', 'platform', 'integromat'],
+  ['zapier_agents', 'Zapier', 'both', 'platform'],
+  ['voiceflow', 'Voiceflow', 'both', 'platform'],
+  ['landbot', 'Landbot', 'both', 'platform'],
+  ['manychat', 'ManyChat', 'both', 'platform'],
+  ['fin', 'Fin (Intercom)', 'bridge', 'platform', 'intercom'],
+  ['ada', 'Ada', 'bridge', 'platform'],
+  ['sierra', 'Sierra', 'bridge', 'platform'],
+  ['decagon', 'Decagon', 'bridge', 'platform'],
+  ['relevance_ai', 'Relevance AI', 'both', 'platform'],
+  ['stack_ai', 'Stack AI', 'both', 'platform'],
+  ['wordware', 'Wordware', 'both', 'platform'],
+  ['agentgpt', 'AgentGPT', 'bridge', 'platform'],
+  // محلي ومخصص
+  ['ollama', 'Ollama', 'api', 'local'],
+  ['lm_studio', 'LM Studio', 'api', 'local'],
+  ['jan', 'Jan', 'api', 'local'],
+  ['llama_cpp', 'llama.cpp', 'api', 'local'],
+  ['vllm', 'vLLM', 'api', 'local'],
+  ['localai', 'LocalAI', 'api', 'local'],
+  ['gpt4all', 'GPT4All', 'api', 'local'],
+];
+
+const _palette = <Color>[
+  Color(0xFFE86A17),
+  Color(0xFF0E7C86),
+  Color(0xFF7C5CBF),
+  Color(0xFF2E9E5B),
+  Color(0xFFD64570),
+  Color(0xFF3E7CB1),
+  Color(0xFFB7791F),
+  Color(0xFF5B8C5A),
+  Color(0xFF9C6644),
+  Color(0xFF4361EE),
+  Color(0xFFC75146),
+  Color(0xFF2A9D8F),
+];
+
+class AiService {
+  final String id;
+  final String name;
+  final String mode; // api | bridge | both | demo
+  final String category;
+  final String aliases;
+  final Color color;
+  const AiService(
+      this.id, this.name, this.mode, this.category, this.aliases, this.color);
+  String get displayName => t(name);
+  String get provider => id == 'chatgpt' ? 'openai' : id;
+  String get letter {
+    final parts = displayName.split(' ').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) return parts[0][0].toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
+  String get modeLabel => switch (mode) {
+        'api' => t('مفتاح API'),
+        'bridge' => t('رسالة ربط'),
+        'both' => t('مفتاح أو رسالة ربط'),
+        _ => t('تجريبي'),
+      };
+}
+
+final aiCatalog = <AiService>[
+  for (var i = 0; i < _catalogRaw.length; i++)
+    AiService(
+      _catalogRaw[i][0],
+      _catalogRaw[i][1],
+      _catalogRaw[i][2],
+      _catalogRaw[i][3],
+      _catalogRaw[i].length > 4 ? _catalogRaw[i][4] : '',
+      _palette[i % _palette.length],
+    ),
+];
+
+const _categoryOrder = [
+  'popular',
+  'api',
+  'coding',
+  'media',
+  'platform',
+  'local'
+];
+String categoryLabel(String c) => switch (c) {
+      'popular' => t('المشهورين'),
+      'api' => t('نماذج ومزودين API'),
+      'coding' => t('وكلاء برمجة'),
+      'media' => t('صوت وصورة وفيديو'),
+      'platform' => t('منصات وأتمتة'),
+      _ => t('محلي ومخصص'),
+    };
+
+AiService? serviceById(String? id) {
+  for (final s in aiCatalog) {
+    if (s.id == id) return s;
+  }
+  return null;
+}
+
+Widget serviceAvatar(AiService s, {double radius = 24}) => CircleAvatar(
+      radius: radius,
+      backgroundColor: s.color.withValues(alpha: 0.14),
+      child: Text(s.letter,
+          style: TextStyle(
+              color: s.color,
+              fontWeight: FontWeight.bold,
+              fontSize: radius * 0.72)),
+    );
+
+/// حالة اتصال واضحة للـAI
+(String, Color) agentStatus(Map<dynamic, dynamic> a) {
+  final status = a['status']?.toString();
+  if (status == 'online') return (t('متصل'), const Color(0xFF2E9E5B));
+  if (status == 'busy') return (t('بيشتغل'), kOrange);
+  final type = a['type']?.toString();
+  if (type == 'demo') return (t('تجريبي'), kTeal);
+  if (type == 'bridge') return (t('مستني الربط'), const Color(0xFFB7791F));
+  if (type == 'api') {
+    final knowsKey = a.containsKey('secret_id') ||
+        a.containsKey('has_key') ||
+        a.containsKey('has_api_key');
+    final hasKey = a['secret_id'] != null ||
+        truthy(a['has_key']) ||
+        truthy(a['has_api_key']);
+    if (knowsKey && !hasKey) return (t('محتاج مفتاح'), const Color(0xFFC75146));
+  }
+  return (t('غير متصل'), Colors.grey);
+}
+
+/// خطوات البداية الثلاث
+class OnboardingSteps extends StatelessWidget {
+  const OnboardingSteps({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final steps = [
+      t('ضيف AI من القائمة'),
+      t('اربطه بمفتاح API أو رسالة ربط واحدة'),
+      t('ابدأ شات وكلم فريقك كله في مكان واحد'),
+    ];
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(t('ابدأ في 3 خطوات'),
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 14),
+            for (var i = 0; i < steps.length; i++)
+              Padding(
+                padding:
+                    EdgeInsets.only(bottom: i == steps.length - 1 ? 0 : 12),
+                child: Row(children: [
+                  CircleAvatar(
+                    radius: 15,
+                    backgroundColor: i == 1 ? kTeal : kOrange,
+                    child: Text('${i + 1}',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                      child:
+                          Text(steps[i], style: const TextStyle(fontSize: 15))),
+                ]),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- إضافة AI: اختار خدمة، خطوة واحدة، خلاص ----------
+class AddAiPage extends StatefulWidget {
+  final Future<void> Function() reload;
+  const AddAiPage({super.key, required this.reload});
+  @override
+  State<AddAiPage> createState() => _AddAiPageState();
+}
+
+class _AddAiPageState extends State<AddAiPage> {
+  final search = TextEditingController();
+  final name = TextEditingController();
+  final apiKey = TextEditingController();
+  final role = TextEditingController();
+  final model = TextEditingController();
+  final baseUrl = TextEditingController();
+  final wakeUrl = TextEditingController();
+  AiService? selected;
+  String method = 'bridge'; // لما الخدمة تدعم الطريقتين
+  String visibility = 'private';
+  int? secretId;
+  List<dynamic> secrets = [];
+  bool busy = false;
+  String? error;
+  String? connectMessage;
+  String createdName = '';
+
+  void _langChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    langNotifier.addListener(_langChanged);
+    _loadSecrets();
+  }
+
+  Future<void> _loadSecrets() async {
+    try {
+      final data = await api.get('/api/vault');
+      if (mounted) setState(() => secrets = asList(data, ['secrets']));
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    langNotifier.removeListener(_langChanged);
+    for (final c in [search, name, apiKey, role, model, baseUrl, wakeUrl]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  bool get _useApi =>
+      selected != null &&
+      (selected!.mode == 'api' ||
+          (selected!.mode == 'both' && method == 'api'));
+
+  void _pick(AiService s) => setState(() {
+        selected = s;
+        method = 'bridge';
+        error = null;
+      });
+
+  Future<void> _create() async {
+    final s = selected!;
+    final type = s.mode == 'demo' ? 'demo' : (_useApi ? 'api' : 'bridge');
+    if (type == 'api' &&
+        apiKey.text.trim().isEmpty &&
+        secretId == null &&
+        baseUrl.text.trim().isEmpty) {
+      setState(() =>
+          error = t('حط مفتاح API الأول، أو اختر مفتاح من الخزنة في المتقدم'));
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final displayName =
+        name.text.trim().isEmpty ? s.displayName : name.text.trim();
+    try {
+      final a = await api.post('/api/agents', {
+        'service': s.id,
+        'name': displayName,
+        'type': type,
+        if (type == 'api') 'provider': s.provider,
+        if (role.text.trim().isNotEmpty) 'role': role.text.trim(),
+        if (type == 'api' && model.text.trim().isNotEmpty)
+          'model': model.text.trim(),
+        if (type == 'api' && baseUrl.text.trim().isNotEmpty)
+          'base_url': baseUrl.text.trim(),
+        if (type == 'api' && apiKey.text.trim().isNotEmpty)
+          'api_key': apiKey.text.trim(),
+        if (type == 'api' && secretId != null && apiKey.text.trim().isEmpty)
+          'secret_id': secretId,
+        if (type == 'bridge' && wakeUrl.text.trim().isNotEmpty)
+          'wake_url': wakeUrl.text.trim(),
+        'visibility': visibility,
+      });
+      await widget.reload();
+      if (!mounted) return;
+      String msg = '';
+      if (a is Map) {
+        msg = firstText(a, ['connect_message', 'connectMessage']);
+        if (msg.isEmpty && a['agent'] is Map) {
+          msg = firstText(
+              a['agent'] as Map, ['connect_message', 'connectMessage']);
+        }
+      }
+      if (type == 'bridge' && msg.isNotEmpty) {
+        setState(() {
+          connectMessage = msg;
+          createdName = displayName;
+        });
+      } else {
+        snack(context, '${t('اتضاف')} $displayName');
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget _card(AiService s) => Card(
+        margin: EdgeInsets.zero,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => _pick(s),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                serviceAvatar(s, radius: 26),
+                const SizedBox(height: 10),
+                Text(s.displayName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(height: 4),
+                Text(s.modeLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: s.color,
+                        fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _grid(List<AiService> items) => LayoutBuilder(
+        builder: (context, box) {
+          final cols = box.maxWidth > 720 ? 4 : (box.maxWidth > 460 ? 3 : 2);
+          return GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: cols,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 1.02,
+            ),
+            itemCount: items.length,
+            itemBuilder: (_, i) => _card(items[i]),
+          );
+        },
+      );
+
+  Widget _picker() {
+    final q = search.text.trim().toLowerCase();
+    final results = q.isEmpty
+        ? <AiService>[]
+        : aiCatalog.where((s) {
+            final hay =
+                '${s.name} ${s.displayName} ${s.id} ${s.aliases} ${categoryLabel(s.category)}'
+                    .toLowerCase();
+            return hay.contains(q);
+          }).toList();
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(t('اختار الـAI اللي عايز تضيفه'),
+            style: Theme.of(context)
+                .textTheme
+                .titleLarge
+                ?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text(t('هنربطه بخطوة واحدة بس'),
+            style: const TextStyle(color: Color(0xFF7A6A5C))),
+        const SizedBox(height: 16),
+        TextField(
+          controller: search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: t('ابحث عن AI… مثال: DeepSeek'),
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: q.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => search.clear())),
+          ),
+        ),
+        const SizedBox(height: 20),
+        if (q.isNotEmpty) ...[
+          if (results.isEmpty) ...[
+            const SizedBox(height: 24),
+            const Center(child: AiTeamLogo(size: 72)),
+            const SizedBox(height: 16),
+            Center(
+                child: Text(t('مفيش AI بالاسم ده'),
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.bold))),
+            const SizedBox(height: 6),
+            Center(child: Text(t('جرّب اسم تاني، أو استخدم API مخصص'))),
+            const SizedBox(height: 18),
+            Center(
+              child: FilledButton.icon(
+                onPressed: () => _pick(serviceById('custom_api')!),
+                icon: const Icon(Icons.key),
+                label: Text(t('استخدم API مخصص')),
+              ),
+            ),
+          ] else
+            _grid(results),
+        ] else
+          for (final cat in _categoryOrder) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10, top: 6),
+              child: Text(categoryLabel(cat),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            _grid(aiCatalog.where((s) => s.category == cat).toList()),
+            const SizedBox(height: 18),
+          ],
+      ],
+    );
+  }
+
+  Widget _connectDone() => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const SizedBox(height: 12),
+          const Center(child: AiTeamLogo(size: 84)),
+          const SizedBox(height: 16),
+          Center(
+            child: Text('${t('اتضاف')} $createdName',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.bold)),
+          ),
+          const SizedBox(height: 8),
+          Center(
+              child: Text(t('انسخ الرسالة دي وابعتها للـAI في الشات بتاعه'),
+                  textAlign: TextAlign.center)),
+          const SizedBox(height: 20),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SelectableText(connectMessage!,
+                  style: const TextStyle(fontSize: 14, height: 1.5)),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => copyText(context, connectMessage!),
+            icon: const Icon(Icons.copy),
+            label: Text(t('نسخ رسالة الربط')),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(t('خلصت')),
+          ),
+        ],
+      );
+
+  Widget _step(AiService s) {
+    final isDemo = s.mode == 'demo';
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(children: [
+              serviceAvatar(s, radius: 30),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.displayName,
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 2),
+                    Text(
+                      isDemo
+                          ? t('تجريبي للتجربة من غير أي ربط.')
+                          : s.mode == 'both'
+                              ? t('اختار الطريقة الأسهل ليك.')
+                              : _useApi
+                                  ? t('هيرد عليك مباشرة بمفتاح API بتاعك.')
+                                  : t('هنعمل الـAI ونجهزلك رسالة واحدة. انسخها وابعتها له في الشات بتاعه، وهو هيتصل بالفريق لوحده.'),
+                      style: const TextStyle(color: Color(0xFF7A6A5C)),
+                    ),
+                  ],
+                ),
+              ),
+            ]),
+          ),
+        ),
+        if (s.id == 'chatgpt') ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE6F4F5),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(children: [
+              const Icon(Icons.info_outline, color: kTeal),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Text(t(
+                      'الربط بحساب ChatGPT بيكون عن طريق Codex. لو عايز تربط حسابك ارجع واختار Codex، وهنا الربط بمفتاح API.'))),
+            ]),
+          ),
+        ],
+        const SizedBox(height: 20),
+        if (s.mode == 'both') ...[
+          Text(t('ازاي تحب تربطه؟'),
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          SegmentedButton<String>(
+            segments: [
+              ButtonSegment(
+                  value: 'bridge',
+                  icon: const Icon(Icons.link),
+                  label: Text(t('برسالة ربط'))),
+              ButtonSegment(
+                  value: 'api',
+                  icon: const Icon(Icons.key),
+                  label: Text(t('بمفتاح API'))),
+            ],
+            selected: {method},
+            onSelectionChanged: (v) => setState(() => method = v.first),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            method == 'api'
+                ? t('رد فوري من النموذج مباشرة')
+                : t('ابعت رسالة واحدة لحسابك وهو يتصل'),
+            style: const TextStyle(color: Color(0xFF7A6A5C)),
+          ),
+          const SizedBox(height: 20),
+        ],
+        if (_useApi) ...[
+          TextField(
+            controller: apiKey,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              labelText: t('مفتاح API'),
+              hintText: t('حط مفتاح API بتاعك هنا'),
+              helperText: t('المفتاح بيتحفظ مشفر في الخزنة تلقائيًا'),
+              prefixIcon: const Icon(Icons.key),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        TextField(
+          controller: name,
+          decoration: InputDecoration(
+            labelText: t('الاسم (اختياري)'),
+            helperText: t('سيبه فاضي وهنسميه باسم الخدمة'),
+            prefixIcon: const Icon(Icons.badge_outlined),
+          ),
+        ),
+        const SizedBox(height: 8),
+        ExpansionTile(
+          title: Text(t('متقدم'),
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+          children: [
+            TextField(
+              controller: role,
+              decoration:
+                  InputDecoration(labelText: t('الدور (قائد، منفذ، مراجع…)')),
+            ),
+            const SizedBox(height: 12),
+            if (_useApi) ...[
+              TextField(
+                controller: model,
+                decoration:
+                    InputDecoration(labelText: t('اسم النموذج (اختياري)')),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: baseUrl,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                    labelText: t('عنوان API الأساسي (اختياري)')),
+              ),
+              const SizedBox(height: 12),
+              if (secrets.isNotEmpty) ...[
+                DropdownButtonFormField<int?>(
+                  initialValue: secretId,
+                  decoration: InputDecoration(
+                      labelText: t('أو اختر مفتاح محفوظ في الخزنة')),
+                  items: [
+                    DropdownMenuItem(
+                        value: null, child: Text(t('من غير مفتاح'))),
+                    for (final sec in secrets)
+                      if (sec is Map)
+                        DropdownMenuItem(
+                            value: asInt(sec['id']),
+                            child: Text('${sec['name'] ?? ''}')),
+                  ],
+                  onChanged: (v) => setState(() => secretId = v),
+                ),
+                const SizedBox(height: 12),
+              ],
+            ],
+            if (!_useApi && !isDemo) ...[
+              TextField(
+                controller: wakeUrl,
+                keyboardType: TextInputType.url,
+                decoration:
+                    InputDecoration(labelText: t('رابط الإيقاظ (اختياري)')),
+              ),
+              const SizedBox(height: 12),
+            ],
+            DropdownButtonFormField<String>(
+              initialValue: visibility,
+              decoration: InputDecoration(labelText: t('مين يشوفه؟')),
+              items: [
+                for (final v in ['private', 'shared', 'team'])
+                  DropdownMenuItem(value: v, child: Text(visibilityAr(v))),
+              ],
+              onChanged: (v) => setState(() => visibility = v ?? 'private'),
+            ),
+          ],
+        ),
+        if (error != null) ...[
+          const SizedBox(height: 10),
+          Text(error!, style: const TextStyle(color: Color(0xFFC75146))),
+        ],
+        const SizedBox(height: 18),
+        FilledButton.icon(
+          onPressed: busy ? null : _create,
+          icon: busy
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(_useApi || isDemo ? Icons.add : Icons.link),
+          label: Text(_useApi || isDemo
+              ? t('إضافة الـAI')
+              : t('إنشاء وتجهيز رسالة الربط')),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          leading: selected != null && connectMessage == null
+              ? IconButton(
+                  tooltip: t('رجوع'),
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => setState(() {
+                    selected = null;
+                    error = null;
+                  }),
+                )
+              : null,
+          title: Text(t('إضافة AI')),
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: connectMessage != null
+                ? _connectDone()
+                : selected == null
+                    ? _picker()
+                    : _step(selected!),
+          ),
+        ),
+      );
+}
+
+// ---------- المزيد: باقي الصفحات من غير زحمة في التنقل ----------
+class MorePage extends StatelessWidget {
+  final List<(IconData, String, String, Widget)> entries;
+  const MorePage({super.key, required this.entries});
+  @override
+  Widget build(BuildContext context) {
+    final chevron = Directionality.of(context) == TextDirection.rtl
+        ? Icons.chevron_left
+        : Icons.chevron_right;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 24),
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(t('المهام والخزنة والجدولة وكل حاجة تانية'),
+              style: const TextStyle(color: Color(0xFF7A6A5C))),
+        ),
+        const SizedBox(height: 10),
+        for (var i = 0; i < entries.length; i++)
+          Card(
+            child: ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              leading: CircleAvatar(
+                backgroundColor:
+                    _palette[i % _palette.length].withValues(alpha: 0.14),
+                child:
+                    Icon(entries[i].$1, color: _palette[i % _palette.length]),
+              ),
+              title: Text(entries[i].$2,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text(entries[i].$3),
+              trailing: Icon(chevron),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => Scaffold(
+                    appBar: AppBar(title: Text(entries[i].$2)),
+                    body: entries[i].$4,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class AgentsPage extends StatelessWidget {
   final List<dynamic> agents;
   final Future<void> Function() reload;
   const AgentsPage({super.key, required this.agents, required this.reload});
 
   Future<void> _add(BuildContext context) async {
-    final name = TextEditingController();
-    final role = TextEditingController();
-    final model = TextEditingController();
-    String type = 'demo';
-    String provider = 'openai';
-    String visibility = 'private';
-    int? secretId;
-    List<dynamic> secrets = [];
-    try {
-      secrets = await api.get('/api/vault');
-    } catch (_) {}
-    if (!context.mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, setS) => AlertDialog(
-          title: Text(t('إضافة AI')),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(
-                  controller: name,
-                  decoration: InputDecoration(labelText: t('الاسم'))),
-              TextField(
-                  controller: role,
-                  decoration: InputDecoration(
-                      labelText: t('الدور (قائد، منفذ، مراجع…)'))),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: type,
-                decoration: InputDecoration(labelText: t('النوع')),
-                items: [
-                  DropdownMenuItem(value: 'demo', child: Text(t('تجريبي'))),
-                  DropdownMenuItem(
-                      value: 'api', child: Text(t('نموذج API (رد فوري)'))),
-                  DropdownMenuItem(
-                      value: 'bridge',
-                      child: Text(t('Agent صاحب حساب (Muse/Instinct)'))),
-                ],
-                onChanged: (v) => setS(() => type = v ?? 'demo'),
-              ),
-              if (type == 'api') ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: provider,
-                  decoration: InputDecoration(labelText: t('المزود')),
-                  items: const [
-                    DropdownMenuItem(value: 'openai', child: Text('OpenAI / ChatGPT')),
-                    DropdownMenuItem(value: 'claude', child: Text('Claude')),
-                    DropdownMenuItem(value: 'gemini', child: Text('Gemini')),
-                  ],
-                  onChanged: (v) => setS(() => provider = v ?? 'openai'),
-                ),
-                TextField(
-                    controller: model,
-                    decoration: InputDecoration(
-                        labelText: t('اسم النموذج (اختياري)'))),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<int?>(
-                  initialValue: secretId,
-                  decoration: InputDecoration(
-                      labelText: t('مفتاح API من الخزنة')),
-                  items: [
-                    DropdownMenuItem(value: null, child: Text(t('من غير مفتاح'))),
-                    for (final s in secrets)
-                      DropdownMenuItem(value: s['id'] as int, child: Text(s['name'])),
-                  ],
-                  onChanged: (v) => setS(() => secretId = v),
-                ),
-              ],
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: visibility,
-                decoration: InputDecoration(labelText: t('مين يشوفه؟')),
-                items: [
-                  for (final v in ['private', 'shared', 'team'])
-                    DropdownMenuItem(value: v, child: Text(visibilityAr(v))),
-                ],
-                onChanged: (v) => setS(() => visibility = v ?? 'private'),
-              ),
-            ]),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(c, false),
-                child: Text(t('إلغاء'))),
-            FilledButton(
-                onPressed: () => Navigator.pop(c, true),
-                child: Text(t('إضافة'))),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !context.mounted) return;
-    try {
-      final a = await api.post('/api/agents', {
-        'name': name.text.trim(),
-        'role': role.text.trim(),
-        'type': type,
-        if (type == 'api') 'provider': provider,
-        if (type == 'api' && model.text.trim().isNotEmpty)
-          'model': model.text.trim(),
-        if (secretId != null) 'secret_id': secretId,
-        'visibility': visibility,
-      });
-      await reload();
-      if (a['connect_message'] != null && context.mounted) {
-        showDialog(
-          context: context,
-          builder: (c) => AlertDialog(
-            title: Text(t('رسالة التوصيل')),
-            content: SelectableText(a['connect_message']),
-            actions: [
-              FilledButton(
-                  onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
-            ],
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) snack(context, '$e');
-    }
+    await Navigator.push(
+        context, MaterialPageRoute(builder: (_) => AddAiPage(reload: reload)));
+    await reload();
   }
 
   Future<void> _edit(BuildContext context, Map<String, dynamic> a) async {
@@ -1582,8 +2793,7 @@ class AgentsPage extends StatelessWidget {
                 onPressed: () => Navigator.pop(c, false),
                 child: Text(t('إلغاء'))),
             FilledButton(
-                onPressed: () => Navigator.pop(c, true),
-                child: Text(t('حفظ'))),
+                onPressed: () => Navigator.pop(c, true), child: Text(t('حفظ'))),
           ],
         ),
       ),
@@ -1609,8 +2819,7 @@ class AgentsPage extends StatelessWidget {
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(
                 controller: email,
-                decoration:
-                    InputDecoration(labelText: t('إيميل الشخص'))),
+                decoration: InputDecoration(labelText: t('إيميل الشخص'))),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: permission,
@@ -1649,39 +2858,98 @@ class AgentsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: agents.isEmpty
-            ? Center(child: Text(t('مفيش AI لسه، ضيف أول واحد')))
+            ? ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  const SizedBox(height: 16),
+                  const Center(child: AiTeamLogo(size: 88)),
+                  const SizedBox(height: 16),
+                  Center(
+                    child: Text(t('مفيش AI لسه، ضيف أول واحد'),
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleLarge
+                            ?.copyWith(fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(height: 20),
+                  const OnboardingSteps(),
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    onPressed: () => _add(context),
+                    icon: const Icon(Icons.add),
+                    label: Text(t('إضافة AI')),
+                  ),
+                ],
+              )
             : RefreshIndicator(
                 onRefresh: reload,
                 child: ListView.builder(
+                  padding: const EdgeInsets.only(top: 8, bottom: 88),
                   itemCount: agents.length,
                   itemBuilder: (_, i) {
-                    final a = agents[i];
+                    final a = agents[i] as Map<dynamic, dynamic>;
                     final mine = a['permission'] == 'owner';
-                    return ListTile(
-                      leading: Stack(children: [
-                        const CircleAvatar(child: Icon(Icons.smart_toy)),
-                        PositionedDirectional(
-                          end: 0,
-                          bottom: 0,
-                          child: Container(
-                            width: 12,
-                            height: 12,
+                    final svc = serviceById(a['service']?.toString());
+                    final (statusLabel, statusClr) = agentStatus(a);
+                    final name = '${a['name'] ?? ''}';
+                    return Card(
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 8),
+                        leading: svc != null
+                            ? serviceAvatar(svc, radius: 24)
+                            : CircleAvatar(
+                                radius: 24,
+                                backgroundColor:
+                                    kOrange.withValues(alpha: 0.14),
+                                child: Text(
+                                    name.isEmpty ? '?' : name[0].toUpperCase(),
+                                    style: const TextStyle(
+                                        color: kOrange,
+                                        fontWeight: FontWeight.bold)),
+                              ),
+                        title: Text(name,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text([
+                          if ('${a['role'] ?? ''}'.isNotEmpty) '${a['role']}',
+                          if (svc != null) svc.displayName,
+                          visibilityAr(a['visibility']?.toString()),
+                        ].join(' • ')),
+                        trailing:
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                                color: statusColor(a['status']),
-                                shape: BoxShape.circle,
-                                border:
-                                    Border.all(color: Colors.white, width: 2)),
+                              color: statusClr.withValues(alpha: 0.13),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child:
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                    color: statusClr, shape: BoxShape.circle),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(statusLabel,
+                                  style: TextStyle(
+                                      color: statusClr,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold)),
+                            ]),
                           ),
-                        ),
-                      ]),
-                      title: Text(a['name'] ?? ''),
-                      subtitle: Text(
-                          '${a['role'] ?? ''} • ${statusAr(a['status'])} • ${visibilityAr(a['visibility'])}'),
-                      trailing: mine
-                          ? PopupMenuButton<String>(
+                          if (mine)
+                            PopupMenuButton<String>(
                               onSelected: (v) {
-                                if (v == 'edit') _edit(context, a);
-                                if (v == 'share') _share(context, a);
+                                if (v == 'edit') {
+                                  _edit(context, a.cast<String, dynamic>());
+                                }
+                                if (v == 'share') {
+                                  _share(context, a.cast<String, dynamic>());
+                                }
                                 if (v == 'delete') {
                                   api
                                       .delete('/api/agents/${a['id']}')
@@ -1693,11 +2961,14 @@ class AgentsPage extends StatelessWidget {
                                     value: 'edit',
                                     child: Text(t('الظهور والإعدادات'))),
                                 PopupMenuItem(
-                                    value: 'share', child: Text(t('مشاركة مع شخص'))),
-                                PopupMenuItem(value: 'delete', child: Text(t('حذف'))),
+                                    value: 'share',
+                                    child: Text(t('مشاركة مع شخص'))),
+                                PopupMenuItem(
+                                    value: 'delete', child: Text(t('حذف'))),
                               ],
-                            )
-                          : null,
+                            ),
+                        ]),
+                      ),
                     );
                   },
                 ),
@@ -1705,7 +2976,7 @@ class AgentsPage extends StatelessWidget {
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _add(context),
           icon: const Icon(Icons.add),
-          label: const Text('AI'),
+          label: Text(t('إضافة AI')),
         ),
       );
 }
@@ -1761,7 +3032,8 @@ class _VaultPageState extends State<VaultPage> {
                 decoration: InputDecoration(labelText: t('النوع')),
                 items: [
                   DropdownMenuItem(value: 'password', child: Text(t('باسورد'))),
-                  DropdownMenuItem(value: 'api_key', child: Text(t('مفتاح API'))),
+                  DropdownMenuItem(
+                      value: 'api_key', child: Text(t('مفتاح API'))),
                   DropdownMenuItem(value: 'token', child: Text(t('توكن'))),
                 ],
                 onChanged: (v) => setS(() => kind = v ?? 'password'),
@@ -1775,8 +3047,9 @@ class _VaultPageState extends State<VaultPage> {
                   dense: true,
                   title: Text(a['name']),
                   value: selected.contains(a['id']),
-                  onChanged: (v) => setS(() =>
-                      v == true ? selected.add(a['id']) : selected.remove(a['id'])),
+                  onChanged: (v) => setS(() => v == true
+                      ? selected.add(a['id'])
+                      : selected.remove(a['id'])),
                 ),
             ]),
           ),
@@ -1823,7 +3096,8 @@ class _VaultPageState extends State<VaultPage> {
                       for (final l in data)
                         ListTile(
                           dense: true,
-                          title: Text('${l['agent_name'] ?? ''} — ${l['action']}'),
+                          title:
+                              Text('${l['agent_name'] ?? ''} — ${l['action']}'),
                           subtitle: Text(l['created_at'] ?? ''),
                         ),
                     ],
@@ -1843,8 +3117,7 @@ class _VaultPageState extends State<VaultPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: secrets.isEmpty
-            ? Center(
-                child: Text(t('الخزنة فاضية، ضيف باسورد أو مفتاح API')))
+            ? Center(child: Text(t('الخزنة فاضية، ضيف باسورد أو مفتاح API')))
             : RefreshIndicator(
                 onRefresh: load,
                 child: ListView.builder(
@@ -1865,11 +3138,14 @@ class _VaultPageState extends State<VaultPage> {
                         onSelected: (v) {
                           if (v == 'log') _log(s);
                           if (v == 'delete') {
-                            api.delete('/api/vault/${s['id']}').then((_) => load());
+                            api
+                                .delete('/api/vault/${s['id']}')
+                                .then((_) => load());
                           }
                         },
                         itemBuilder: (_) => [
-                          PopupMenuItem(value: 'log', child: Text(t('سجل الاستخدام'))),
+                          PopupMenuItem(
+                              value: 'log', child: Text(t('سجل الاستخدام'))),
                           PopupMenuItem(value: 'delete', child: Text(t('حذف'))),
                         ],
                       ),
@@ -2016,8 +3292,9 @@ class _SchedulesPageState extends State<SchedulesPage> {
                       isThreeLine: true,
                       trailing: IconButton(
                         icon: const Icon(Icons.delete),
-                        onPressed: () =>
-                            api.delete('/api/schedules/${s['id']}').then((_) => load()),
+                        onPressed: () => api
+                            .delete('/api/schedules/${s['id']}')
+                            .then((_) => load()),
                       ),
                     );
                   },
@@ -2118,8 +3395,8 @@ class _SearchPageState extends State<SearchPage> {
 
   Future<void> search() async {
     try {
-      final data =
-          await api.get('/api/search?q=${Uri.encodeQueryComponent(q.text.trim())}');
+      final data = await api
+          .get('/api/search?q=${Uri.encodeQueryComponent(q.text.trim())}');
       if (mounted) setState(() => results = data);
     } catch (e) {
       if (mounted) snack(context, '$e');
@@ -2164,12 +3441,12 @@ class _SearchPageState extends State<SearchPage> {
       );
 }
 
-
 // ---------- المهام ----------
 class TasksPage extends StatefulWidget {
   final List<dynamic> conversations;
   final List<dynamic> agents;
-  const TasksPage({super.key, required this.conversations, required this.agents});
+  const TasksPage(
+      {super.key, required this.conversations, required this.agents});
   @override
   State<TasksPage> createState() => _TasksPageState();
 }
@@ -2550,24 +3827,25 @@ class _SettingsPageState extends State<SettingsPage> {
           padding: const EdgeInsets.all(16),
           children: [
             ListTile(title: Text(t('اللغة')), trailing: langButton()),
-            Text('${t('الحساب')}: ${api.user?['name'] ?? ''} (${api.user?['email'] ?? ''})'),
+            Text(
+                '${t('الحساب')}: ${api.user?['name'] ?? ''} (${api.user?['email'] ?? ''})'),
             const SizedBox(height: 16),
             TextField(
               controller: server,
               decoration: InputDecoration(
                   labelText: t('عنوان السيرفر'),
-                  helperText:
-                      t('نفس الجهاز http://localhost:8790 — موبايل على نفس الشبكة حط IP الكمبيوتر، ومحاكي أندرويد 10.0.2.2'),
+                  helperText: t(
+                      'نفس الجهاز http://localhost:8790 — موبايل على نفس الشبكة حط IP الكمبيوتر، ومحاكي أندرويد 10.0.2.2'),
                   border: const OutlineInputBorder()),
             ),
             const SizedBox(height: 8),
             FilledButton(
               onPressed: () async {
-                api.baseUrl =
-                    server.text.trim().replaceAll(RegExp(r'/$'), '');
+                api.baseUrl = server.text.trim().replaceAll(RegExp(r'/$'), '');
                 await api.save();
                 if (context.mounted) {
-                  snack(context, t('اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد'));
+                  snack(context,
+                      t('اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد'));
                 }
               },
               child: Text(t('حفظ عنوان السيرفر')),
