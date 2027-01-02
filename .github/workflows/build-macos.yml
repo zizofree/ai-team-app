@@ -52,6 +52,11 @@ jobs:
             exit 1
           fi
           echo "CFBundleName: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$APP/Contents/Info.plist")"
+          # رفع الملفات من الـsandbox محتاج entitlement صريح، وإلا
+          # file_picker بيفشل ENTITLEMENT_NOT_FOUND وقت اختيار الملف
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q "com.apple.security.files.user-selected.read-write" \
+            || { echo "ERROR: files.user-selected.read-write entitlement missing in AI Team.app"; exit 1; }
+          echo "Entitlement OK: com.apple.security.files.user-selected.read-write"
           ls -la "$APP/Contents/MacOS" "$APP/Contents/Resources"
           find "$APP/Contents/MacOS" -maxdepth 1 -type f -perm +111 | grep -q . \
             || { echo "ERROR: no executable in AI Team.app/Contents/MacOS"; exit 1; }
