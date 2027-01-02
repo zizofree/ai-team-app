@@ -13,15 +13,24 @@ platform per workflow):
 - macOS: PRODUCT_NAME = "AI Team" in the Runner target's build configs
   (whatever the template wrote: ai_team_app, $(TARGET_NAME), ...), so the
   bundle is "AI Team.app"; CFBundleName/DisplayName (+ ar/en strings);
-  network.client + audio-input entitlements; mic/speech usage descriptions;
+  network.client + audio-input + files.user-selected.read-write
+  entitlements (without the last one the sandboxed app cannot open the
+  file the user picked: file_picker fails ENTITLEMENT_NOT_FOUND);
+  mic/speech/photo usage descriptions;
   every AppIcon size regenerated from icon.png.
-- iOS: same name treatment (PRODUCT_NAME -> "AI Team.app"), mic/speech/local
-  network usage descriptions, ATS local networking, icons without alpha.
+- iOS: same name treatment (PRODUCT_NAME -> "AI Team.app"), mic/speech/
+  photo/local network usage descriptions, ATS local networking, icons
+  without alpha. File picking needs no entitlement/permission there:
+  PHPicker (images) and UIDocumentPicker (files) run out of process and
+  hand the app a copy; the photo usage string is belt-and-braces only.
 - Android: label "AI Team" / Arabic via strings, INTERNET +
   ACCESS_NETWORK_STATE + RECORD_AUDIO, cleartext http (local server),
   <queries> for speech recognition, legacy + adaptive launcher icons.
+  File picking uses the Storage Access Framework (system picker), so no
+  READ_EXTERNAL_STORAGE / READ_MEDIA_* permission is needed or wanted.
 - Windows: window title, Runner.rc names, BINARY_NAME = AI_Team
   (AI_Team.exe; a space breaks Flutter's target lookup), app_icon.ico.
+  File picking uses the native open dialog; no permission/entitlement.
 
 STRICT: if a platform folder exists but a fix cannot be applied or verified
 (name still ai_team_app/$(TARGET_NAME), default icon left, missing
@@ -51,6 +60,8 @@ MIC_DESC = ("AI Team uses the microphone for voice input. "
             "يستخدم فريق AI الميكروفون للإدخال الصوتي.")
 SPEECH_DESC = ("AI Team uses speech recognition to turn your voice into text. "
                "يستخدم فريق AI التعرف على الكلام لتحويل صوتك إلى نص.")
+PHOTO_DESC = ("AI Team lets you pick a group photo and files to upload. "
+              "يتيح فريق AI اختيار صورة للجروب وملفات للرفع.")
 # Dark navy matching icon.png corners (adaptive-icon background).
 ICON_BG_HEX = "#1A131C"
 
@@ -315,29 +326,42 @@ def macos(icon, logo):
     base = os.path.join(FL, "macos", "Runner")
     if not os.path.isdir(base):
         return False
+    # files.user-selected.read-write is REQUIRED for file_picker on the
+    # sandboxed macOS app: without it picking a file to upload fails with
+    # ENTITLEMENT_NOT_FOUND. Both Debug and Release profiles need it.
+    mac_entitlements = (
+        "com.apple.security.network.client",
+        "com.apple.security.device.audio-input",
+        "com.apple.security.files.user-selected.read-write",
+    )
+
+    def set_entitlements(d):
+        for key in mac_entitlements:
+            d[key] = True
+
     for name in ("DebugProfile.entitlements", "Release.entitlements"):
-        got = edit_plist(
-            os.path.join(base, name),
-            lambda d: (d.__setitem__("com.apple.security.network.client", True),
-                       d.__setitem__("com.apple.security.device.audio-input", True)),
-            f"macOS {name}")
+        got = edit_plist(os.path.join(base, name), set_entitlements,
+                         f"macOS {name}")
         check(got is not None
-              and got.get("com.apple.security.network.client") is True
-              and got.get("com.apple.security.device.audio-input") is True,
-              f"macOS {name}: network.client + audio-input entitlements",
-              f"macOS {name}: entitlements not applied")
+              and all(got.get(k) is True for k in mac_entitlements),
+              f"macOS {name}: network.client + audio-input + "
+              "files.user-selected.read-write entitlements",
+              f"macOS {name}: entitlements not applied "
+              "(file upload would fail ENTITLEMENT_NOT_FOUND)")
     def names(d):
         d["CFBundleDisplayName"] = NAME_EN
         d["CFBundleName"] = NAME_EN
         d["NSMicrophoneUsageDescription"] = MIC_DESC
         d["NSSpeechRecognitionUsageDescription"] = SPEECH_DESC
+        d["NSPhotoLibraryUsageDescription"] = PHOTO_DESC
     got = edit_plist(os.path.join(base, "Info.plist"), names, "macOS Info.plist")
     check(got is not None and got.get("CFBundleName") == NAME_EN
           and got.get("CFBundleDisplayName") == NAME_EN
           and "NSMicrophoneUsageDescription" in got
-          and "NSSpeechRecognitionUsageDescription" in got,
-          "macOS Info.plist: CFBundleName/DisplayName=AI Team + mic/speech",
-          "macOS Info.plist: name/mic/speech keys not applied")
+          and "NSSpeechRecognitionUsageDescription" in got
+          and "NSPhotoLibraryUsageDescription" in got,
+          "macOS Info.plist: CFBundleName/DisplayName=AI Team + mic/speech/photo",
+          "macOS Info.plist: name/mic/speech/photo keys not applied")
     write_name_strings(base, "macOS")
     set_product_name(os.path.join(FL, "macos", "Runner.xcodeproj",
                                   "project.pbxproj"), "macOS")
@@ -355,6 +379,7 @@ def ios(icon, logo):
         d["CFBundleName"] = NAME_EN
         d["NSMicrophoneUsageDescription"] = MIC_DESC
         d["NSSpeechRecognitionUsageDescription"] = SPEECH_DESC
+        d["NSPhotoLibraryUsageDescription"] = PHOTO_DESC
         d["NSLocalNetworkUsageDescription"] = (
             "AI Team connects to your team server on the local network. "
             "يتصل فريق AI بسيرفر فريقك على الشبكة المحلية.")
@@ -372,9 +397,10 @@ def ios(icon, logo):
           and got.get("CFBundleDisplayName") == NAME_EN
           and "NSMicrophoneUsageDescription" in got
           and "NSSpeechRecognitionUsageDescription" in got
+          and "NSPhotoLibraryUsageDescription" in got
           and ats.get("NSAllowsLocalNetworking") is True
           and "localhost" in ats.get("NSExceptionDomains", {}),
-          "iOS Info.plist: name + mic/speech/local-network + ATS local",
+          "iOS Info.plist: name + mic/speech/photo/local-network + ATS local",
           "iOS Info.plist: keys not applied")
     write_name_strings(base, "iOS")
     set_product_name(os.path.join(FL, "ios", "Runner.xcodeproj",
@@ -423,6 +449,11 @@ def android(icon, logo):
           "Android manifest: INTERNET/NETWORK_STATE/RECORD_AUDIO + speech "
           "<queries> + cleartext + label @string/app_name",
           "Android manifest: permissions/queries/label not all applied")
+    # SAF system picker: broad storage permissions must NOT creep in.
+    check("READ_EXTERNAL_STORAGE" not in after
+          and "MANAGE_EXTERNAL_STORAGE" not in after,
+          "Android: file picking via SAF, no broad storage permission",
+          "Android: broad storage permission present (not needed for SAF)")
     write(os.path.join(main, "res", "values", "strings.xml"),
           '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
           f'    <string name="app_name">{NAME_EN}</string>\n</resources>\n')
