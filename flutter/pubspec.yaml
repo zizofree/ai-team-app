@@ -1,7 +1,7 @@
 name: ai_team_app
 description: "فريق الـAI — كل مساعدينك في شات واحد على macOS وWindows وAndroid وiOS"
 publish_to: 'none'
-version: 1.5.0+6
+version: 1.6.0+7
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -12,8 +12,9 @@ dependencies:
   http: ^1.2.2
   web_socket_channel: ^3.0.1
   shared_preferences: ^2.3.2
-
   material_ui: ^1.14.0
+  file_picker: ^13.6.3
+  speech_to_text: ^7.5.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -23,3 +24,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon.png
+    - assets/logo.png
