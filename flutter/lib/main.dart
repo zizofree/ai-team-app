@@ -1313,7 +1313,6 @@ Color statusColor(String? s) => switch (s) {
       _ => Colors.grey,
     };
 String visibilityAr(String? v) => switch (v) {
-      'team' => t('ظاهر للفريق كله'),
       'shared' => t('مشترك مع ناس معينة'),
       _ => t('خاص بيا بس'),
     };
@@ -2113,6 +2112,7 @@ class _HomePageState extends State<HomePage> {
   StreamSubscription? _wsSub;
   Timer? _wsTimer;
   Timer? _loadTimer;
+  Timer? _notifPollTimer;
   Completer<void>? _loadCompleter;
   int _wsBackoffSeconds = 1;
   final _events = StreamController<Map<String, dynamic>>.broadcast();
@@ -2134,6 +2134,10 @@ class _HomePageState extends State<HomePage> {
     serverEpochNotifier.addListener(_serverChanged);
     _loadCacheThenNetwork();
     _connectWs();
+    // fallback لو الـWS واقع (نفق): فحص إشعارات كل 30 ثانية
+    _notifPollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && api.token != null) load();
+    });
   }
 
   Future<void> _loadCacheThenNetwork() async {
@@ -2171,6 +2175,9 @@ class _HomePageState extends State<HomePage> {
           if (e['approvals_pending'] != null) {
             setApprovalsPending(e['approvals_pending']);
           }
+          if (e['unread_count'] != null && e['type'] != 'notification') {
+            notifUnreadNotifier.value = asInt(e['unread_count']);
+          }
           if (e['type'] == 'approval') {
             // صوت تنبيه لما السيرفر يقول alert.sound (طلب من مساعد،
             // مش طلب عملته بنفسك) — والبادج اتحدّث فوق
@@ -2182,7 +2189,9 @@ class _HomePageState extends State<HomePage> {
           if (e['type'] == 'notification') {
             // بادج فورًا + صوت داخل التطبيق، وبعدين load بيظبط العدد
             // الحقيقي من السيرفر (من غير صوت تاني لو العدد هو هو).
-            notifUnreadNotifier.value++;
+            notifUnreadNotifier.value = e['unread_count'] != null
+                ? asInt(e['unread_count'])
+                : notifUnreadNotifier.value + 1;
             playNotificationSound();
             final n = e['notification'];
             final title = n is Map ? '${n['title'] ?? ''}'.trim() : '';
@@ -2282,6 +2291,7 @@ class _HomePageState extends State<HomePage> {
     serverEpochNotifier.removeListener(_serverChanged);
     _wsTimer?.cancel();
     _loadTimer?.cancel();
+    _notifPollTimer?.cancel();
     _wsSub?.cancel();
     channel?.sink.close();
     _events.close();
@@ -3699,6 +3709,7 @@ class _ChatPageState extends State<ChatPage> {
         {
           'text': '${target['text']}',
           'client_id': target['client_id'],
+          'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
           if (target['reply_to_id'] != null)
             'reply_to_id': target['reply_to_id'],
           if (ids.isNotEmpty) 'attachment_ids': ids,
@@ -4727,6 +4738,7 @@ class _ChatPageState extends State<ChatPage> {
       for (final a in widget.agents)
         if (a is Map && agentIds.contains(asInt(a['id']))) a,
     ];
+    final narrowChat = MediaQuery.of(context).size.width < 600;
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
@@ -5168,14 +5180,17 @@ class _ChatPageState extends State<ChatPage> {
           ),
         // تبديل لغة الفويس واضح وبيثبت: عربي / English
         Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 12, 0),
+          padding: EdgeInsetsDirectional.fromSTEB(
+              narrowChat ? 10 : 12, narrowChat ? 2 : 6, 12, 0),
           child: Row(children: [
-            const Icon(Icons.mic_none, size: 17, color: kTeal),
-            const SizedBox(width: 6),
-            Text(t('لغة التسجيل الصوتي'),
-                style: const TextStyle(
-                    fontSize: 12.5, fontWeight: FontWeight.w600)),
-            const SizedBox(width: 10),
+            const Icon(Icons.mic_none, size: 16, color: kTeal),
+            const SizedBox(width: 5),
+            if (!narrowChat) ...[
+              Text(t('لغة التسجيل الصوتي'),
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 10),
+            ],
             SegmentedButton<String>(
               segments: const [
                 ButtonSegment(value: 'ar', label: Text('عربي')),
@@ -5249,15 +5264,26 @@ class _ChatPageState extends State<ChatPage> {
         ),
         SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 12, 12),
+            padding: EdgeInsets.fromLTRB(
+                narrowChat ? 4 : 8, 4, narrowChat ? 8 : 12, narrowChat ? 8 : 12),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               IconButton(
                 tooltip: '${t('رفع ملف')} — ${t('ارفع أي ملف بأي حجم')}',
                 icon: const Icon(Icons.attach_file),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.all(narrowChat ? 6 : 8),
+                constraints: BoxConstraints(
+                    minWidth: narrowChat ? 38 : 48,
+                    minHeight: narrowChat ? 42 : 48),
                 onPressed: _pickAttachments,
               ),
               IconButton(
                 tooltip: _listening ? t('وقف التسجيل') : t('تسجيل صوتي'),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.all(narrowChat ? 6 : 8),
+                constraints: BoxConstraints(
+                    minWidth: narrowChat ? 38 : 48,
+                    minHeight: narrowChat ? 42 : 48),
                 icon: _speechBusy
                     ? const SizedBox(
                         width: 20,
@@ -5294,36 +5320,45 @@ class _ChatPageState extends State<ChatPage> {
                     controller: input,
                     focusNode: _inputFocus,
                     minLines: 1,
-                    maxLines: 5,
+                    maxLines: narrowChat ? 4 : 5,
                     textInputAction: TextInputAction.newline,
                     decoration: InputDecoration(
-                      hintText: t(
-                          'اكتب رسالة… @ لمنشن AI — Enter للإرسال، Shift+Enter لسطر جديد'),
+                      isDense: narrowChat,
+                      hintText: narrowChat
+                          ? t('اكتب رسالة… استخدم @ لمنشن AI')
+                          : t('اكتب رسالة… @ لمنشن AI — Enter للإرسال، Shift+Enter لسطر جديد'),
+                      hintMaxLines: 1,
                       border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(26)),
+                          borderRadius: BorderRadius.circular(24)),
                       enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(26),
+                          borderRadius: BorderRadius.circular(24),
                           borderSide: BorderSide(
                               color: Theme.of(context)
                                   .colorScheme
                                   .outlineVariant)),
                       focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(26),
+                          borderRadius: BorderRadius.circular(24),
                           borderSide:
                               const BorderSide(color: kOrange, width: 1.6)),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 14),
+                      contentPadding: EdgeInsets.symmetric(
+                          horizontal: narrowChat ? 14 : 18,
+                          vertical: narrowChat ? 10 : 14),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              SizedBox(width: narrowChat ? 6 : 8),
               Container(
                 decoration:
                     const BoxDecoration(color: kOrange, shape: BoxShape.circle),
                 child: IconButton(
                   tooltip: t('إرسال'),
                   icon: const Icon(Icons.send, color: Colors.white),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.all(narrowChat ? 9 : 12),
+                  constraints: BoxConstraints(
+                      minWidth: narrowChat ? 42 : 48,
+                      minHeight: narrowChat ? 42 : 48),
                   onPressed: send,
                 ),
               ),
@@ -7456,7 +7491,7 @@ class _AddAiPageState extends State<AddAiPage> {
               initialValue: visibility,
               decoration: InputDecoration(labelText: t('مين يشوفه؟')),
               items: [
-                for (final v in ['private', 'shared', 'team'])
+                for (final v in ['private', 'shared'])
                   DropdownMenuItem(value: v, child: Text(visibilityAr(v))),
               ],
               onChanged: (v) => setState(() => visibility = v ?? 'private'),
@@ -7557,7 +7592,8 @@ class AgentsPage extends StatelessWidget {
     final baseUrl = TextEditingController(text: '${a['base_url'] ?? ''}');
     final wakeUrl = TextEditingController(text: '${a['wake_url'] ?? ''}');
     final apiKey = TextEditingController();
-    String visibility = a['visibility'] ?? 'private';
+    String visibility =
+        a['visibility'] == 'shared' ? 'shared' : 'private';
     bool enabled = truthy(a['enabled']) || a['enabled'] == null;
     final isApi = a['type'] == 'api';
     final ok = await showDialog<bool>(
@@ -7632,7 +7668,7 @@ class AgentsPage extends StatelessWidget {
                   initialValue: visibility,
                   decoration: InputDecoration(labelText: t('مين يشوفه؟')),
                   items: [
-                    for (final v in ['private', 'shared', 'team'])
+                    for (final v in ['private', 'shared'])
                       DropdownMenuItem(value: v, child: Text(visibilityAr(v))),
                   ],
                   onChanged: (v) => setS(() => visibility = v ?? 'private'),
@@ -7770,30 +7806,53 @@ class AgentsPage extends StatelessWidget {
                     final svc = serviceById(a['service']?.toString());
                     final (statusLabel, statusClr) = agentStatus(a);
                     final name = '${a['name'] ?? ''}';
+                    final narrow = MediaQuery.of(context).size.width < 600;
                     return Card(
+                      margin: EdgeInsets.symmetric(
+                          horizontal: narrow ? 10 : 16, vertical: 5),
                       child: ListTile(
                         onTap: () => _memory(context, a),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
-                        leading: agentAvatar(a, radius: 24),
+                        contentPadding: EdgeInsets.symmetric(
+                            horizontal: narrow ? 12 : 16,
+                            vertical: narrow ? 6 : 8),
+                        leading: agentAvatar(a, radius: narrow ? 22 : 24),
                         title: Text(name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style:
                                 const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text([
-                          if ('${a['role'] ?? ''}'.isNotEmpty) '${a['role']}',
-                          if (svc != null) svc.displayName,
-                          if ('${a['model'] ?? ''}'.isNotEmpty) '${a['model']}',
-                          visibilityAr(a['visibility']?.toString()),
-                          if (formatLastTest(a['last_test_at']).isNotEmpty)
-                            '${t('آخر اختبار')}: ${formatLastTest(a['last_test_at'])}',
-                        ].join(' • ')),
+                        subtitle: Text(
+                          narrow
+                              ? [
+                                  if ('${a['role'] ?? ''}'.isNotEmpty)
+                                    '${a['role']}',
+                                  if ('${a['model'] ?? ''}'.isNotEmpty)
+                                    '${a['model']}'
+                                  else if (svc != null)
+                                    svc.displayName,
+                                ].join(' • ')
+                              : [
+                                  if ('${a['role'] ?? ''}'.isNotEmpty)
+                                    '${a['role']}',
+                                  if (svc != null) svc.displayName,
+                                  if ('${a['model'] ?? ''}'.isNotEmpty)
+                                    '${a['model']}',
+                                  visibilityAr(a['visibility']?.toString()),
+                                  if (formatLastTest(a['last_test_at'])
+                                      .isNotEmpty)
+                                    '${t('آخر اختبار')}: ${formatLastTest(a['last_test_at'])}',
+                                ].join(' • '),
+                          maxLines: narrow ? 1 : 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         trailing:
                             Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
-                            tooltip: t('ذاكرة الـAI'),
-                            icon: const Icon(Icons.psychology_outlined),
-                            onPressed: () => _memory(context, a),
-                          ),
+                          if (!narrow)
+                            IconButton(
+                              tooltip: t('ذاكرة الـAI'),
+                              icon: const Icon(Icons.psychology_outlined),
+                              onPressed: () => _memory(context, a),
+                            ),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 4),
