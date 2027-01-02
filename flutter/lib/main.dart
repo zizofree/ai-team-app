@@ -980,7 +980,7 @@ class Api {
         '&name=${Uri.encodeQueryComponent(file.name)}');
     final req = http.StreamedRequest('POST', uri)
       ..headers.addAll({
-        'content-type': 'application/octet-stream',
+        'content-type': guessMime(file.name),
         if (token != null) 'Authorization': 'Bearer $token',
         ...tunnelHeadersFor(baseUrl),
       });
@@ -5569,10 +5569,10 @@ class _ChatPageState extends State<ChatPage> {
         ),
       );
     }
-    final timeLabel =
-        time.length > 16 && (time.contains('T') || time.contains(' '))
-            ? time.substring(11, 16)
-            : time;
+    final parsedTime = DateTime.tryParse(time);
+    final timeLabel = parsedTime != null
+        ? '${parsedTime.toLocal().hour.toString().padLeft(2, '0')}:${parsedTime.toLocal().minute.toString().padLeft(2, '0')}'
+        : time;
     // اقتباس الريبلاي: من reply_to، وإلا ندور على الأصلية بالـid
     Map<dynamic, dynamic>? reply;
     if (message != null) {
@@ -6764,8 +6764,11 @@ Widget agentAvatar(Map<dynamic, dynamic> a, {double radius = 24}) {
 String formatLastTest(dynamic value) {
   final raw = '${value ?? ''}'.trim();
   if (raw.isEmpty) return '';
-  final clean = raw.replaceFirst('T', ' ');
-  return clean.length > 16 ? clean.substring(0, 16) : clean;
+  final parsed = DateTime.tryParse(raw);
+  if (parsed == null) return raw;
+  final l = parsed.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
 }
 
 /// خطوات البداية الثلاث
@@ -8085,11 +8088,7 @@ class _AgentMemoryPageState extends State<AgentMemoryPage> {
                                 title: Text(_textOf(item)),
                                 subtitle: created.isEmpty
                                     ? null
-                                    : Text(created.length > 16
-                                        ? created
-                                            .substring(0, 16)
-                                            .replaceAll('T', ' ')
-                                        : created),
+                                    : Text(formatLastTest(created)),
                                 trailing: editDeleteMenu(
                                   onEdit: () => _edit(item),
                                   onDelete: () => _delete(item),
