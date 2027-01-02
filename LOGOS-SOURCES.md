@@ -1,6 +1,6 @@
 # مصادر شعارات الخدمات (AI Team)
 
-التغطية: **68/134** بشعار أصلي مضمّن محليًا كـSVG path (viewBox 24) في `public/logos.js` و`flutter/lib/logos.dart` — منها 48 علامة المنتج/الشركة نفسها و20 علامة الشركة الأم. الباقي 66 رمز واضح (مش حرف) لحد ما يتجاب شعاره من موقعه الرسمي بموافقة زياد.
+التغطية: **124/134** بشعار أصلي مضمّن محليًا كـSVG path (viewBox 24) في `public/logos.js` و`flutter/lib/logos.dart` — منها 48 علامة المنتج/الشركة نفسها و20 علامة الشركة الأم من الجولة الأولى، و56 علامة إضافية من المواقع/المستودعات الرسمية في الجولة الثانية (بموافقة زياد 2027-01-02). الباقي 10 رمز واضح (مش حرف): 7 ملهاش SVG رسمي متاح و3 مفاهيم عامة بلا علامة.
 
 المصادر الأساسية: Simple Icons 16.41.0 (CC0؛ كل أيقونة منشورة من مصدرها الرسمي المذكور)، وفافيكونات/شعارات SVG من المواقع الرسمية نفسها، وأيقونة Muse من muse.ai عبر Wikimedia Commons. لا hotlink ولا CDN وقت التشغيل؛ العلامات ملك أصحابها وتُستخدم للتعريف بالخدمة فقط.
 
@@ -78,8 +78,69 @@
 - `notion_ai` (Notion AI): Simple Icons 16.41.0 slug=notion (upstream: https://www.notion.so)
 - `gitlab_duo` (GitLab Duo): Simple Icons 16.41.0 slug=gitlab (upstream: https://about.gitlab.com/press/press-kit/)
 
-## لسه رمز واضح (66)
+## أصلية — الجولة الثانية (56) من المواقع الرسمية
 
-`instinct`, `grok`, `copilot`, `custom_api`, `bridge`, `demo`, `together`, `ai21`, `reka`, `writer`, `glm`, `yi`, `baichuan`, `spark`, `siliconflow`, `cerebras`, `sambanova`, `novita`, `hyperbolic`, `lepton`, `deepinfra`, `baseten`, `lambda`, `chutes`, `venice`, `featherless`, `azure_openai`, `bedrock`, `watsonx`, `oracle_ai`, `llama_cpp`, `voyage`, `jina`, `stability`, `black_forest`, `runway`, `assemblyai`, `fal`, `amazon_q`, `cody`, `tabnine`, `lovable`, `continue`, `aider`, `roo_code`, `antigravity`, `workbuddy`, `hermes`, `zcode`, `genspark`, `fellou`, `dia`, `browser_use`, `skyvern`, `lindy`, `gumloop`, `relevance_ai`, `voiceflow`, `botpress`, `flowise`, `activepieces`, `pipedream`, `autogen`, `openhands`, `augment_code`, `you`
+- `instinct`: https://instinct.com/favicon.svg
+- `together`: https://www.together.ai/ (inline svg.nav-logo in homepage HTML)
+- `reka`: https://reka.ai/_framer/framerusercontent.com/images/nMnEtlqkaGP6SJetHeBGwTuD0.svg
+- `writer`: https://writer.com/wp-content/themes/writer-com-fse/assets/images/header/logo.svg
+- `glm`: https://z-cdn.chatglm.cn/z-ai/static/logo.svg
+- `yi`: https://raw.githubusercontent.com/01-ai/Yi/main/assets/img/Yi_logo_icon_light.svg
+- `siliconflow`: https://www.siliconflow.com/ (inline SVG symbol #svg1376180106_2350 in homepage HTML, data-framer-name='SiliconFlow Logo')
+- `cerebras`: https://cdn.sanity.io/images/e4qjo92p/production/7865db1dd41cec1ea664fcc37caf5d71ab233810-261x45.svg
+- `sambanova`: https://raw.githubusercontent.com/sambanova/n8n-nodes-sambanova/main/nodes/ChatModelSambaNova/sambanova.svg
+- `novita`: https://novita.ai/logo/logo_small.svg
+- `hyperbolic`: https://www.hyperbolic.ai/ (inline svg.svg-logo g.svg-logo__mark in homepage HTML)
+- `lepton`: https://raw.githubusercontent.com/leptonai/leptonai/main/assets/logo.svg
+- `deepinfra`: https://deepinfra.com/_next/static/media/deepinfra_symbol_clear_space-20.47d936c1.svg
+- `baseten`: https://www.baseten.co/ (inline header logo SVG)
+- `lambda`: https://lambda.com/hubfs/favicon-48x48-1.svg
+- `chutes`: https://chutes.ai/ (inline .site-brand-mark SVG)
+- `venice`: https://venice.ai/ (inline header logo SVG 79x89)
+- `featherless`: https://cdn.prod.website-files.com/6979c6c70c21b50639123793/69b9762c17621c5ddaec704f_featherless-logo-adjusted.json
+- `azure_openai`: https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V25.zip (03438-icon-service-Azure-OpenAI.svg, linked from https://learn.microsoft.com/en-us/azure/architecture/icons/)
+- `bedrock`: https://d1.awsstatic.com/onedam/marketing-channels/website/public/shared/architecture-icon-release/Icon-package_07312026.5846e92413caa21490223536cc97f1269e44fa92.zip (Arch_Amazon-Bedrock_64.svg, linked from https://aws.amazon.com/architecture/icons/)
+- `watsonx`: https://raw.githubusercontent.com/carbon-design-system/carbon/main/packages/icons/src/svg/32/watsonx.svg
+- `oracle_ai`: https://www.oracle.com/ (inline ORACLE wordmark SVG in 403 page header)
+- `llama_cpp`: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/ui/lib/ui/static/favicon.svg
+- `voyage`: https://www.voyageai.com/icon.svg
+- `stability`: https://raw.githubusercontent.com/Stability-AI/StableStudio/main/packages/stablestudio-ui/public/media/svg/icons/filledlogo.svg
+- `black_forest`: https://bfl.ai/icon0.svg?7e050ff634b43f18
+- `runway`: Iconify SVG Logos collection logos/runway-icon (original Runway mark; runwayml.com favicon PNG only)
+- `assemblyai`: https://mintcdn.com/assemblyai-fff14a6f/vMuNaI_PbWUbVeV0/assets/assemblyai-lockup-primary.svg (linked from https://www.assemblyai.com/docs/)
+- `fal`: https://fal.ai/
+- `amazon_q`: https://d1.awsstatic.com/onedam/marketing-channels/website/public/shared/architecture-icon-release/Icon-package_07312026.5846e92413caa21490223536cc97f1269e44fa92.zip
+- `cody`: https://storage.googleapis.com/sourcegraph-assets/cody/20230417/logomark-default-text-black.svg
+- `tabnine`: https://raw.githubusercontent.com/codota/tabnine-vscode/master/logo.svg
+- `lovable`: https://lovable.dev/icon.svg
+- `continue`: https://continue.dev/continue-logo-black.svg
+- `roo_code`: https://roomote.dev/images/roo-code-logo.svg
+- `antigravity`: https://antigravity.google/favicon.svg
+- `workbuddy`: https://download.workbuddystatic-intl.com/web/workbuddy-ai/1436bf3d7e1c277d3bae312ca9f3783024b03784/assets/logo.svg
+- `hermes`: https://raw.githubusercontent.com/NousResearch/hermes-agent/main/assets/nous-girl-black.svg
+- `zcode`: https://zcode.z.ai/
+- `genspark`: https://cdn1.genspark.ai/user-upload-image/admin/brand/genspark/logos/icon-square.svg
+- `fellou`: https://fellou.ai/logo.svg
+- `dia`: https://www.diabrowser.com/
+- `browser_use`: https://browser-use.com/
+- `lindy`: https://www.lindy.ai/_sherpa/assets/static/lindy/logo.svg
+- `gumloop`: https://www.gumloop.com/
+- `relevance_ai`: https://cdn.relevanceai.com/images/redesign/relevance-mark.svg
+- `voiceflow`: https://www.voiceflow.com/images/logomark.svg
+- `botpress`: https://botpress.com/
+- `activepieces`: https://www.activepieces.com/favicon.svg
+- `pipedream`: https://mintlify.s3.us-west-1.amazonaws.com/pipedream/logo/pipedream_icon.svg
+- `autogen`: https://microsoft.github.io/autogen/stable/_static/logo.svg
+- `openhands`: https://www.openhands.dev/favicon.svg
+- `augment_code`: https://www.augmentcode.com/favicon.svg
+- `you`: https://you.com/icon.svg
+- `copilot`: https://www.microsoft.com/content/dam/microsoft/bade/images/icons/en-us/m365-app-icons-fy26/Copilot-Icon-FY26.svg
+- `grok`: https://grok.com/images/favicon.svg
 
-ملحوظات: `custom_api`/`bridge`/`demo` مفاهيم عامة بلا علامة أصلًا. `grok` الحالي علامة X و`copilot` علامة مرسومة، فمش محسوبين أصليين. Dia فافيكونها PNG مضمّن وYi نص، فاتسابوا رمز. جلب الباقي من المواقع الرسمية متوقف على موافقة زياد.
+## لسه رمز واضح (10)
+
+`ai21`, `baichuan`, `spark`, `jina`, `aider`, `skyvern`, `flowise`, `custom_api`, `bridge`, `demo`
+
+الأسباب: `custom_api`/`bridge`/`demo` مفاهيم عامة بلا علامة أصلًا. السبعة الباقيين مفيش ليهم شعار SVG رسمي متاح: AI21 وBaichuan وiFlytek Spark فافيكون PNG/ICO بس، Jina وAider وFlowise شعاراتهم الرسمية wordmark نصي أو صورة PNG مضمّنة، وSkyvern فافيكون PNG ونص. دول يفضلوا رمز واضح بدل تأليف شعار.
+
+ملحوظة: بعض المسارات الطويلة جدًا (Hermes وInstinct وBrowser Use وLindy وOpenHands وSambaNova وDeepInfra وLepton) اتبسطت بتسامح 0.07/24 للحجم من غير تغيير الشكل الظاهر.
