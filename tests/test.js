@@ -358,21 +358,21 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
  // ===== v5: model validation + provider 400 diagnosis =====
  const cat5=await (await fetch(B+'/api/catalog')).json();
  const svc5=id=>cat5.find(x=>x.id===id);
- ok('v5 correct default models',svc5('chatgpt').default_model==='gpt-4o-mini'
-  &&svc5('claude').default_model==='claude-sonnet-4-5'
-  &&svc5('gemini').default_model==='gemini-2.5-flash'
-  &&svc5('kimi').default_model==='moonshot-v1-8k');
+ ok('v5 correct default models',svc5('chatgpt').default_model==='gpt-5-mini'
+  &&svc5('claude').default_model==='claude-sonnet-5-6'
+  &&svc5('gemini').default_model==='gemini-4-hydrogen'
+  &&svc5('kimi').default_model==='kimi-latest');
  ok('v5 catalog model examples + hints + avatars',cat5.every(x=>Array.isArray(x.model_examples)
   &&x.model_hint_ar&&x.model_hint_en&&x.avatar_symbol&&x.avatar_color&&x.avatar_gradient)
-  &&svc5('chatgpt').model_examples.includes('gpt-4o-mini')
+  &&svc5('chatgpt').model_examples.includes('gpt-5-mini')
   &&svc5('claude').avatar_symbol!==svc5('chatgpt').avatar_symbol);
  const mismatch1=await api('/api/agents','POST',{service:'chatgpt',name:'غلط',api_key:'sk-x',model:'claude-sonnet-4-5'},T);
  ok('v5 claude model at ChatGPT blocked 400 with suggestion',mismatch1.status===400
-  &&mismatch1.j.code==='model_mismatch'&&mismatch1.j.suggested_model==='gpt-4o-mini'
+  &&mismatch1.j.code==='model_mismatch'&&mismatch1.j.suggested_model==='gpt-5-mini'
   &&mismatch1.j.error.includes('400'));
  const mismatch2=await api('/api/agents','POST',{service:'claude',type:'api',name:'غلط2',api_key:'sk-ant-x',model:'gpt-4o'},T);
  ok('v5 gpt model at Claude blocked',mismatch2.status===400&&mismatch2.j.code==='model_mismatch'
-  &&mismatch2.j.suggested_model==='claude-sonnet-4-5');
+  &&mismatch2.j.suggested_model==='claude-sonnet-5-6');
  const mismatch3=await api('/api/agents','POST',{service:'gemini',type:'api',name:'غلط3',api_key:'AIza-x',model:'gpt-4o-mini'},T);
  ok('v5 gpt model at Gemini blocked',mismatch3.status===400&&mismatch3.j.code==='model_mismatch');
  ok('v5 malformed model blocked',(await api('/api/agents','POST',
@@ -708,7 +708,7 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
   {method:'POST',headers:{Authorization:'Bearer '+outsider},body:Buffer.from('x')});
  ok('v7 raw upload outsider blocked',outsiderUp.status===403);
  const health7=await (await fetch(B+'/api/health')).json();
- ok('v7 health version',health7.version==='1.7.0');
+ ok('v7 health version',health7.version==='1.8.0');
 
  // ===== v8: bridge schedules/reminders + approvals warning =====
  const bridgeFetch=async(code,path,method='GET',body)=>{const r=await fetch(B+path,
@@ -967,6 +967,88 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
    res.resume();res.on('end',()=>resolve(res.headers['content-encoding']==='gzip'));})
    .on('error',()=>resolve(false));});
  ok('v8 catalog gzip + cache headers',gzipOk===true);
+
+
+ // ===== v9 =====
+ const cat9=await api('/api/catalog');
+ const byId=id=>cat9.j.find(x=>x.id===id);
+ ok('v9 current default models',byId('gemini').default_model==='gemini-4-hydrogen'
+  &&byId('claude').default_model==='claude-sonnet-5-6'
+  &&byId('chatgpt').default_model==='gpt-5-mini'
+  &&byId('kimi').default_model==='kimi-latest'
+  &&byId('cohere').default_model==='command-a');
+ ok('v9 creating AI auto-creates solo chat',!!a1.j.conversation_id
+  &&(await api('/api/conversations/'+a1.j.conversation_id+'/messages','GET',null,T)).status===200);
+ const soloMsg=await api('/api/conversations/'+a1.j.conversation_id+'/messages','POST',
+  {text:'افتكر: لوني المفضل أزرق'},T);await sleep(400);
+ const mem9=await api('/api/agents/'+a1.j.id+'/memory','GET',null,T);
+ ok('v9 auto memory captured',mem9.j.some(x=>x.text.includes('أزرق')));
+ const memAdd=await api('/api/agents/'+a1.j.id+'/memory','POST',{text:'بيحب الشاي'},T);
+ const memPatch=await api('/api/agents/'+a1.j.id+'/memory/'+memAdd.j.id,'PATCH',{text:'بيحب القهوة'},T);
+ ok('v9 memory add/edit',memPatch.j.text.includes('القهوة'));
+ ok('v9 memory owner only',(await api('/api/agents/'+a1.j.id+'/memory','GET',null,T2)).status===404);
+ ok('v9 memory delete',(await api('/api/agents/'+a1.j.id+'/memory/'+memAdd.j.id,'DELETE',null,T)).status===200);
+ const bridgeMem=await fetch(B+'/api/bridge/memory',{method:'POST',
+  headers:{'content-type':'application/json','X-Agent-Code':bridge.j.link_code},
+  body:JSON.stringify({text:'حقيقة من البريدج'})});
+ ok('v9 bridge memory',bridgeMem.status===201);
+ // reply + pin + @all
+ const baseMsg=await api('/api/conversations/'+conv.j.id+'/messages','POST',{text:'رسالة أصلية للرد'},T);
+ const replyMsg=await api('/api/conversations/'+conv.j.id+'/messages','POST',
+  {text:'ده رد',reply_to_id:baseMsg.j.id},T);
+ ok('v9 reply quote',replyMsg.j.reply_to&&replyMsg.j.reply_to.id===baseMsg.j.id);
+ const pin9=await api('/api/messages/'+baseMsg.j.id+'/pin','POST',{},T);
+ ok('v9 pin',pin9.j.pinned===true&&!!pin9.j.pinned_at);
+ ok('v9 unpin',(await api('/api/messages/'+baseMsg.j.id+'/pin','DELETE',null,T)).j.pinned===false);
+ const beforeAll=(await api('/api/conversations/'+conv.j.id+'/messages','GET',null,T)).j.length;
+ await api('/api/conversations/'+conv.j.id+'/messages','POST',{text:'@all ردوا كلكم'},T);
+ await sleep(700);
+ const afterAll=(await api('/api/conversations/'+conv.j.id+'/messages','GET',null,T)).j;
+ ok('v9 @all routes to all demo agents',afterAll.some(m=>m.sender_name==='نورو'&&m.text.includes('@all'))
+  &&afterAll.some(m=>m.sender_name==='مساعد'&&m.text.includes('@all')));
+ // attachments: upload does not auto-send, message carries image
+ const png9=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3]);
+ const up9=await fetch(B+'/api/files/raw?conversation_id='+conv.j.id+'&name=pic.png',
+  {method:'POST',headers:{Authorization:'Bearer '+T,'content-type':'image/png'},body:png9});
+ const up9j=await up9.json();
+ const msgsBeforeAtt=(await api('/api/conversations/'+conv.j.id+'/messages','GET',null,T)).j;
+ ok('v9 upload does not auto-send',up9.status===201&&!!up9j.url
+  &&!msgsBeforeAtt.some(m=>(m.attachments||[]).some(a=>a.id===up9j.id)));
+ const attMsg=await api('/api/conversations/'+conv.j.id+'/messages','POST',
+  {text:'',attachment_ids:[up9j.id]},T);
+ ok('v9 attachment message without text',attMsg.status===201
+  &&attMsg.j.attachments.length===1&&attMsg.j.attachments[0].mime==='image/png');
+ const dl9=await fetch(B+attMsg.j.attachments[0].url,{headers:{Authorization:'Bearer '+T}});
+ ok('v9 image served inline',dl9.status===200
+  &&(dl9.headers.get('content-disposition')||'').startsWith('inline'));
+ // vault username
+ const sec9=await api('/api/vault','POST',{name:'حساب',kind:'password',username:'ziad-user',value:'pw-hidden-9'},T);
+ const vault9=await api('/api/vault','GET',null,T);
+ const sec9row=vault9.j.find(x=>x.id===sec9.j.id);
+ ok('v9 vault password username, value hidden',sec9row.username==='ziad-user'
+  &&!JSON.stringify(vault9.j).includes('pw-hidden-9'));
+ const search9=await api('/api/search?q='+encodeURIComponent('رسالة أصلية'),'GET',null,T);
+ ok('v9 search carries conversation+message id',search9.j.length>=1
+  &&search9.j[0].conversation_id===conv.j.id&&search9.j[0].message_id===search9.j[0].id);
+ // model unavailable -> pick available from account list (mock OpenAI-compatible)
+ const mock9=http.createServer((req,res)=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{
+  if(req.url.endsWith('/models')){res.writeHead(200,{'content-type':'application/json'});
+   return res.end(JSON.stringify({data:[{id:'gemini-4-hydrogen'},{id:'gemini-9-flash'}]}));}
+  let model='';try{model=JSON.parse(d).model||decodeURIComponent((req.url.split('/models/')[1]||'').split(':')[0]);}catch(e){}
+  if(model!=='gemini-4-hydrogen'){res.writeHead(404,{'content-type':'application/json'});
+   return res.end(JSON.stringify({error:{message:'model not found'}}));}
+  res.writeHead(200,{'content-type':'text/event-stream'});
+  res.write('data: '+JSON.stringify({candidates:[{content:{parts:[{text:'تمام بالموديل الجديد'}]}}]})+'\n\n');res.end();});});
+ await new Promise(r=>mock9.listen(0,'127.0.0.1',r));
+ const gem9=await api('/api/agents','POST',{service:'gemini',type:'api',name:'جيميني تسعة',
+  api_key:'AIza-fake-9',model:'gemini-2.5-flash',
+  base_url:'http://127.0.0.1:'+mock9.address().port+'/v1beta'},T);
+ await api('/api/conversations/'+gem9.j.conversation_id+'/messages','POST',{text:'سلام'},T);
+ const gem9done=await waitFor(async()=>{
+  const ms=await api('/api/conversations/'+gem9.j.conversation_id+'/messages','GET',null,T);
+  return ms.j.some(m=>m.sender_type==='agent'&&m.text.includes('الموديل الجديد'))?ms.j:null;},8000);
+ ok('v9 legacy/unavailable model auto-upgraded and replies',!!gem9done);
+ try{mock9.closeAllConnections&&mock9.closeAllConnections();}catch(e){}mock9.close();
 
  console.log('\n'+pass+' passed, '+fail+' failed');
  srv.kill();process.exit(fail?1:0);})();
