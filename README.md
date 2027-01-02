@@ -1,4 +1,4 @@
-# AI Team — تطبيق فريق الـAI الموحّد — v7 (1.6.0)
+# AI Team — تطبيق فريق الـAI الموحّد — v8 (1.7.0)
 
 تطبيق واحد يجمع كل الـAI في شات واحد: جروبات وفردي، منشن، قوالب مين يرد،
 Schedule، Approvals، Secure Key Vault، وظهور ومشاركة لكل AI.
@@ -153,3 +153,44 @@ tests/test.js    اختبارات آلية: node tests/test.js
 - عنوان السيرفر في التطبيقات اختياري/قابل للتغيير؛ الافتراضي
   `http://localhost:8790` على نفس الجهاز، وعلى الموبايل عنوان
   الكمبيوتر على نفس الشبكة أو رابط النشر لما يتنشر.
+
+## v8 / 1.7.0 (2 Jan 2027) — سيرفر: بطء Gemini، تذكيرات الـAI، بادج، صورة جروب
+- **Gemini/المزودين ما يعلّقوش الشات**: timeouts منفصلة ومتكيفة
+  (اتصال/خمول بين الأجزاء/إجمالي، بتكبر مع الموديلات الـpro والبرومبت
+  الطويل وإعادة المحاولة)، streaming SSE حقيقي بbuffer للسطور المتقطعة،
+  إعادة محاولة ذكية (429/5xx/شبكة/تأخر قبل أول نص، مع `Retry-After`،
+  ومن غير إعادة بعد ما يوصل جزء من الرد عشان ما يتكررش)، الرد الجزئي
+  بيتحفظ ومتعلم إنه اتقطع، ورسالة عربي واضحة عند التأخر. حدث
+  `agent_waiting` عبر WebSocket كل 10 ثواني (`elapsed_ms`) عشان الواجهة
+  تبيّن «لسه شغال»، والمنشن/الكل بيشتغلوا بالتوازي. ضبط اختياري:
+  `PROVIDER_CONNECT_TIMEOUT_MS` (45000)، `PROVIDER_IDLE_TIMEOUT_MS` (60000)،
+  `PROVIDER_TOTAL_TIMEOUT_MS` (600000)، `PROVIDER_MAX_ATTEMPTS` (3)،
+  `PROVIDER_RETRY_BASE_MS` (800)، `PROVIDER_WAITING_EVENT_MS` (10000)،
+  `PROVIDER_MAX_CONCURRENT` (8).
+- **Bridge schedules**: الـAI المربوط يقدر يعمل/يشوف/يحذف تذكيراته بنفسه
+  (هيدر `X-Agent-Code` بس، ولازم يكون عضو في المحادثة):
+  `POST /api/bridge/schedules`، `GET /api/bridge/schedules[?conversation_id=]`،
+  `DELETE /api/bridge/schedules/:id`. `kind=reminder` يظهر في المحادثة في
+  معاده (⏰ + إشعار للأعضاء + يوصل للـAI في الـpoll بـ`kind=reminder`)،
+  و`kind=task` يتبعت كطلب مجدول. رسالة الربط بتشرح ده وبتشرح الموافقات
+  ببساطة: الخطوة الحساسة ما تتنفذش على طول، بتتعرض على صاحب القرار.
+- **تنبيه الموافقة في تاب Approvals نفسه** (بادج + صوت في الواجهة)، مش
+  رسالة في الشات: حدث WebSocket `approval` و`approval_decided` فيهم
+  `alert:{tab:'approvals',badge:true,sound:true|false}` و`approvals_pending`،
+  وإشعار `type=approval`، و`GET /api/approvals/pending-count`. القرار
+  بيوصل للـAI في الـpoll بـ`kind=approval_decision`. طلبات مكررة pending
+  بتتدمج، والقرار مرتين بيرجع 409.
+- **Notifications badge**: `GET /api/notifications/unread-count` بيرجع
+  `{unread_count,badge_count,conversations_unread,approvals_pending}`،
+  وحدث `hello` أول اتصال WebSocket وحدث `notification` و
+  `notifications_badge` (عند القراءة/الحذف) شايلين نفس العدّادات.
+  `GET /api/notifications?unread=1&limit=&before_id=` للتصفح.
+- **صورة جروب**: `POST /api/conversations/:id/photo` (مالك/admin؛ صورة خام
+  PNG/JPEG/WebP/GIF أو JSON `data_base64`؛ فحص magic bytes وحد
+  `MAX_PHOTO_BYTES` افتراضي 5MB)، `GET` للأعضاء مع ETag/304، `DELETE`
+  للمالك/admin. المحادثات بترجع `has_photo` و`photo_url` (من غير مسار
+  الديسك)، وحدث `conversation_photo` عبر WebSocket.
+- **أداء/أمان**: indexes جديدة، prepared-statement cache، إصلاح N+1 في
+  قائمة المحادثات، gzip للـJSON الكبير، ETag للكتالوج والملفات الثابتة،
+  كود الربط بالهيدر بس (مش في الرابط) وrate limit لكل AI، حدود لعدد
+  التذكيرات/طلبات الموافقة، وdummy verify في الدخول ضد تعداد الإيميلات.

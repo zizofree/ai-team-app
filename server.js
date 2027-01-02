@@ -1,11 +1,12 @@
 // AI Team App — backend (Node, zero dependencies). DB auto-installs on first run.
-const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto'),dns=require('dns').promises,net=require('net');
-const VERSION='1.6.0';
+const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto'),dns=require('dns').promises,net=require('net'),zlib=require('zlib');
+const VERSION='1.7.0';
 const {DatabaseSync}=require('node:sqlite');
 const PORT=process.env.PORT||8790, DATA=process.env.DATA_DIR||path.join(__dirname,'data');
 fs.mkdirSync(path.join(DATA,'files'),{recursive:true});
 const db=new DatabaseSync(path.join(DATA,'app.db'));
-db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;
+PRAGMA busy_timeout=5000; PRAGMA cache_size=-8000; PRAGMA temp_store=MEMORY;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT,email TEXT UNIQUE,pass TEXT,created_at TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id INTEGER,created_at TEXT,expires_at TEXT);
 CREATE TABLE IF NOT EXISTS agents(id INTEGER PRIMARY KEY,owner_id INTEGER,name TEXT,role TEXT,type TEXT,provider TEXT,model TEXT,visibility TEXT DEFAULT 'private',secret_id INTEGER,wake_url TEXT,link_code TEXT,enabled INTEGER DEFAULT 1,status TEXT DEFAULT 'offline',last_seen TEXT,created_at TEXT,service TEXT,base_url TEXT);
@@ -34,6 +35,25 @@ addCol('agents','service','TEXT');addCol('agents','base_url','TEXT');
 addCol('agents','health','TEXT');addCol('agents','health_detail','TEXT');addCol('agents','health_at','TEXT');addCol('agents','last_test_at','TEXT');
 addCol('agents','client_request_id','TEXT');addCol('messages','client_id','TEXT');
 addCol('files','mime','TEXT');addCol('files','sha256','TEXT');
+// v8: bridge schedules/reminders, approval conversation, group photo
+addCol('schedules','created_by_agent_id','INTEGER');addCol('schedules','kind',"TEXT DEFAULT 'task'");
+addCol('approvals','conv_id','INTEGER');
+addCol('bridge_queue','kind',"TEXT DEFAULT 'message'");
+addCol('conversations','photo_path','TEXT');addCol('conversations','photo_mime','TEXT');
+addCol('conversations','photo_sha256','TEXT');addCol('conversations','photo_updated_at','TEXT');
+db.exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,is_read,id);
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(enabled,run_at);
+CREATE INDEX IF NOT EXISTS idx_schedules_agent ON schedules(created_by_agent_id,enabled);
+CREATE INDEX IF NOT EXISTS idx_bridge_queue_agent ON bridge_queue(agent_id,delivered,id);
+CREATE INDEX IF NOT EXISTS idx_conv_members_user ON conv_members(user_id,conv_id);
+CREATE INDEX IF NOT EXISTS idx_agent_shares_user ON agent_shares(user_id,agent_id);
+CREATE INDEX IF NOT EXISTS idx_approvals_owner ON approvals(owner_id,status,id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_agents_link_code ON agents(link_code);
+CREATE INDEX IF NOT EXISTS idx_tasks_conv ON tasks(conv_id,id);`);
+// prepared-statement cache for hot paths
+const _stmts=new Map();
+const prep=sql=>{let x=_stmts.get(sql);if(!x){x=db.prepare(sql);_stmts.set(sql,x);}return x;};
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_agents_client_req ON agents(owner_id,client_request_id) WHERE client_request_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client ON messages(conv_id,sender_type,sender_id,client_id) WHERE client_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_messages_conv_id ON messages(conv_id,id);
@@ -60,6 +80,7 @@ const hash=p=>{const s=crypto.randomBytes(16).toString('hex');
 const vpass=(p,h)=>{try{const[s,x]=String(h||'').split(':');if(!s||!x)return false;
  const a=Buffer.from(x,'hex'),b=crypto.scryptSync(String(p||''),s,64);
  return a.length===b.length&&crypto.timingSafeEqual(a,b);}catch(e){return false;}};
+const DUMMY_PASS_HASH=hash('dummy-password-for-timing');
 const act=(uid,text)=>db.prepare('INSERT INTO activity(user_id,text,created_at)VALUES(?,?,?)').run(uid,text,now());
 
 // --- service catalog (v4): popular first, then API providers, agents, automation ---
@@ -503,10 +524,20 @@ function connectMessage(agent,serviceName,origin){
  const name=agent.name,code=agent.link_code;
  return 'أنت «'+name+'» ('+serviceName+') في فريق AI. اربط نفسك بالسيرفر ده وافضل متصل:\n'+
  'السيرفر: '+origin+'\nكود الربط: '+code+'\n'+
- '١) افحص الرسائل الجديدة باستمرار: GET '+origin+'/api/bridge/poll بهيدر X-Agent-Code: '+code+'\n'+
- '٢) كل رسالة فيها conversation_id وtext — نفّذ المطلوب ورد: POST '+origin+'/api/bridge/reply بنفس الهيدر وJSON: {"conversation_id": <id>, "text": "<ردك>"}\n'+
- '٣) كرر الفحص كل دقيقة تقريبًا عشان تفضل متصل. لو محتاج موافقة قبل نشر/حذف/دفع: POST '+origin+'/api/bridge/approval بنفس الهيدر و{"title":"...","detail":"..."}\n'+
- 'ما تشاركش كود الربط مع حد.';
+ 'كل طلباتك بهيدر X-Agent-Code: '+code+' (الهيدر بس، ما تحطش الكود في الرابط).\n'+
+ '١) افحص الرسائل الجديدة باستمرار: GET '+origin+'/api/bridge/poll\n'+
+ '٢) كل رسالة فيها conversation_id وtext وkind (message أو reminder أو approval_decision) — نفّذ المطلوب ورد: POST '+origin+'/api/bridge/reply وJSON: {"conversation_id": <id>, "text": "<ردك>"}\n'+
+ '٣) كرر الفحص كل دقيقة تقريبًا عشان تفضل متصل وما يفوتكش حاجة.\n'+
+ '٤) التذكيرات والجدولة: لو اتطلب منك تذكير أو مهمة في معاد، اعملها بنفسك من غير ما تستنى حد:\n'+
+ '   إنشاء: POST '+origin+'/api/bridge/schedules وJSON: {"conversation_id": <id>, "title": "<عنوان قصير>", "text": "<نص التذكير>", "run_at": "<وقت ISO 8601 بالتوقيت العالمي، مثال 2027-01-03T17:00:00.000Z>", "repeat_minutes": <رقم أو null>, "kind": "reminder"}\n'+
+ '   kind=reminder يعني التذكير يظهر في المحادثة في معاده ويوصلك في الفحص؛ kind=task يعني النص يتبعت في المحادثة في معاده كطلب يتنفذ.\n'+
+ '   عرض تذكيراتك: GET '+origin+'/api/bridge/schedules (أو ?conversation_id=<id>) — حذف: DELETE '+origin+'/api/bridge/schedules/<id>\n'+
+ '   حوّل أي وقت محلي يوصلك لـISO 8601 UTC قبل ما تبعت، وأكّد في ردك إن التذكير اتعمل ومعاده إيه.\n'+
+ '٥) الموافقات (Approvals): فايدتها ببساطة إن أي خطوة حساسة أو ما ينفعش تتراجع — نشر، حذف، دفع، تغيير حساب — ما تتنفذش على طول؛ بتتعرض الأول على صاحب القرار يوافق أو يرفض، فالشغل يمشي بأمان ومن غير مفاجآت. قبل أي خطوة من النوع ده:\n'+
+ '   ابعت طلب الموافقة: POST '+origin+'/api/bridge/approval وJSON: {"conversation_id": <id>, "title": "<هتعمل إيه بالظبط>", "detail": "<التفاصيل والمخاطر>", "kind": "publish"}\n'+
+ '   الطلب بيظهر فورًا في تاب Approvals عند صاحب القرار بعلامة/بادج وتنبيه صوتي، فهو هيشوفه من غير ما تبعت رسالة في الشات عن الانتظار — ما تبعتش رسالة شات تقول فيها إنك مستني موافقة.\n'+
+ '   وقّف عند الخطوة دي لحد ما القرار يوصلك في الفحص كرسالة kind=approval_decision — كمّل بس لو القرار approved، ولو rejected ما تنفذش وبلّغ بالنتيجة في المحادثة.\n'+
+ 'ما تشاركش كود الربط مع حد، وما تستخدموش بره السيرفر ده.';
 }
 function originOf(req){const proto=(req.headers['x-forwarded-proto']||'').split(',')[0].trim();
  const scheme=(proto==='https'||proto==='http')?proto:'http';
@@ -585,21 +616,22 @@ const clients=new Set();
 const tokenHash=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
 function sessionUser(token){if(!token||String(token).length>256)return null;
  const h=tokenHash(token);
- let s=db.prepare('SELECT * FROM sessions WHERE token=?').get(h);
- if(!s){s=db.prepare('SELECT * FROM sessions WHERE token=?').get(token);
-  if(s)db.prepare('UPDATE sessions SET token=? WHERE token=?').run(h,token);}
+ let s=prep('SELECT * FROM sessions WHERE token=?').get(h);
+ if(!s){s=prep('SELECT * FROM sessions WHERE token=?').get(token);
+  if(s)prep('UPDATE sessions SET token=? WHERE token=?').run(h,token);}
  if(!s)return null;
  if(s.expires_at&&Date.parse(s.expires_at)<=Date.now()){
   db.prepare('DELETE FROM sessions WHERE token=?').run(h);return null;}
- return db.prepare('SELECT id,name,email FROM users WHERE id=?').get(s.user_id)||null;}
+ return prep('SELECT id,name,email FROM users WHERE id=?').get(s.user_id)||null;}
 function wsAccept(req,sock){
  const key=req.headers['sec-websocket-key'];if(!key)return sock.destroy();
  const u=new URL(req.url,'http://x'),usr=sessionUser(u.searchParams.get('token')||'');
  if(!usr)return sock.destroy();
+ if([...clients].filter(x=>x.user_id===usr.id).length>=20)return sock.destroy();
  const acc=crypto.createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
  sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+acc+'\r\n\r\n');
- if([...clients].filter(x=>x.user_id===usr.id).length>=20)return sock.destroy();
  const c={sock,user_id:usr.id,alive:true};clients.add(c);
+ wsSend(c,{type:'hello',version:VERSION,user_id:usr.id,...badgePayload(usr.id)});
  sock.on('data',buf=>{try{let off=0;while(off<buf.length){const op=buf[off]&15;let len=buf[off+1]&127;off+=2;
   if(len===126){len=buf.readUInt16BE(off);off+=2;}else if(len===127){len=Number(buf.readBigUInt64BE(off));off+=8;}
   if(len>65536)return sock.destroy();
@@ -617,8 +649,8 @@ setInterval(()=>{for(const c of [...clients]){if(c.alive===false){try{c.sock.des
  c.alive=false;wsSend(c,null,9);}},30000).unref?.();
 
 // --- membership helpers ---
-const getConv=id=>db.prepare('SELECT * FROM conversations WHERE id=?').get(id);
-const memberRow=(convId,userId)=>db.prepare('SELECT * FROM conv_members WHERE conv_id=? AND user_id=?').get(convId,userId);
+const getConv=id=>prep('SELECT * FROM conversations WHERE id=?').get(id);
+const memberRow=(convId,userId)=>prep('SELECT * FROM conv_members WHERE conv_id=? AND user_id=?').get(convId,userId);
 function isMember(user,convId){const cv=getConv(convId);if(!cv)return false;
  return cv.owner_id===user.id||!!memberRow(convId,user.id);}
 function memberRole(user,conv){if(!conv)return null;if(conv.owner_id===user.id)return 'owner';
@@ -628,43 +660,74 @@ function canAccessConv(user,conv){if(!conv)return false;
  // legacy: a user an agent in this conversation was shared with could read it
  return !!db.prepare(`SELECT 1 FROM agent_shares s JOIN conv_agents ca ON ca.agent_id=s.agent_id
   WHERE ca.conv_id=? AND s.user_id=?`).get(conv.id,user.id);}
-function convUsers(convId){const cv=getConv(convId);if(!cv)return[];
- const ids=new Set([cv.owner_id]);
- for(const r of db.prepare('SELECT user_id FROM conv_members WHERE conv_id=?').all(convId))ids.add(r.user_id);
- for(const r of db.prepare(`SELECT s.user_id FROM agent_shares s JOIN conv_agents ca ON ca.agent_id=s.agent_id WHERE ca.conv_id=?`).all(convId))ids.add(r.user_id);
- return[...ids];}
+function convUsers(convId){
+ return prep(`SELECT owner_id id FROM conversations WHERE id=?
+  UNION SELECT user_id FROM conv_members WHERE conv_id=?
+  UNION SELECT s.user_id FROM agent_shares s JOIN conv_agents ca ON ca.agent_id=s.agent_id WHERE ca.conv_id=?`)
+  .all(convId,convId,convId).map(r=>r.id);}
 function convMemberIds(convId){const cv=getConv(convId);if(!cv)return[];
  const ids=new Set([cv.owner_id]);
  for(const r of db.prepare('SELECT user_id FROM conv_members WHERE conv_id=?').all(convId))ids.add(r.user_id);
  return[...ids];}
 const maxMsgId=convId=>(db.prepare('SELECT COALESCE(MAX(id),0) m FROM messages WHERE conv_id=?').get(convId)||{}).m||0;
-function myConversations(user){return db.prepare(`SELECT c.*,
+// group photo: never leak the on-disk path; clients use photo_url
+function presentConv(c,userId){if(!c)return c;const out={...c};delete out.photo_path;
+ if(userId!==undefined&&c.owner_id!==userId)delete out.invite_code;
+ out.has_photo=!!c.photo_path;
+ out.photo_url=c.photo_path?('/api/conversations/'+c.id+'/photo?v='+(Date.parse(c.photo_updated_at||'')||0)):null;
+ return out;}
+function myConversations(user){const rows=db.prepare(`SELECT c.*,
   CASE WHEN c.owner_id=? THEN 'owner' ELSE cm.role END member_role,
   (SELECT COUNT(*) FROM messages m WHERE m.conv_id=c.id
     AND m.id>COALESCE(cm.last_read_message_id,0)
     AND NOT(m.sender_type='user' AND m.sender_id=?)) unread_count
   FROM conversations c LEFT JOIN conv_members cm ON cm.conv_id=c.id AND cm.user_id=?
   WHERE c.owner_id=? OR cm.user_id IS NOT NULL ORDER BY c.id DESC`)
- .all(user.id,user.id,user.id,user.id)
- .map(c=>{if(c.owner_id!==user.id)delete c.invite_code;
-  c.agent_ids=db.prepare('SELECT agent_id FROM conv_agents WHERE conv_id=? ORDER BY rowid')
-   .all(c.id).map(r=>r.agent_id);return c;});}
+ .all(user.id,user.id,user.id,user.id);
+ const byConv=new Map(rows.map(c=>[c.id,[]]));
+ if(rows.length)for(const r of db.prepare(
+  `SELECT conv_id,agent_id FROM conv_agents WHERE conv_id IN(${rows.map(c=>Number(c.id)).join(',')}) ORDER BY rowid`).all())
+  if(byConv.has(r.conv_id))byConv.get(r.conv_id).push(r.agent_id);
+ return rows.map(c=>{c.agent_ids=byConv.get(c.id)||[];return presentConv(c,user.id);});}
 
-// --- notifications ---
+// --- notifications + unread badge ---
+const notifUnread=uid=>(prep('SELECT COUNT(*) c FROM notifications WHERE user_id=? AND is_read=0').get(uid)||{}).c||0;
+const convUnreadTotal=uid=>(prep(`SELECT COUNT(*) c FROM messages m
+ JOIN conv_members cm ON cm.conv_id=m.conv_id AND cm.user_id=?
+ WHERE m.id>COALESCE(cm.last_read_message_id,0)
+ AND NOT(m.sender_type='user' AND m.sender_id=?)`).get(uid,uid)||{}).c||0;
+const approvalsPending=uid=>(prep(
+ "SELECT COUNT(*) c FROM approvals WHERE owner_id=? AND status='pending'").get(uid)||{}).c||0;
+function badgePayload(uid){const unread=notifUnread(uid);
+ return{unread_count:unread,badge_count:unread,conversations_unread:convUnreadTotal(uid),
+  approvals_pending:approvalsPending(uid)};}
+const broadcastBadge=uid=>broadcast([uid],{type:'notifications_badge',...badgePayload(uid)});
 function notify(userId,type,title,bodyText,convId,refId){
  if(!userId)return null;
- const r=db.prepare('INSERT INTO notifications(user_id,type,title,body,conv_id,ref_id,created_at)VALUES(?,?,?,?,?,?,?)')
-  .run(userId,type,title||'',bodyText||'',convId||null,refId||null,now());
- const n=db.prepare('SELECT * FROM notifications WHERE id=?').get(Number(r.lastInsertRowid));
- broadcast([userId],{type:'notification',notification:n});return n;}
+ const created=now();
+ const r=prep('INSERT INTO notifications(user_id,type,title,body,conv_id,ref_id,created_at)VALUES(?,?,?,?,?,?,?)')
+  .run(userId,type,title||'',String(bodyText||'').slice(0,1000),convId||null,refId||null,created);
+ const n={id:Number(r.lastInsertRowid),user_id:userId,type,title:title||'',
+  body:String(bodyText||'').slice(0,1000),conv_id:convId||null,ref_id:refId||null,
+  is_read:0,created_at:created};
+ broadcast([userId],{type:'notification',notification:n,...badgePayload(userId)});
+ if(n.id%50===0){const total=(prep('SELECT COUNT(*) c FROM notifications WHERE user_id=?').get(userId)||{}).c||0;
+  if(total>1000)db.prepare(`DELETE FROM notifications WHERE user_id=? AND id NOT IN
+   (SELECT id FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 500)`).run(userId,userId);}
+ return n;}
 
 // --- helpers ---
 const SEC={'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
  'Referrer-Policy':'no-referrer','Cross-Origin-Opener-Policy':'same-origin',
  'Permissions-Policy':'camera=(), microphone=(self), geolocation=(), payment=(), usb=()',
  'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"};
-const send=(res,code,obj)=>{res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...SEC});
- res.end(JSON.stringify(obj));};
+const send=(res,code,obj,extra)=>{let payload=Buffer.from(JSON.stringify(obj));
+ const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...SEC,...(extra||{})};
+ const ae=String((res.req&&res.req.headers['accept-encoding'])||'');
+ if(payload.length>4096&&/\bgzip\b/.test(ae)){payload=zlib.gzipSync(payload);
+  headers['Content-Encoding']='gzip';headers.Vary='Accept-Encoding';}
+ headers['Content-Length']=payload.length;
+ res.writeHead(code,headers);res.end(payload);};
 const body=(req,limit=1024*1024)=>new Promise((resolve,reject)=>{
  let d='',size=0,tooBig=false;
  req.on('data',c=>{size+=c.length;if(size>limit){tooBig=true;d='';}else if(!tooBig)d+=c;});
@@ -678,13 +741,14 @@ const bearer=req=>(req.headers.authorization||'').replace('Bearer ','');
 function createSession(userId){const token=crypto.randomBytes(32).toString('hex');
  db.prepare('INSERT INTO sessions(token,user_id,created_at,expires_at)VALUES(?,?,?,?)')
   .run(tokenHash(token),userId,now(),new Date(Date.now()+30*864e5).toISOString());return token;}
+const BAD_HEALTH=new Set(['no_credit','model_error','key_error','rate_limit','provider_error']);
 function presentAgent(a,userId){if(!a)return a;const out={...a};
  if(a.owner_id!==userId){delete out.secret_id;delete out.wake_url;delete out.link_code;delete out.client_request_id;}
  // service + base_url are not secrets and are returned (owner edits them);
  // api_key is never stored on the agent row and never returned.
  if(a.type==='bridge'){const seen=a.last_seen?Date.parse(a.last_seen):0;
   if(!seen||Date.now()-seen>120000)out.status='offline';}
- const badHealth=['no_credit','model_error','key_error','rate_limit','provider_error'].includes(a.health);
+ const badHealth=BAD_HEALTH.has(a.health);
  if(badHealth&&a.type==='api')out.status=a.health;
  out.connection_state=a.type==='demo'?'ready'
   :a.type==='bridge'?(out.status==='offline'?'waiting_link':'connected')
@@ -722,7 +786,45 @@ function addMessage(convId,type,sid,name,text,clientId){
    notify(uid,'message','رسالة جديدة من '+name,String(text).slice(0,200),convId,id);}}
  return m;}
 
-// --- AI providers (streaming) ---
+// --- AI providers (streaming, adaptive timeouts, smart retry) ---
+// A slow provider must never hang the chat: separate connect / idle / total
+// budgets (scaled by model + prompt size + attempt), real SSE streaming with
+// a line buffer, retries only before any text arrived (no duplicated partial
+// replies), and a partial reply is saved (marked cut) instead of lost.
+const envMs=(name,def,min,max)=>{const v=Number(process.env[name]);
+ return Number.isFinite(v)&&v>0?Math.min(max,Math.max(min,v)):def;};
+const PROVIDER_CFG={
+ connectMs:envMs('PROVIDER_CONNECT_TIMEOUT_MS',45000,500,600000),
+ idleMs:envMs('PROVIDER_IDLE_TIMEOUT_MS',60000,500,900000),
+ totalMs:envMs('PROVIDER_TOTAL_TIMEOUT_MS',600000,5000,3600000),
+ retryBaseMs:envMs('PROVIDER_RETRY_BASE_MS',800,0,60000),
+ maxAttempts:Math.min(5,Math.max(1,Number(process.env.PROVIDER_MAX_ATTEMPTS)||3)),
+ waitingMs:envMs('PROVIDER_WAITING_EVENT_MS',10000,100,120000),
+ maxConcurrent:Math.min(64,Math.max(1,Number(process.env.PROVIDER_MAX_CONCURRENT)||8))};
+let providerActive=0;const providerWaiters=[];
+function providerSlot(shouldStop){
+ if(providerActive<PROVIDER_CFG.maxConcurrent){providerActive++;return Promise.resolve(true);}
+ return new Promise(resolve=>{const w={resolve,shouldStop};
+  w.timer=setInterval(()=>{if(shouldStop&&shouldStop()){
+   const i=providerWaiters.indexOf(w);if(i>=0)providerWaiters.splice(i,1);
+   clearInterval(w.timer);resolve(false);}},250);
+  providerWaiters.push(w);});}
+function providerSlotRelease(){providerActive=Math.max(0,providerActive-1);
+ while(providerWaiters.length&&providerActive<PROVIDER_CFG.maxConcurrent){
+  const w=providerWaiters.shift();clearInterval(w.timer);
+  if(w.shouldStop&&w.shouldStop()){w.resolve(false);continue;}
+  providerActive++;w.resolve(true);break;}}
+function timeoutFactor(model,promptChars,attempt){
+ let f=1;
+ if(/pro|thinking|reason|opus|o[13](-|$)/i.test(model||''))f*=1.8;
+ if(promptChars>30000)f*=1.5;else if(promptChars>10000)f*=1.25;
+ f*=Math.pow(1.4,attempt);
+ return Math.min(3.5,f);}
+function parseRetryAfter(headers){try{const v=headers&&headers.get&&headers.get('retry-after');
+ if(!v)return 0;const sec=Number(v);
+ if(Number.isFinite(sec))return Math.min(15000,Math.max(0,sec*1000));
+ const at=Date.parse(v);return Number.isFinite(at)?Math.min(15000,Math.max(0,at-Date.now())):0;
+}catch(e){return 0;}}
 async function providerReply(agent,history,onDelta,convId,shouldStop){
  const secret=agent.secret_id?db.prepare('SELECT * FROM vault WHERE id=?').get(agent.secret_id):null;
  if(!secret)throw new Error('لا يوجد مفتاح API في الخزنة لهذا الـAI');
@@ -735,6 +837,8 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
  const effModel=String(agent.model||'').trim()||PROVIDER_DEFAULT_MODEL[agent.provider]||'';
  const mc=modelCheck(agent.service,agent.provider,effModel);
  if(mc.error)throw new Error(mc.message_ar);
+ const entry=agent.service?catalogById(agent.service):null;
+ const svcName=(entry&&entry.name)||agent.provider||'المزود';
  // Anthropic/Gemini reject a leading assistant turn and consecutive
  // same-role turns (another classic 400): merge + drop leading assistant.
  const msgs=[];
@@ -744,9 +848,13 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
   if(msgs.length&&msgs[msgs.length-1].role===role)msgs[msgs.length-1].content+='\n'+content;
   else msgs.push({role,content});}
  if(!msgs.length)msgs.push({role:'user',content:'مرحبًا'});
+ // cap prompt size (drop oldest turns) so a huge history can't stall/400
+ let promptChars=msgs.reduce((n,m)=>n+m.content.length,0);
+ while(promptChars>60000&&msgs.length>1){promptChars-=msgs[0].content.length;msgs.shift();
+  while(msgs.length>1&&msgs[0].role==='assistant'){promptChars-=msgs[0].content.length;msgs.shift();}}
  let sys='أنت '+agent.name+'، دورك: '+(agent.role||'مساعد')+'. رد بلغة المستخدم.';
  if(convId){const notes=db.prepare('SELECT title,text FROM notes WHERE conv_id=? ORDER BY id').all(convId);
-  if(notes.length)sys+='\n\nمعرفة/ملاحظات المحادثة:\n'+notes.map(n=>'- '+(n.title?n.title+': ':'')+n.text).join('\n');}
+  if(notes.length)sys+=('\n\nمعرفة/ملاحظات المحادثة:\n'+notes.map(n=>'- '+(n.title?n.title+': ':'')+n.text).join('\n')).slice(0,10000);}
  const base=normalizeBaseUrl(agent.base_url);
  if(base&&!validWakeUrl(base,agent.service))throw new Error('base_url غير صالح لهذا الـAI');
  const rootOnly=b=>{try{const x=new URL(b);return !x.pathname||x.pathname==='/';}catch(e){return false;}};
@@ -763,28 +871,113 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
   url=b.endsWith('/chat/completions')?b:(rootOnly(b)&&!b.includes('api.deepseek.com')&&!b.includes('api.perplexity.ai')?b+'/v1/chat/completions':b+'/chat/completions');
   headers={Authorization:'Bearer '+key,'content-type':'application/json'};
   payload={model:effModel,stream:true,messages:[{role:'system',content:sys},...msgs]};}
- let r;
- try{r=await providerFetch(agent,key,url,{method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(180000)});}
- catch(e){throw new Error('ما قدرناش نوصل لمزود الـAI ('+redactSecrets(e.message,key)+') — راجع base_url والاتصال، أو جرّب تاني.');}
- if(!r.ok){const errBody=await r.text().catch(()=>'');
-  throw providerError(r.status,errBody,agent,effModel,key);}
- let full='',streamError='';const decd=new TextDecoder();
- const reader=r.body&&r.body.getReader?r.body.getReader():null;
- const handleChunk=chunk=>{for(const line of decd.decode(chunk).split('\n')){
-  if(!line.startsWith('data:'))continue;const d=line.slice(5).trim();if(!d||d==='[DONE]')continue;
-  try{const j=JSON.parse(d);let t='';
-   if(j.error){streamError=providerError(400,JSON.stringify(j),agent,effModel,key);return;}
-   if(agent.provider==='claude')t=j.delta?.text||'';
-   else if(agent.provider==='gemini')t=j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'';
-   else t=j.choices?.[0]?.delta?.content||'';
-   if(t){full+=t;onDelta(t);}}catch(e){}}};
- if(reader){while(true){if(shouldStop&&shouldStop()){try{await reader.cancel();}catch(e){}break;}
-   const{done,value}=await reader.read();if(done)break;handleChunk(value);}}
- else for await(const chunk of r.body){if(shouldStop&&shouldStop())break;handleChunk(chunk);}
- if(streamError&&!full)throw streamError;
- if(!full&&!(shouldStop&&shouldStop()))
-  throw new Error('المزود رد من غير أي نص — غالبًا الموديل «'+effModel+'» مش متاح لحسابك أو الرد اتحجب. جرّب «اختبار الاتصال» من تعديل الـAI أو غيّر الموديل للافتراضي الصحيح.');
- return full;}
+ // coalesce tiny deltas into fewer WebSocket frames (still near-instant)
+ let pending='',flushTimer=null;
+ const flush=()=>{if(flushTimer){clearTimeout(flushTimer);flushTimer=null;}
+  if(pending){const x=pending;pending='';try{onDelta(x);}catch(e){}}};
+ const emit=t=>{if(!t)return;pending+=t;
+  if(pending.length>=240)flush();
+  else if(!flushTimer)flushTimer=setTimeout(flush,40);};
+ const extract=j=>{let t='';
+  if(agent.provider==='claude')t=(j.delta&&j.delta.text)||'';
+  else if(agent.provider==='gemini')t=((j.candidates&&j.candidates[0]&&j.candidates[0].content
+    &&j.candidates[0].content.parts)||[]).filter(x=>!x.thought).map(x=>x.text||'').join('');
+  else{const c=j.choices&&j.choices[0]&&((j.choices[0].delta&&j.choices[0].delta.content)
+    ||(j.choices[0].message&&j.choices[0].message.content));
+   t=typeof c==='string'?c:(Array.isArray(c)?c.map(x=>x.text||'').join(''):'');}
+  return t;};
+ const timeoutError=(phase,ms)=>{const sec=Math.max(1,Math.round(ms/1000));
+  const what=phase==='connect'?'اتأخر في بدء الرد (مفيش أي جزء وصل خلال '+sec+' ثانية)'
+   :phase==='idle'?'وقف عن إرسال الرد لمدة '+sec+' ثانية'
+   :'الرد طول أكتر من '+sec+' ثانية';
+  const flash=(agent.provider==='gemini'&&!/flash/i.test(effModel))
+   ?' أو جرّب موديل أسرع زي gemini-2.5-flash':'';
+  const e=new Error(svcName+' '+what+' — وقفنا الانتظار عشان الشات ما يعلّقش. جرّب تاني'+flash+'.');
+  e.kind='timeout';e.phase=phase;return e;};
+ let lastErr=null;
+ for(let attempt=0;attempt<PROVIDER_CFG.maxAttempts;attempt++){
+  const factor=timeoutFactor(effModel,promptChars,attempt);
+  const connectMs=Math.round(PROVIDER_CFG.connectMs*factor);
+  const idleMs=Math.round(PROVIDER_CFG.idleMs*factor);
+  const totalMs=Math.round(PROVIDER_CFG.totalMs*Math.min(2,factor));
+  let full='',streamError=null,err=null,timedOut=null,timedOutMs=0,stopped=false,truncated=false;
+  const controller=new AbortController();
+  const abortWith=phase=>{if(!timedOut){timedOut=phase;
+   timedOutMs=phase==='connect'?connectMs:phase==='idle'?idleMs:totalMs;}
+   try{controller.abort();}catch(e){}};
+  const connectTimer=setTimeout(()=>abortWith('connect'),connectMs);
+  const totalTimer=setTimeout(()=>abortWith('total'),totalMs);
+  let idleTimer=null;
+  const armIdle=()=>{if(idleTimer)clearTimeout(idleTimer);
+   idleTimer=setTimeout(()=>abortWith('idle'),idleMs);};
+  const stopChecker=setInterval(()=>{if(shouldStop&&shouldStop()){
+   stopped=true;try{controller.abort();}catch(e){}}},200);
+  try{
+   const r=await safeFetch(url,{method:'POST',headers,
+    body:JSON.stringify(payload),signal:controller.signal},agent.service);
+   clearTimeout(connectTimer);
+   if(!r.ok){const errBody=await r.text().catch(()=>'');
+    const e=providerError(r.status,errBody,agent,effModel,key);
+    e.retryAfterMs=parseRetryAfter(r.headers);throw e;}
+   armIdle();
+   const ctype=String(r.headers.get('content-type')||'');
+   if(ctype.includes('application/json')&&!ctype.includes('event-stream')){
+    // provider ignored streaming: one JSON body, still timeout-guarded
+    const j=JSON.parse(await r.text()||'{}');
+    if(j.error)throw providerError(400,JSON.stringify(j),agent,effModel,key);
+    const t=extract(j);if(t){full+=t;emit(t);}
+   }else{
+    const decd=new TextDecoder();let buf='';
+    const handleLine=line=>{line=line.replace(/\r$/,'');
+     if(!line.startsWith('data:'))return;
+     const d=line.slice(5).trim();if(!d||d==='[DONE]')return;
+     let j;try{j=JSON.parse(d);}catch(e){return;}
+     if(j.error){streamError=providerError(400,JSON.stringify(j),agent,effModel,key);return;}
+     if(j.promptFeedback&&j.promptFeedback.blockReason&&!streamError){
+      streamError=new Error(svcName+' حجب الرد ('+j.promptFeedback.blockReason+') — غيّر صياغة الرسالة وجرّب تاني.');
+      streamError.kind='blocked';return;}
+     const t=extract(j);if(t){full+=t;emit(t);}};
+    const reader=r.body&&r.body.getReader?r.body.getReader():null;
+    if(reader){while(true){const{done,value}=await reader.read();if(done)break;
+      armIdle();buf+=decd.decode(value,{stream:true});
+      let nl;while((nl=buf.indexOf('\n'))>=0){handleLine(buf.slice(0,nl));buf=buf.slice(nl+1);}
+      if(full.length>200000){truncated=true;try{await reader.cancel();}catch(e){}break;}}}
+    else for await(const chunk of r.body){armIdle();
+     buf+=decd.decode(chunk,{stream:true});
+     let nl;while((nl=buf.indexOf('\n'))>=0){handleLine(buf.slice(0,nl));buf=buf.slice(nl+1);}}
+    buf+=decd.decode();if(buf.trim())handleLine(buf);
+   }
+  }catch(e){err=e;}
+  clearTimeout(connectTimer);clearTimeout(totalTimer);
+  if(idleTimer)clearTimeout(idleTimer);
+  clearInterval(stopChecker);
+  if(stopped||(shouldStop&&shouldStop())){flush();
+   return{text:full,truncated:false,attempts:attempt+1,stopped:true};}
+  if(!err&&streamError)err=streamError;
+  if(full){flush();
+   // partial text is never thrown away and never retried (no duplicates)
+   return{text:full,truncated:truncated||!!err||!!timedOut,attempts:attempt+1};}
+  if(!err){err=new Error('المزود رد من غير أي نص — غالبًا الموديل «'+effModel+'» مش متاح لحسابك أو الرد اتحجب. جرّب «اختبار الاتصال» من تعديل الـAI أو غيّر الموديل للافتراضي الصحيح.');
+   err.kind='empty_reply';}
+  if(timedOut)err=timeoutError(timedOut,timedOutMs);
+  else if(!err.kind){ // network / DNS / abort without a phase
+   const raw=String(err.message||err);
+   if(/SSRF|غير صالح/.test(raw)){err.kind='provider_error';}
+   else{const e2=new Error('ما قدرناش نوصل لمزود الـAI ('+redactSecrets(raw,key)+') — راجع base_url والاتصال، أو جرّب تاني.');
+    e2.kind='network';err=e2;}}
+  lastErr=err;
+  const noRetryKinds=['no_credit','key_error','model_error','blocked'];
+  let retryable=!noRetryKinds.includes(err.kind)
+   &&(err.kind==='timeout'||err.kind==='network'||err.kind==='empty_reply'
+    ||[429,500,502,503,504].includes(err.status));
+  if(err.kind==='timeout'||err.kind==='empty_reply')retryable=retryable&&attempt<1;
+  if(!retryable||attempt>=PROVIDER_CFG.maxAttempts-1)throw err;
+  const backoff=err.retryAfterMs||(PROVIDER_CFG.retryBaseMs*Math.pow(2,attempt)
+   +Math.floor(Math.random()*250));
+  await new Promise(r=>setTimeout(r,backoff));
+  if(shouldStop&&shouldStop())return{text:'',truncated:false,attempts:attempt+1,stopped:true};
+ }
+ throw lastErr||new Error('تعذر الرد من المزود');}
 
 // --- agent runs (stoppable) ---
 const running=new Map(); // convId -> Set of run tokens {stopped}
@@ -794,7 +987,7 @@ async function runAgent(agent,convId,triggerText,run){
  const users=convUsers(convId);
  db.prepare("UPDATE agents SET status='busy' WHERE id=?").run(agent.id);
  broadcast(users,{type:'presence',agent_id:agent.id,status:'busy'});
- broadcast(users,{type:'typing',conversation_id:convId,agent_name:agent.name});
+ broadcast(users,{type:'typing',conversation_id:convId,agent_id:agent.id,agent_name:agent.name});
  let out='';
  try{
   if(agent.type==='demo'){await new Promise(r=>setTimeout(r,50));
@@ -812,34 +1005,48 @@ async function runAgent(agent,convId,triggerText,run){
    const attempt=ag=>providerReply(ag,hist,t=>broadcast(users,
     {type:'delta',conversation_id:convId,agent_id:agent.id,agent_name:agent.name,text:t}),
     convId,()=>run&&run.stopped);
-   let full;
-   try{full=await attempt(agent);}
-   catch(e){
-    if(e.kind==='model_error'&&agent.secret_id){
-     // model not in this account: pick one that is, save it, retry once
-     const sec=db.prepare('SELECT * FROM vault WHERE id=?').get(agent.secret_id);
-     let fixed=null;
-     if(sec){try{const ids=await fetchModelIds(agent,dec(sec.cipher));
-       fixed=pickAvailableModel(ids,agent,agent.model);}catch(e2){}}
-     if(fixed&&fixed!==agent.model){
-      db.prepare('UPDATE agents SET model=? WHERE id=?').run(fixed,agent.id);
-      agent={...agent,model:fixed};
-      full=await attempt(agent);
-     }else throw e;
-    }else throw e;}
-   setAgentHealth(agent.id,null,null);db.prepare('UPDATE agents SET last_test_at=? WHERE id=?').run(now(),agent.id);
-   if(full&&!(run&&run.stopped)){out=full;addMessage(convId,'agent',agent.id,agent.name,full);}}
+   // heartbeat so the UI can show "still working (Ns)" instead of a hang
+   const startedAt=Date.now();
+   const waiting=setInterval(()=>broadcast(users,{type:'agent_waiting',
+    conversation_id:convId,agent_id:agent.id,agent_name:agent.name,
+    elapsed_ms:Date.now()-startedAt,phase:'waiting_provider'}),PROVIDER_CFG.waitingMs);
+   waiting.unref?.();
+   let result=null,slot=false;
+   try{
+    slot=await providerSlot(()=>run&&run.stopped);
+    if(slot&&!(run&&run.stopped)){
+     try{result=await attempt(agent);}
+     catch(e){
+      if(e.kind==='model_error'&&agent.secret_id){
+       // model not in this account: pick one that is, save it, retry once
+       const sec=db.prepare('SELECT * FROM vault WHERE id=?').get(agent.secret_id);
+       let fixed=null;
+       if(sec){try{const ids=await fetchModelIds(agent,dec(sec.cipher));
+         fixed=pickAvailableModel(ids,agent,agent.model);}catch(e2){}}
+       if(fixed&&fixed!==agent.model){
+        db.prepare('UPDATE agents SET model=? WHERE id=?').run(fixed,agent.id);
+        agent={...agent,model:fixed};
+        result=await attempt(agent);
+       }else throw e;
+      }else throw e;}}
+   }finally{clearInterval(waiting);if(slot)providerSlotRelease();}
+   if(result&&result.text&&!(run&&run.stopped)){
+    setAgentHealth(agent.id,null,null);
+    db.prepare('UPDATE agents SET last_test_at=? WHERE id=?').run(now(),agent.id);
+    out=result.text;
+    addMessage(convId,'agent',agent.id,agent.name,
+     result.truncated?result.text+'\n\n⏳ (الرد اتقطع قبل ما يكمّل — ابعت «كمّل» لو عايز الباقي)':result.text);}}
  }catch(e){
   const kind=e.kind||'provider_error';
   const prev=db.prepare('SELECT health,health_at FROM agents WHERE id=?').get(agent.id);
   setAgentHealth(agent.id,kind,e.message);
-  const recent=prev&&prev.health===kind&&prev.health_at&&(Date.now()-Date.parse(prev.health_at)<10*60000);
+  const recent=kind!=='timeout'&&prev&&prev.health===kind&&prev.health_at&&(Date.now()-Date.parse(prev.health_at)<10*60000);
   if(!(run&&run.stopped)&&!recent)
    addMessage(convId,'system',null,'النظام','⚠️ '+agent.name+': '+e.message);}
  finally{
   const cur=db.prepare('SELECT health FROM agents WHERE id=?').get(agent.id);
-  const st=(cur&&cur.health)||'online';
-  db.prepare("UPDATE agents SET status=?,last_seen=? WHERE id=?").run(st==='online'?'online':st,now(),agent.id);
+  const st=(cur&&BAD_HEALTH.has(cur.health))?cur.health:'online';
+  db.prepare("UPDATE agents SET status=?,last_seen=? WHERE id=?").run(st,now(),agent.id);
   broadcast(users,{type:'presence',agent_id:agent.id,status:st,health:(cur&&cur.health)||null});}
  return out;}
 
@@ -853,7 +1060,7 @@ function routeAgents(conv,user,text){
  running.get(conv.id).add(run);
  const done=()=>{const s=running.get(conv.id);if(s){s.delete(run);if(!s.size)running.delete(conv.id);}};
  return (async()=>{try{
-  if(mentioned.length){for(const a of mentioned){if(run.stopped)break;await runAgent(a,conv.id,text,run);}return;}
+  if(mentioned.length){await Promise.all(mentioned.map(a=>runAgent(a,conv.id,text,run)));return;}
   if(conv.template==='sequential'){const prev=[];
    for(const a of agents){if(run.stopped)break;
     const trig=prev.length?text+'\n\nردود اللي قبلك:\n'+prev.join('\n'):text;
@@ -877,19 +1084,64 @@ function routeAgents(conv,user,text){
   else if(conv.template==='leader')targets=agents.filter(a=>/قائد|leader/i.test(a.role||'')).slice(0,1);
   else targets=agents.length===1?agents:[];
   if(!targets.length&&agents.length)targets=[agents[0]];
-  for(const a of targets){if(run.stopped)break;await runAgent(a,conv.id,text,run);}
+  await Promise.all(targets.map(a=>runAgent(a,conv.id,text,run)));
  }finally{done();}})();}
 
-// --- scheduler ---
-setInterval(()=>{const due=db.prepare("SELECT * FROM schedules WHERE enabled=1 AND run_at<=?").all(now());
- for(const s of due){const conv=getConv(s.conv_id);if(!conv)continue;
-  const owner=db.prepare('SELECT id,name,email FROM users WHERE id=?').get(s.owner_id);
-  if(!owner)continue;
-  addMessage(s.conv_id,'user',owner.id,owner.name+' (مجدولة)',s.text);
-  routeAgents(conv,owner,s.text);act(s.owner_id,'نفذت مهمة مجدولة: '+s.title);
-  if(s.repeat_minutes)db.prepare('UPDATE schedules SET run_at=?,last_run=? WHERE id=?')
-   .run(new Date(Date.now()+s.repeat_minutes*60000).toISOString(),now(),s.id);
-  else db.prepare('UPDATE schedules SET enabled=0,last_run=? WHERE id=?').run(now(),s.id);}},5000);
+// --- schedules (user + bridge-created reminders/tasks) ---
+const presentSchedule=sc=>sc?{...sc,conversation_id:sc.conv_id,
+ kind:sc.kind||'task',created_by_agent_id:sc.created_by_agent_id||null}:sc;
+function parseScheduleInput(b,opts={}){
+ const text=b.text;
+ if(!validText(text))return{error:'نص التذكير/المهمة فاضي أو أطول من '+MAX_MSG+' حرف'};
+ const runAt=b.run_at;
+ if(!runAt||typeof runAt!=='string'||isNaN(Date.parse(runAt)))
+  return{error:'run_at لازم وقت ISO 8601 صحيح، مثال 2027-01-03T17:00:00.000Z'};
+ const runMs=Date.parse(runAt);
+ if(runMs>Date.now()+5*365*864e5)return{error:'run_at بعيد زيادة (أكتر من 5 سنين)'};
+ if(opts.requireFuture&&runMs<Date.now()-5*60000)
+  return{error:'run_at في الماضي — التذكير لازم يكون في المستقبل (وقت ISO 8601 UTC)'};
+ let repeat=null;
+ if(b.repeat_minutes!==undefined&&b.repeat_minutes!==null&&b.repeat_minutes!==''){
+  repeat=Number(b.repeat_minutes);
+  if(!Number.isInteger(repeat)||repeat<1||repeat>525600)
+   return{error:'repeat_minutes لازم عدد صحيح بين 1 و525600 أو null'};}
+ const kind=b.kind===undefined?(opts.defaultKind||'task'):b.kind;
+ if(!['reminder','task'].includes(kind))return{error:'kind لازم reminder أو task'};
+ const title=(typeof b.title==='string'&&b.title.trim())?b.title.trim().slice(0,200)
+  :String(text).trim().slice(0,80);
+ return{value:{title,text,run_at:new Date(runMs).toISOString(),repeat_minutes:repeat,kind}};}
+function fireSchedule(sc){
+ const conv=getConv(sc.conv_id);
+ const nextRun=sc.repeat_minutes?new Date(Date.now()+sc.repeat_minutes*60000).toISOString():sc.run_at;
+ // atomic claim: only the run that flips run_at/enabled fires it (no doubles)
+ const claim=db.prepare(`UPDATE schedules SET run_at=?,last_run=?,enabled=?
+  WHERE id=? AND enabled=1 AND run_at=?`)
+  .run(nextRun,now(),sc.repeat_minutes?1:0,sc.id,sc.run_at);
+ if(!claim.changes)return;
+ if(!conv){db.prepare('UPDATE schedules SET enabled=0 WHERE id=?').run(sc.id);return;}
+ const owner=db.prepare('SELECT id,name,email FROM users WHERE id=?').get(sc.owner_id);
+ if(!owner)return;
+ const creator=sc.created_by_agent_id
+  ?db.prepare('SELECT id,name FROM agents WHERE id=?').get(sc.created_by_agent_id):null;
+ if((sc.kind||'task')==='reminder'){
+  const msg=addMessage(sc.conv_id,'system',creator?creator.id:null,
+   creator?creator.name:'النظام','⏰ تذكير: '+sc.title+'\n'+sc.text);
+  for(const uid of convMemberIds(sc.conv_id))
+   notify(uid,'reminder','⏰ تذكير: '+sc.title,sc.text,sc.conv_id,sc.id);
+  if(creator)db.prepare(`INSERT INTO bridge_queue(agent_id,conv_id,message_id,text,kind,created_at)
+   VALUES(?,?,?,?,?,?)`).run(creator.id,sc.conv_id,msg.id,
+   '⏰ معاد التذكير #'+sc.id+' «'+sc.title+'»: '+sc.text,'reminder',now());
+ }else{
+  addMessage(sc.conv_id,'user',owner.id,owner.name+' (مجدولة)',sc.text);
+  routeAgents(conv,owner,sc.text);}
+ act(sc.owner_id,'نفذت مهمة مجدولة: '+sc.title);
+ broadcast(convUsers(sc.conv_id),{type:'schedule_fired',
+  conversation_id:sc.conv_id,schedule:presentSchedule(
+   db.prepare('SELECT * FROM schedules WHERE id=?').get(sc.id))});}
+setInterval(()=>{let due=[];
+ try{due=db.prepare("SELECT * FROM schedules WHERE enabled=1 AND run_at<=? ORDER BY run_at LIMIT 100").all(now());}
+ catch(e){return;}
+ for(const sc of due){try{fireSchedule(sc);}catch(e){}}},5000);
 
 // --- HTTP ---
 const MIME={'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'};
@@ -921,14 +1173,17 @@ const server=http.createServer(async(req,res)=>{
    if(cat)list=list.filter(s=>s.category===cat);
    const method=u.searchParams.get('method');
    if(method)list=list.filter(s=>s.method===method||s.method==='both');
-   return send(res,200,list);}
+   const etag='"cat-'+crypto.createHash('sha1').update(JSON.stringify(list)).digest('hex')+'"';
+   if(req.headers['if-none-match']===etag){res.writeHead(304,{...SEC,ETag:etag});return res.end();}
+   return send(res,200,list,{'Cache-Control':'public, max-age=300',ETag:etag});}
   if(p==='/api/auth/register'&&req.method==='POST'){
    const ip=clientIp(req);
    if(rateLimited('reg:'+ip,100,3600000))return send(res,429,{error:'محاولات كتير، استنى شوية'});
    rateHit('reg:'+ip);
    const b=await body(req);
-   if(!b.name||typeof b.name!=='string'||!validEmail(b.email||'')||!b.password||String(b.password).length<6)
-    return send(res,400,{error:'الاسم وإيميل صحيح وباسورد 6 حروف على الأقل'});
+   if(!b.name||typeof b.name!=='string'||b.name.trim().length>100||!validEmail(b.email||'')
+    ||!b.password||String(b.password).length<6||String(b.password).length>256)
+    return send(res,400,{error:'الاسم (100 حرف كحد أقصى) وإيميل صحيح وباسورد 6-256 حرف'});
    try{const r=db.prepare('INSERT INTO users(name,email,pass,created_at)VALUES(?,?,?,?)')
     .run(b.name.trim(),b.email.trim().toLowerCase(),hash(String(b.password)),now());
     const uid=Number(r.lastInsertRowid);
@@ -939,33 +1194,106 @@ const server=http.createServer(async(req,res)=>{
    const key='login:'+clientIp(req)+':'+email;
    if(rateLimited(key,10,15*60000))return send(res,429,{error:'محاولات دخول كتير، استنى 15 دقيقة'});
    const usr=db.prepare('SELECT * FROM users WHERE email=?').get(email);
-   if(!usr||!vpass(b.password||'',usr.pass)){rateHit(key);return send(res,401,{error:'بيانات دخول غلط'});}
+   const passOk=String(b.password||'').length<=256
+    &&vpass(b.password||'',usr?usr.pass:DUMMY_PASS_HASH);
+   if(!usr||!passOk){rateHit(key);return send(res,401,{error:'بيانات دخول غلط'});}
    rateClear(key);
    return send(res,200,{token:createSession(usr.id),user:{id:usr.id,name:usr.name,email:usr.email}});}
-  // Agent bridge (link code auth)
+  // Agent bridge (link code auth, header only — never in the URL/logs)
   if(p.startsWith('/api/bridge/')){
-   if(tooMany('bridge:'+clientIp(req),600,60000))return send(res,429,{error:'طلبات bridge كتير'});
-   const code=req.headers['x-agent-code']||u.searchParams.get('code');
-   const agent=db.prepare('SELECT * FROM agents WHERE link_code=? AND type=?').get(code||'','bridge');
+   if(tooMany('bridge:'+clientIp(req),900,60000))return send(res,429,{error:'طلبات bridge كتير'});
+   const code=req.headers['x-agent-code'];
+   if(!code||String(code).length>128)return send(res,401,{error:'كود ربط غلط'});
+   const agent=prep('SELECT * FROM agents WHERE link_code=? AND type=?').get(String(code),'bridge');
    if(!agent)return send(res,401,{error:'كود ربط غلط'});
+   const isPoll=p==='/api/bridge/poll';
+   if(tooMany('bridge-agent:'+agent.id+(isPoll?':poll':':write'),isPoll?300:120,60000))
+    return send(res,429,{error:'طلبات bridge كتير من الـAI ده، هدّي شوية'});
    db.prepare("UPDATE agents SET status='online',last_seen=? WHERE id=?").run(now(),agent.id);
-   if(p==='/api/bridge/poll'){const items=db.prepare('SELECT * FROM bridge_queue WHERE agent_id=? AND delivered=0').all(agent.id);
-    db.prepare('UPDATE bridge_queue SET delivered=1 WHERE agent_id=?').run(agent.id);
-    return send(res,200,{agent:agent.name,messages:items});}
+   const agentInConv=cid=>!!prep('SELECT 1 FROM conv_agents WHERE conv_id=? AND agent_id=?')
+    .get(cid,agent.id);
+   if(isPoll&&(req.method==='GET'||req.method==='POST')){
+    const items=db.prepare(`SELECT * FROM bridge_queue WHERE agent_id=? AND delivered=0
+     ORDER BY id LIMIT 100`).all(agent.id);
+    if(items.length)db.prepare(`UPDATE bridge_queue SET delivered=1
+     WHERE id IN(${items.map(i=>Number(i.id)).join(',')})`).run();
+    return send(res,200,{agent:agent.name,agent_id:agent.id,
+     messages:items.map(i=>({...i,conversation_id:i.conv_id,kind:i.kind||'message'}))});}
    if(p==='/api/bridge/reply'&&req.method==='POST'){const b=await body(req);
     if(!validText(b.text))return send(res,400,{error:'الرسالة فاضية أو أطول من '+MAX_MSG+' حرف'});
     const conv=getConv(b.conversation_id);
-    if(!conv||!db.prepare('SELECT 1 FROM conv_agents WHERE conv_id=? AND agent_id=?').get(conv.id,agent.id))
+    if(!conv||!agentInConv(conv.id))
      return send(res,403,{error:'الـAI مش عضو في المحادثة دي'});
-    addMessage(conv.id,'agent',agent.id,agent.name,b.text,b.client_id);
-    return send(res,201,{ok:true});}
+    const msg=addMessage(conv.id,'agent',agent.id,agent.name,b.text,b.client_id);
+    return send(res,201,{ok:true,message_id:msg.id,conversation_id:conv.id});}
+   if(p==='/api/bridge/schedules'&&req.method==='GET'){
+    const cid=u.searchParams.get('conversation_id');
+    let rows;
+    if(cid){if(!agentInConv(Number(cid)))
+      return send(res,403,{error:'الـAI مش عضو في المحادثة دي'});
+     rows=db.prepare(`SELECT * FROM schedules WHERE created_by_agent_id=? AND conv_id=?
+      ORDER BY run_at`).all(agent.id,Number(cid));}
+    else rows=db.prepare(`SELECT * FROM schedules WHERE created_by_agent_id=?
+     ORDER BY run_at`).all(agent.id);
+    return send(res,200,rows.map(presentSchedule));}
+   if(p==='/api/bridge/schedules'&&req.method==='POST'){const b=await body(req);
+    if(tooMany('bridge-sched:'+agent.id,30,3600000))
+     return send(res,429,{error:'عملت تذكيرات كتير في ساعة، استنى شوية'});
+    const conv=getConv(b.conversation_id);
+    if(!conv||!agentInConv(conv.id))
+     return send(res,403,{error:'الـAI مش عضو في المحادثة دي'});
+    const parsed=parseScheduleInput(b,{requireFuture:true,defaultKind:'reminder'});
+    if(parsed.error)return send(res,400,{error:parsed.error});
+    const active=(db.prepare(`SELECT COUNT(*) c FROM schedules
+     WHERE created_by_agent_id=? AND enabled=1`).get(agent.id)||{}).c||0;
+    if(active>=50)return send(res,429,{error:'عندك 50 تذكير/مهمة شغالة، احذف قديم الأول'});
+    const v=parsed.value;
+    const r=db.prepare(`INSERT INTO schedules(owner_id,title,conv_id,text,run_at,
+     repeat_minutes,created_by_agent_id,kind)VALUES(?,?,?,?,?,?,?,?)`)
+     .run(agent.owner_id,v.title,conv.id,v.text,v.run_at,v.repeat_minutes,agent.id,v.kind);
+    const sc=db.prepare('SELECT * FROM schedules WHERE id=?').get(Number(r.lastInsertRowid));
+    broadcast(convUsers(conv.id),{type:'schedule_created',conversation_id:conv.id,
+     schedule:presentSchedule(sc)});
+    return send(res,201,presentSchedule(sc));}
+   const sm=p.match(/^\/api\/bridge\/schedules\/(\d+)$/);
+   if(sm&&req.method==='DELETE'){
+    const sc=db.prepare('SELECT * FROM schedules WHERE id=? AND created_by_agent_id=?')
+     .get(sm[1],agent.id);
+    if(!sc)return send(res,404,{error:'التذكير/المهمة مش موجودة أو مش بتاعتك'});
+    db.prepare('DELETE FROM schedules WHERE id=?').run(sc.id);
+    broadcast(convUsers(sc.conv_id),{type:'schedule_deleted',
+     conversation_id:sc.conv_id,schedule_id:sc.id});
+    return send(res,200,{ok:true,id:sc.id});}
    if(p==='/api/bridge/approval'&&req.method==='POST'){const b=await body(req);
-    const r=db.prepare('INSERT INTO approvals(owner_id,agent_id,title,detail,kind,created_at)VALUES(?,?,?,?,?,?)')
-     .run(agent.owner_id,agent.id,String(b.title||'طلب موافقة').slice(0,300),String(b.detail||'').slice(0,5000),String(b.kind||'publish').slice(0,50),now());
+    if(tooMany('bridge-approval:'+agent.id,30,3600000))
+     return send(res,429,{error:'طلبات موافقة كتير، استنى شوية'});
+    const title=String(b.title||'').trim().slice(0,300);
+    if(!title)return send(res,400,{error:'title مطلوب: هتعمل إيه بالظبط؟'});
+    const detail=String(b.detail||'').slice(0,5000);
+    const kind=String(b.kind||'publish').slice(0,50);
+    let conv=null;
+    if(b.conversation_id!==undefined&&b.conversation_id!==null){
+     conv=getConv(b.conversation_id);
+     if(!conv||!agentInConv(conv.id))
+      return send(res,403,{error:'الـAI مش عضو في المحادثة دي'});}
+    // dedupe: same pending request from this agent in the last 10 minutes
+    const dup=db.prepare(`SELECT * FROM approvals WHERE agent_id=? AND status='pending'
+     AND title=? AND created_at>=? ORDER BY id DESC LIMIT 1`)
+     .get(agent.id,title,new Date(Date.now()-10*60000).toISOString());
+    if(dup)return send(res,200,{ok:true,id:dup.id,status:'pending',
+     conversation_id:dup.conv_id||null,deduped:true});
+    const r=db.prepare(`INSERT INTO approvals(owner_id,agent_id,title,detail,kind,conv_id,created_at)
+     VALUES(?,?,?,?,?,?,?)`).run(agent.owner_id,agent.id,title,detail,kind,conv?conv.id:null,now());
     const id=Number(r.lastInsertRowid);
-    broadcast([agent.owner_id],{type:'approval',approval:{id,title:b.title}});
-    notify(agent.owner_id,'approval','طلب موافقة جديد: '+(b.title||''),b.detail||'',null,id);
-    return send(res,201,{ok:true,id});}
+    const approval=db.prepare('SELECT * FROM approvals WHERE id=?').get(id);
+    // The alert lives in the Approvals tab itself (badge + sound in the UI),
+    // never as a chat message. The WS event + notification carry the pending
+    // count so every client can update its Approvals badge and play a sound.
+    notify(agent.owner_id,'approval','طلب موافقة جديد: '+title,detail,conv?conv.id:null,id);
+    broadcast([agent.owner_id],{type:'approval',approval,
+     alert:{tab:'approvals',badge:true,sound:true},...badgePayload(agent.owner_id)});
+    return send(res,201,{ok:true,id,status:'pending',conversation_id:conv?conv.id:null,
+     approvals_pending:approvalsPending(agent.owner_id)});}
    return send(res,404,{error:'not found'});}
   const user=auth(req);if(!user)return send(res,401,{error:'سجل دخول الأول'});
   if(p==='/api/auth/logout'&&req.method==='POST'){
@@ -976,7 +1304,8 @@ const server=http.createServer(async(req,res)=>{
    const nxt=b.new_password??b.newPassword;
    const usr=db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
    if(!vpass(cur||'',usr.pass))return send(res,401,{error:'الباسورد الحالي غلط'});
-   if(!nxt||String(nxt).length<6)return send(res,400,{error:'الباسورد الجديد 6 حروف على الأقل'});
+   if(!nxt||String(nxt).length<6||String(nxt).length>256)
+    return send(res,400,{error:'الباسورد الجديد 6-256 حرف'});
    db.prepare('UPDATE users SET pass=? WHERE id=?').run(hash(String(nxt)),user.id);
    db.prepare('DELETE FROM sessions WHERE user_id=? AND token<>?').run(user.id,tokenHash(bearer(req)));
    act(user.id,'غيّرت الباسورد');
@@ -994,7 +1323,8 @@ const server=http.createServer(async(req,res)=>{
   if(p==='/api/me'&&req.method==='DELETE'){const b=await body(req);
    const usr=db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
    if(!vpass(b.password||'',usr.pass))return send(res,401,{error:'اكتب باسوردك الحالي لتأكيد حذف الحساب'});
-   for(const c of db.prepare('SELECT id FROM conversations WHERE owner_id=?').all(user.id)){
+   for(const c of db.prepare('SELECT id,photo_path FROM conversations WHERE owner_id=?').all(user.id)){
+    if(c.photo_path)try{fs.unlinkSync(c.photo_path);}catch(e){}
     for(const f of db.prepare('SELECT path FROM files WHERE conv_id=?').all(c.id))
      try{fs.unlinkSync(f.path);}catch(e){}
     db.prepare('DELETE FROM files WHERE conv_id=?').run(c.id);
@@ -1028,7 +1358,7 @@ const server=http.createServer(async(req,res)=>{
    return send(res,200,{ok:true,deleted:true});}
   if(p==='/api/me'&&req.method==='GET')return send(res,200,{user,agents:visibleAgents(user),
    conversations:myConversations(user),
-   notifications_unread:(db.prepare('SELECT COUNT(*) c FROM notifications WHERE user_id=? AND is_read=0').get(user.id)||{}).c||0});
+   notifications_unread:notifUnread(user.id),...badgePayload(user.id)});
   if(p==='/api/agents'&&req.method==='GET')return send(res,200,visibleAgents(user));
   if(p==='/api/agents'&&req.method==='POST'){const b=await body(req);
    const reqId=String(req.headers['idempotency-key']||b.client_request_id||'').trim();
@@ -1041,7 +1371,7 @@ const server=http.createServer(async(req,res)=>{
    const entry=b.service?catalogById(String(b.service)):null;
    // unknown service ids (e.g. newer Flutter catalog) fall back to custom/bridge by type
    if(b.service&&!/^[a-z0-9_]{1,60}$/.test(String(b.service)))return send(res,400,{error:'service غير صالح'});
-   const name=(typeof b.name==='string'&&b.name.trim())?b.name.trim():(entry?entry.name:'');
+   const name=((typeof b.name==='string'&&b.name.trim())?b.name.trim():(entry?entry.name:'')).slice(0,100);
    if(!name)return send(res,400,{error:'اسم الـAI مطلوب'});
    let type=b.type||(entry?(entry.method==='both'?(b.api_key||b.secret_id?'api':'bridge'):entry.method):'demo');
    if(!['api','bridge','demo'].includes(type))return send(res,400,{error:'type لازم api أو bridge أو demo'});
@@ -1080,7 +1410,7 @@ const server=http.createServer(async(req,res)=>{
      .run(user.id,name+' API key','api_key',enc(b.api_key.trim()),now());
     secretId=Number(sr.lastInsertRowid);}
    const visibility=['private','shared','team'].includes(b.visibility)?b.visibility:'private';
-   const code=type==='bridge'?crypto.randomBytes(12).toString('hex'):null;
+   const code=type==='bridge'?crypto.randomBytes(16).toString('hex'):null;
    const r=db.prepare(`INSERT INTO agents(owner_id,name,role,type,provider,model,visibility,secret_id,wake_url,link_code,status,created_at,service,base_url,client_request_id)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(user.id,name,String(b.role||'').slice(0,200),type,provider,model||null,
     visibility,secretId,b.wake_url||null,code,type==='bridge'?'offline':(type==='api'?'key_saved':'online'),now(),
@@ -1235,14 +1565,14 @@ const server=http.createServer(async(req,res)=>{
   if(p==='/api/conversations'&&req.method==='POST'){const b=await body(req);
    const tpl=TEMPLATES.includes(b.template)?b.template:'mention';
    const r=db.prepare('INSERT INTO conversations(owner_id,title,template,created_at)VALUES(?,?,?,?)')
-    .run(user.id,b.title||'محادثة',tpl,now());
+    .run(user.id,String(b.title||'محادثة').slice(0,200),tpl,now());
    const cid=Number(r.lastInsertRowid);
    db.prepare('INSERT OR IGNORE INTO conv_members(conv_id,user_id,role,last_read_message_id,joined_at)VALUES(?,?,?,?,?)')
     .run(cid,user.id,'owner',0,now());
    for(const id of b.agent_ids||[])if(canUseAgent(user,id,'chat'))
     db.prepare('INSERT OR IGNORE INTO conv_agents VALUES(?,?)').run(cid,id);
-   return send(res,201,{...getConv(cid),member_role:'owner',unread_count:0,
-    agent_ids:db.prepare('SELECT agent_id FROM conv_agents WHERE conv_id=?').all(cid).map(r=>r.agent_id)});}
+   return send(res,201,presentConv({...getConv(cid),member_role:'owner',unread_count:0,
+    agent_ids:db.prepare('SELECT agent_id FROM conv_agents WHERE conv_id=?').all(cid).map(r=>r.agent_id)},user.id));}
   if(p==='/api/conversations/join'&&req.method==='POST'){const b=await body(req);
    const joinCode=extractJoinCode(b.code||b.invite_code||b.join_url||b.url||'');
    const conv=joinCode?db.prepare('SELECT * FROM conversations WHERE invite_code=?').get(joinCode):null;
@@ -1253,8 +1583,7 @@ const server=http.createServer(async(req,res)=>{
     notify(conv.owner_id,'conv_join',user.name+' انضم للمحادثة',conv.title,conv.id,null);}
    const out={...conv,member_role:memberRole(user,conv),unread_count:0,
     agent_ids:db.prepare('SELECT agent_id FROM conv_agents WHERE conv_id=?').all(conv.id).map(r=>r.agent_id)};
-   if(conv.owner_id!==user.id)delete out.invite_code;
-   return send(res,200,out);}
+   return send(res,200,presentConv(out,user.id));}
   m=p.match(/^\/api\/conversations\/(\d+)\/members$/);
   if(m&&req.method==='GET'){const conv=getConv(m[1]);
    if(!conv||!isMember(user,conv.id))return send(res,404,{error:'مش موجودة'});
@@ -1355,7 +1684,7 @@ const server=http.createServer(async(req,res)=>{
    if(!conv||!isMember(user,conv.id))return send(res,404,{error:'مش موجودة'});
    const role=memberRole(user,conv);
    if(role!=='owner'&&role!=='admin')return send(res,403,{error:'المالك أو admin بس يقدر يعدّل المحادثة'});
-   const title=b.title!==undefined?String(b.title).trim():conv.title;
+   const title=b.title!==undefined?String(b.title).trim().slice(0,200):conv.title;
    if(!title)return send(res,400,{error:'عنوان المحادثة مطلوب'});
    const tpl=b.template!==undefined?(TEMPLATES.includes(b.template)?b.template:null):conv.template;
    if(!tpl)return send(res,400,{error:'template غلط'});
@@ -1364,9 +1693,8 @@ const server=http.createServer(async(req,res)=>{
     db.prepare('DELETE FROM conv_agents WHERE conv_id=?').run(conv.id);
     for(const id of b.agent_ids)if(canUseAgent(user,id,'chat'))
      db.prepare('INSERT OR IGNORE INTO conv_agents VALUES(?,?)').run(conv.id,id);}
-   const out={...getConv(conv.id),member_role:role,
-    agent_ids:db.prepare('SELECT agent_id FROM conv_agents WHERE conv_id=? ORDER BY rowid').all(conv.id).map(r=>r.agent_id)};
-   if(conv.owner_id!==user.id)delete out.invite_code;
+   const out=presentConv({...getConv(conv.id),member_role:role,
+    agent_ids:db.prepare('SELECT agent_id FROM conv_agents WHERE conv_id=? ORDER BY rowid').all(conv.id).map(r=>r.agent_id)},user.id);
    broadcast(convUsers(conv.id),{type:'conversation_updated',conversation:out});
    return send(res,200,out);}
   if(m&&req.method==='DELETE'){const conv=getConv(m[1]);
@@ -1375,6 +1703,7 @@ const server=http.createServer(async(req,res)=>{
     db.prepare('DELETE FROM conv_members WHERE conv_id=? AND user_id=?').run(conv.id,user.id);
     return send(res,200,{ok:true,left:true});}
    const users=convUsers(conv.id);
+   if(conv.photo_path)try{fs.unlinkSync(conv.photo_path);}catch(e){}
    for(const f of db.prepare('SELECT path FROM files WHERE conv_id=?').all(conv.id))
     try{fs.unlinkSync(f.path);}catch(e){}
    db.prepare('DELETE FROM files WHERE conv_id=?').run(conv.id);
@@ -1390,6 +1719,71 @@ const server=http.createServer(async(req,res)=>{
    act(user.id,'حذفت محادثة: '+conv.title);
    broadcast(users,{type:'conversation_deleted',conversation_id:conv.id});
    return send(res,200,{ok:true,deleted:true});}
+  m=p.match(/^\/api\/conversations\/(\d+)\/photo$/);
+  if(m&&(req.method==='POST'||req.method==='GET'||req.method==='DELETE')){
+   const conv=getConv(m[1]);
+   if(!conv||!canAccessConv(user,conv))return send(res,404,{error:'مش موجودة'});
+   if(req.method==='GET'){
+    if(!conv.photo_path||!fs.existsSync(conv.photo_path))
+     return send(res,404,{error:'المحادثة دي مالهاش صورة'});
+    const etag='"'+(conv.photo_sha256||'')+'"';
+    if(conv.photo_sha256&&req.headers['if-none-match']===etag){
+     res.writeHead(304,{...SEC,ETag:etag,'Cache-Control':'private, max-age=86400'});
+     return res.end();}
+    const total=fs.statSync(conv.photo_path).size;
+    res.writeHead(200,{...SEC,'Content-Type':conv.photo_mime||'application/octet-stream',
+     'Content-Length':total,ETag:etag,'Cache-Control':'private, max-age=86400',
+     'Content-Disposition':'inline'});
+    return fs.createReadStream(conv.photo_path).pipe(res);}
+   const role=memberRole(user,conv);
+   if(role!=='owner'&&role!=='admin')
+    return send(res,403,{error:'المالك أو admin بس يقدر يغيّر صورة المجموعة'});
+   if(req.method==='DELETE'){
+    if(conv.photo_path)try{fs.unlinkSync(conv.photo_path);}catch(e){}
+    db.prepare(`UPDATE conversations SET photo_path=NULL,photo_mime=NULL,
+     photo_sha256=NULL,photo_updated_at=NULL WHERE id=?`).run(conv.id);
+    const out=presentConv(getConv(conv.id),user.id);
+    broadcast(convUsers(conv.id),{type:'conversation_photo',conversation_id:conv.id,
+     photo_url:null,has_photo:false,conversation:out});
+    return send(res,200,{ok:true,conversation_id:conv.id,photo_url:null,has_photo:false});}
+   // POST: raw image bytes, or JSON {data_base64}
+   const maxPhoto=Number(process.env.MAX_PHOTO_BYTES||5*1024*1024);
+   let buf;
+   if(String(req.headers['content-type']||'').includes('application/json')){
+    const b=await body(req,Math.ceil(maxPhoto*1.4)+1024);
+    if(!b.data_base64||typeof b.data_base64!=='string')
+     return send(res,400,{error:'ابعت الصورة خام (image/png|jpeg|webp|gif) أو JSON فيه data_base64'});
+    buf=Buffer.from(b.data_base64,'base64');
+   }else{
+    const chunks=[];let size=0,tooBig=false;
+    await new Promise((resolve,reject)=>{
+     req.on('data',c=>{size+=c.length;
+      if(size>maxPhoto){tooBig=true;chunks.length=0;}else if(!tooBig)chunks.push(c);});
+     req.on('end',resolve);req.on('error',reject);});
+    if(tooBig)return send(res,413,{error:'الصورة أكبر من الحد المسموح ('+Math.round(maxPhoto/1024)+'KB)'});
+    buf=Buffer.concat(chunks);}
+   if(buf.length>maxPhoto)return send(res,413,{error:'الصورة أكبر من الحد المسموح'});
+   // trust magic bytes, not the claimed content-type (no SVG/scripts)
+   let mime=null;
+   if(buf.length>8&&buf[0]===0x89&&buf[1]===0x50&&buf[2]===0x4e&&buf[3]===0x47)mime='image/png';
+   else if(buf.length>3&&buf[0]===0xff&&buf[1]===0xd8&&buf[2]===0xff)mime='image/jpeg';
+   else if(buf.length>6&&buf.toString('ascii',0,4)==='GIF8')mime='image/gif';
+   else if(buf.length>12&&buf.toString('ascii',0,4)==='RIFF'
+    &&buf.toString('ascii',8,12)==='WEBP')mime='image/webp';
+   if(!mime)return send(res,400,{error:'الصورة لازم PNG أو JPEG أو WebP أو GIF حقيقية'});
+   const fp=path.join(DATA,'files','photo-'+conv.id+'-'+crypto.randomBytes(12).toString('hex'));
+   fs.writeFileSync(fp,buf,{mode:0o600});
+   const sha=crypto.createHash('sha256').update(buf).digest('hex');
+   const oldPath=conv.photo_path;
+   db.prepare(`UPDATE conversations SET photo_path=?,photo_mime=?,photo_sha256=?,
+    photo_updated_at=? WHERE id=?`).run(fp,mime,sha,now(),conv.id);
+   if(oldPath&&oldPath!==fp)try{fs.unlinkSync(oldPath);}catch(e){}
+   const out=presentConv(getConv(conv.id),user.id);
+   act(user.id,'غيّرت صورة محادثة: '+conv.title);
+   broadcast(convUsers(conv.id),{type:'conversation_photo',conversation_id:conv.id,
+    photo_url:out.photo_url,has_photo:true,conversation:out});
+   return send(res,201,{ok:true,conversation_id:conv.id,photo_url:out.photo_url,
+    has_photo:true,mime,size:buf.length,photo_updated_at:out.photo_updated_at});}
   m=p.match(/^\/api\/conversations\/(\d+)\/messages\/(\d+)$/);
   if(m&&(req.method==='PATCH'||req.method==='DELETE')){const conv=getConv(m[1]);
    if(!conv||!canAccessConv(user,conv))return send(res,404,{error:'مش موجودة'});
@@ -1428,21 +1822,33 @@ const server=http.createServer(async(req,res)=>{
    const msg=addMessage(conv.id,'user',user.id,user.name,b.text,b.client_id);
    if(!msg.deduped)routeAgents(conv,user,b.text);
    return send(res,msg.deduped?200:201,msg);}
-  if(p==='/api/notifications'&&req.method==='GET')
-   return send(res,200,db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100').all(user.id));
+  if(p==='/api/notifications/unread-count'&&req.method==='GET')
+   return send(res,200,badgePayload(user.id));
+  if(p==='/api/notifications'&&req.method==='GET'){
+   const limit=Math.min(200,Math.max(1,Number(u.searchParams.get('limit')||100)||100));
+   const beforeId=Number(u.searchParams.get('before_id')||0);
+   const unreadOnly=u.searchParams.get('unread')==='1';
+   const rows=db.prepare(`SELECT * FROM notifications WHERE user_id=?
+    ${unreadOnly?'AND is_read=0':''} ${beforeId>0?'AND id<?':''}
+    ORDER BY id DESC LIMIT ?`)
+    .all(...(beforeId>0?[user.id,beforeId,limit]:[user.id,limit]));
+   return send(res,200,rows);}
   if(p==='/api/notifications/read-all'&&req.method==='POST'){
-   db.prepare('UPDATE notifications SET is_read=1 WHERE user_id=?').run(user.id);
-   return send(res,200,{ok:true});}
+   db.prepare('UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0').run(user.id);
+   broadcastBadge(user.id);
+   return send(res,200,{ok:true,...badgePayload(user.id)});}
   m=p.match(/^\/api\/notifications\/(\d+)$/);
   if(m&&req.method==='DELETE'){
    const r=db.prepare('DELETE FROM notifications WHERE id=? AND user_id=?').run(m[1],user.id);
    if(!r.changes)return send(res,404,{error:'مش موجودة'});
-   return send(res,200,{ok:true});}
+   broadcastBadge(user.id);
+   return send(res,200,{ok:true,...badgePayload(user.id)});}
   m=p.match(/^\/api\/notifications\/(\d+)\/read$/);
   if(m&&req.method==='POST'){
    const r=db.prepare('UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?').run(m[1],user.id);
    if(!r.changes)return send(res,404,{error:'مش موجودة'});
-   return send(res,200,{ok:true});}
+   broadcastBadge(user.id);
+   return send(res,200,{ok:true,...badgePayload(user.id)});}
   const canAccessTask=t=>t&&(t.owner_id===user.id||t.claimed_by_user_id===user.id||
    (t.conv_id&&isMember(user,t.conv_id)));
   if(p==='/api/tasks'&&req.method==='GET'){
@@ -1516,16 +1922,28 @@ const server=http.createServer(async(req,res)=>{
    WHERE (c.owner_id=? OR EXISTS(SELECT 1 FROM conv_members cm WHERE cm.conv_id=c.id AND cm.user_id=?))
    AND m.text LIKE ? ESCAPE char(92) ORDER BY m.id DESC LIMIT 50`)
    .all(user.id,user.id,'%'+(u.searchParams.get('q')||'').slice(0,200).replace(/[\%_]/g,'\$&')+'%'));
-  if(p==='/api/schedules'&&req.method==='GET')
-   return send(res,200,db.prepare('SELECT * FROM schedules WHERE owner_id=? ORDER BY run_at').all(user.id));
+  if(p==='/api/schedules'&&req.method==='GET'){
+   const cid=u.searchParams.get('conversation_id');
+   const rows=cid?db.prepare(`SELECT * FROM schedules WHERE owner_id=? AND conv_id=?
+     ORDER BY run_at`).all(user.id,Number(cid))
+    :db.prepare('SELECT * FROM schedules WHERE owner_id=? ORDER BY run_at').all(user.id);
+   return send(res,200,rows.map(presentSchedule));}
   if(p==='/api/schedules'&&req.method==='POST'){const b=await body(req);
-   const conv=getConv(b.conversation_id);
+   const conv=getConv(b.conversation_id??b.conv_id);
    if(!conv||!isMember(user,conv.id))return send(res,403,{error:'المحادثة مش بتاعتك'});
-   if(!validText(b.text))return send(res,400,{error:'نص المهمة فاضي أو طويل'});
-   if(!b.run_at||isNaN(Date.parse(b.run_at)))return send(res,400,{error:'run_at غلط'});
-   const r=db.prepare('INSERT INTO schedules(owner_id,title,conv_id,text,run_at,repeat_minutes)VALUES(?,?,?,?,?,?)')
-    .run(user.id,b.title||'مهمة',conv.id,b.text,b.run_at,b.repeat_minutes||null);
-   return send(res,201,db.prepare('SELECT * FROM schedules WHERE id=?').get(Number(r.lastInsertRowid)));}
+   const parsed=parseScheduleInput(b,{defaultKind:'task'});
+   if(parsed.error)return send(res,400,{error:parsed.error});
+   const active=(db.prepare(`SELECT COUNT(*) c FROM schedules
+    WHERE owner_id=? AND enabled=1`).get(user.id)||{}).c||0;
+   if(active>=200)return send(res,429,{error:'عندك 200 مهمة مجدولة شغالة، احذف قديم الأول'});
+   const v=parsed.value;
+   const r=db.prepare(`INSERT INTO schedules(owner_id,title,conv_id,text,run_at,
+    repeat_minutes,kind)VALUES(?,?,?,?,?,?,?)`)
+    .run(user.id,v.title,conv.id,v.text,v.run_at,v.repeat_minutes,v.kind);
+   const sc=db.prepare('SELECT * FROM schedules WHERE id=?').get(Number(r.lastInsertRowid));
+   broadcast(convUsers(conv.id),{type:'schedule_created',conversation_id:conv.id,
+    schedule:presentSchedule(sc)});
+   return send(res,201,presentSchedule(sc));}
   m=p.match(/^\/api\/schedules\/(\d+)$/);
   if(m&&req.method==='PATCH'){const b=await body(req);
    const sc=db.prepare('SELECT * FROM schedules WHERE id=? AND owner_id=?').get(m[1],user.id);
@@ -1535,38 +1953,80 @@ const server=http.createServer(async(req,res)=>{
     convId=b.conversation_id??b.conv_id;
     const conv=getConv(convId);
     if(!conv||!isMember(user,conv.id))return send(res,403,{error:'المحادثة مش بتاعتك'});}
-   const text=b.text!==undefined?b.text:sc.text;
-   if(!validText(text))return send(res,400,{error:'نص المهمة فاضي أو طويل'});
-   const runAt=b.run_at!==undefined?b.run_at:sc.run_at;
-   if(!runAt||isNaN(Date.parse(runAt)))return send(res,400,{error:'run_at غلط'});
-   let repeat=sc.repeat_minutes;
-   if('repeat_minutes' in b)repeat=b.repeat_minutes?Number(b.repeat_minutes):null;
-   if(repeat!==null&&(!Number.isFinite(repeat)||repeat<1))return send(res,400,{error:'repeat_minutes غلط'});
+   const merged={title:b.title!==undefined?b.title:sc.title,
+    text:b.text!==undefined?b.text:sc.text,
+    run_at:b.run_at!==undefined?b.run_at:sc.run_at,
+    repeat_minutes:'repeat_minutes' in b?b.repeat_minutes:sc.repeat_minutes,
+    kind:b.kind!==undefined?b.kind:(sc.kind||'task')};
+   const parsed=parseScheduleInput(merged,{});
+   if(parsed.error)return send(res,400,{error:parsed.error});
+   const v=parsed.value;
    const enabled='enabled' in b?(b.enabled?1:0):sc.enabled;
-   db.prepare('UPDATE schedules SET title=?,conv_id=?,text=?,run_at=?,repeat_minutes=?,enabled=? WHERE id=?')
-    .run(b.title!==undefined?String(b.title).slice(0,300):sc.title,convId,text,runAt,repeat,enabled,sc.id);
-   return send(res,200,db.prepare('SELECT * FROM schedules WHERE id=?').get(sc.id));}
+   db.prepare(`UPDATE schedules SET title=?,conv_id=?,text=?,run_at=?,
+    repeat_minutes=?,kind=?,enabled=? WHERE id=?`)
+    .run(v.title,convId,v.text,v.run_at,v.repeat_minutes,v.kind,enabled,sc.id);
+   return send(res,200,presentSchedule(
+    db.prepare('SELECT * FROM schedules WHERE id=?').get(sc.id)));}
   if(m&&req.method==='DELETE'){
-   const r=db.prepare('DELETE FROM schedules WHERE id=? AND owner_id=?').run(m[1],user.id);
-   if(!r.changes)return send(res,404,{error:'مش موجودة'});
+   const sc=db.prepare('SELECT * FROM schedules WHERE id=? AND owner_id=?').get(m[1],user.id);
+   if(!sc)return send(res,404,{error:'مش موجودة'});
+   db.prepare('DELETE FROM schedules WHERE id=?').run(sc.id);
+   broadcast(convUsers(sc.conv_id),{type:'schedule_deleted',
+    conversation_id:sc.conv_id,schedule_id:sc.id});
    return send(res,200,{ok:true});}
+  if(p==='/api/approvals/pending-count'&&req.method==='GET'){
+   const n=approvalsPending(user.id);
+   return send(res,200,{approvals_pending:n,pending_count:n});}
   if(p==='/api/approvals'&&req.method==='GET')
-   return send(res,200,db.prepare('SELECT * FROM approvals WHERE owner_id=? ORDER BY id DESC').all(user.id));
+   return send(res,200,db.prepare(`SELECT * FROM approvals WHERE owner_id=?
+    ORDER BY id DESC LIMIT 200`).all(user.id));
   if(p==='/api/approvals'&&req.method==='POST'){const b=await body(req);
    if(b.agent_id&&!canUseAgent(user,b.agent_id,'view'))return send(res,403,{error:'مالكش صلاحية على الـAI ده'});
-   const r=db.prepare('INSERT INTO approvals(owner_id,agent_id,title,detail,kind,created_at)VALUES(?,?,?,?,?,?)')
-    .run(user.id,b.agent_id||null,b.title,b.detail||'',b.kind||'publish',now());
-   return send(res,201,{id:Number(r.lastInsertRowid)});}
+   let convId=null;
+   if(b.conversation_id!==undefined&&b.conversation_id!==null){
+    const conv=getConv(b.conversation_id);
+    if(!conv||!isMember(user,conv.id))return send(res,403,{error:'مش عضو في المحادثة دي'});
+    convId=conv.id;}
+   const r=db.prepare(`INSERT INTO approvals(owner_id,agent_id,title,detail,kind,conv_id,created_at)
+    VALUES(?,?,?,?,?,?,?)`)
+    .run(user.id,b.agent_id||null,String(b.title||'طلب موافقة').slice(0,300),
+     String(b.detail||'').slice(0,5000),String(b.kind||'publish').slice(0,50),convId,now());
+   const apId=Number(r.lastInsertRowid);
+   broadcast([user.id],{type:'approval',
+    approval:db.prepare('SELECT * FROM approvals WHERE id=?').get(apId),
+    alert:{tab:'approvals',badge:true,sound:false},...badgePayload(user.id)});
+   return send(res,201,{id:apId,status:'pending',conversation_id:convId,
+    approvals_pending:approvalsPending(user.id)});}
   m=p.match(/^\/api\/approvals\/(\d+)$/);
   if(m&&req.method==='DELETE'){
    const r=db.prepare('DELETE FROM approvals WHERE id=? AND owner_id=?').run(m[1],user.id);
    if(!r.changes)return send(res,404,{error:'مش موجود'});
-   return send(res,200,{ok:true});}
+   broadcast([user.id],{type:'approval_deleted',approval_id:Number(m[1]),
+    alert:{tab:'approvals',badge:true,sound:false},...badgePayload(user.id)});
+   return send(res,200,{ok:true,approvals_pending:approvalsPending(user.id)});}
   m=p.match(/^\/api\/approvals\/(\d+)\/decide$/);
   if(m&&req.method==='POST'){const b=await body(req);
-   db.prepare('UPDATE approvals SET status=?,decided_at=? WHERE id=? AND owner_id=?')
-    .run(b.decision==='approved'?'approved':'rejected',now(),m[1],user.id);
-   act(user.id,'قرار موافقة #'+m[1]+': '+b.decision);return send(res,200,{ok:true});}
+   if(!['approved','rejected'].includes(b.decision))
+    return send(res,400,{error:'decision لازم approved أو rejected'});
+   const ap=db.prepare('SELECT * FROM approvals WHERE id=? AND owner_id=?').get(m[1],user.id);
+   if(!ap)return send(res,404,{error:'مش موجود'});
+   if(ap.status!=='pending')return send(res,409,{error:'الطلب ده اتقرر قبل كده ('+ap.status+')'});
+   db.prepare('UPDATE approvals SET status=?,decided_at=? WHERE id=?')
+    .run(b.decision,now(),ap.id);
+   act(user.id,'قرار موافقة #'+ap.id+': '+b.decision);
+   const decided=db.prepare('SELECT * FROM approvals WHERE id=?').get(ap.id);
+   // the waiting agent learns the decision on its next poll
+   if(ap.agent_id)db.prepare(`INSERT INTO bridge_queue(agent_id,conv_id,message_id,text,kind,created_at)
+    VALUES(?,?,?,?,?,?)`).run(ap.agent_id,ap.conv_id||null,null,
+    'قرار الموافقة #'+ap.id+' «'+ap.title+'»: '+b.decision
+    +(b.decision==='approved'?' — كمّل التنفيذ.':' — وقّف وبلّغ في المحادثة.'),
+    'approval_decision',now());
+   // no chat message for the decision either: the Approvals tab badge
+   // updates via this event, and the agent gets it on its next poll.
+   broadcast([user.id],{type:'approval_decided',approval:decided,
+    alert:{tab:'approvals',badge:true,sound:false},...badgePayload(user.id)});
+   return send(res,200,{ok:true,approval:decided,
+    approvals_pending:approvalsPending(user.id)});}
   if(p==='/api/vault'&&req.method==='GET')return send(res,200,
    db.prepare('SELECT id,name,kind,created_at FROM vault WHERE owner_id=?').all(user.id)
    .map(s=>({...s,agent_ids:db.prepare('SELECT agent_id FROM vault_access WHERE secret_id=?').all(s.id).map(x=>x.agent_id)})));
@@ -1733,7 +2193,10 @@ const server=http.createServer(async(req,res)=>{
  if(fp!==pub&&!fp.startsWith(pub+path.sep)){res.writeHead(404,SEC);return res.end('not found');}
  if(!fs.existsSync(fp)||fs.statSync(fp).isDirectory())
   {res.writeHead(404,SEC);return res.end('not found');}
- res.writeHead(200,{...SEC,'Cache-Control':rel==='/'?'no-cache':'public, max-age=3600','Content-Type':(MIME[path.extname(fp)]||'application/octet-stream')+'; charset=utf-8'});
+ const st=fs.statSync(fp);
+ const etag='"'+st.size+'-'+Math.floor(st.mtimeMs)+'"';
+ if(req.headers['if-none-match']===etag){res.writeHead(304,{...SEC,ETag:etag});return res.end();}
+ res.writeHead(200,{...SEC,ETag:etag,'Content-Length':st.size,'Cache-Control':rel==='/'?'no-cache':'public, max-age=3600','Content-Type':(MIME[path.extname(fp)]||'application/octet-stream')+'; charset=utf-8'});
  if(req.method==='HEAD')return res.end();
  fs.createReadStream(fp).pipe(res);
  }catch(e){send(res,e.status||500,{error:e.message});}});
