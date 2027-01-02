@@ -376,7 +376,7 @@ var TEMPLATES = {
 };
 var AGENT_TYPES = { api: 'API مباشر', bridge: 'جسر (Bridge)', demo: 'تجريبي (Demo)' };
 var PROVIDERS = { openai: 'OpenAI', claude: 'Claude', gemini: 'Gemini' };
-var VISIBILITY = { private: 'خاص بي', shared: 'مشارك', team: 'الفريق كله' };
+var VISIBILITY = { private: 'خاص بي', shared: 'مشارك بالكود/مع ناس معينة' };
 var PERMISSIONS = { view: 'عرض فقط', chat: 'محادثة', task: 'تنفيذ مهام' };
 
 var _agentMap = null, _agentMapSrc = null, _agentMapLen = -1;
@@ -906,6 +906,12 @@ function enterApp() {
     refreshApprovalsPending();
     loadNotifications(true);
     maybeJoinFromLink();
+    // fallback لو الـWS واقع (نفق): فحص إشعارات كل 30 ثانية
+    if (!state.notifPollTimer) {
+      state.notifPollTimer = setInterval(function () {
+        if (state.token) { loadNotifications(true); refreshApprovalsPending(); }
+      }, 30000);
+    }
   });
 }
 
@@ -1032,7 +1038,11 @@ function handleWsEvent(ev) {
   /* عدّاد الموافقات بييجي مع hello وكل أحداث الموافقات (approvals_pending):
      البادج على تاب الموافقات نفسه، مش رسالة في الشات */
   if (ev.approvals_pending != null) setApprovalsPending(ev.approvals_pending);
-  if (ev.type === 'hello') return;
+  if (ev.unread_count != null && ev.type !== 'notification') {
+    state.notifUnread = Number(ev.unread_count) || 0;
+    renderNotifBadge();
+  }
+  if (ev.type === 'hello' || ev.type === 'notifications_badge') return;
   if (ev.type === 'message' && ev.message) {
     var msgConvId = ev.conversation_id != null ? ev.conversation_id : ev.message.conversation_id;
     var savedMsg = upsertMessage(msgConvId, ev.message);
@@ -1042,11 +1052,6 @@ function handleWsEvent(ev) {
       appendMessage(savedMsg, msgConvId);
       if (!Object.keys(state.streaming).length) setReplying(false);
       markConversationRead(state.currentConversationId, true);
-      if (document.hidden && savedMsg.sender_type !== 'user') {
-        notifyUser({ title: savedMsg.sender_name || 'AI Team',
-          body: String(savedMsg.text || '').slice(0, 140),
-          convId: msgConvId, tag: 'conv-' + msgConvId });
-      }
     } else {
       var conv = conversationById(msgConvId);
       if (conv) {
@@ -1055,12 +1060,6 @@ function handleWsEvent(ev) {
         saveCache();
       }
       toast('رسالة جديدة من ' + (savedMsg.sender_name || 'مساعد'));
-      if (savedMsg.sender_type !== 'user') {
-        notifyUser({ title: (savedMsg.sender_name || 'مساعد') +
-            (conv && conv.title ? ' · ' + conv.title : ''),
-          body: String(savedMsg.text || '').slice(0, 140),
-          convId: msgConvId, tag: 'conv-' + msgConvId });
-      }
     }
   } else if (ev.type === 'message_updated' && ev.message) {
     var updConvId = ev.conversation_id != null ? ev.conversation_id : ev.message.conversation_id;
@@ -1112,8 +1111,6 @@ function handleWsEvent(ev) {
       var scCreator = sc.created_by_name || sc.agent_name || '';
       toast('جدولة جديدة' + (scCreator ? ' من ' + scCreator : '') +
         (sc.title ? ': ' + sc.title : ''));
-      notifyUser({ title: 'جدولة جديدة في AI Team',
-        body: sc.title || '', view: 'schedule', tag: 'schedule' });
     }
   } else if (ev.type === 'presence') {
     state.presence[ev.agent_id] = ev.status;
@@ -1143,9 +1140,7 @@ function handleWsEvent(ev) {
     var wantSound = !(ev.alert && ev.alert.sound === false);
     if (wantSound) {
       toast('طلب موافقة جديد بانتظارك في تاب الموافقات.');
-      notifyUser({ title: 'طلب موافقة جديد بانتظارك',
-        body: (ev.approval && (ev.approval.title || ev.approval.detail)) || '',
-        view: 'approvals', tag: 'approval' });
+      playNotifSound();
     }
     if (state.currentView === 'approvals') loadApprovals(false);
     else if (ev.approvals_pending == null) refreshApprovalsPending();
@@ -1913,7 +1908,8 @@ function hideTyping(name) {
 }
 
 function postMessageWithClientId(convId, text, clientId, extra) {
-  var body = { text: text, client_id: clientId };
+  var body = { text: text, client_id: clientId,
+    tz_offset_minutes: -new Date().getTimezoneOffset() };
   if (extra && extra.reply_to_id != null) body.reply_to_id = extra.reply_to_id;
   if (extra && extra.attachment_ids && extra.attachment_ids.length) {
     body.attachment_ids = extra.attachment_ids;
@@ -3966,10 +3962,20 @@ function loadNotifications(silent) {
   if (!silent && box) box.innerHTML = '<p class="loading-note">جارٍ التحميل…</p>';
   return api('/api/notifications').then(function (data) {
     state.notifications = asArray(data, ['notifications', 'items']);
+    var prevUnread = state.notifUnread;
     state.notifUnread = (data && data.unread_count != null)
       ? Number(data.unread_count) || 0
       : state.notifications.filter(function (n) { return !notifIsRead(n); }).length;
     renderNotifBadge();
+    if (state.notifSeenOnce && state.notifUnread > prevUnread) {
+      var newest = state.notifications.find(function (n) { return !notifIsRead(n); });
+      notifyUser({ title: (newest && newest.title) || 'إشعار جديد',
+        body: (newest && newest.body) || '',
+        convId: newest ? (newest.conversation_id != null
+          ? newest.conversation_id : newest.conv_id) : null,
+        tag: 'notif-' + ((newest && newest.id) || 'new') });
+    }
+    state.notifSeenOnce = true;
     if (silent || !box) return;
     if (!state.notifications.length) {
       box.innerHTML = '<div class="empty-state">لا إشعارات بعد.<br>' +
@@ -4053,7 +4059,8 @@ function readAllNotifications() {
 
 function onNotificationEvent(ev) {
   var n = ev.notification || ev;
-  state.notifUnread += 1;
+  state.notifUnread = ev.unread_count != null
+    ? Number(ev.unread_count) || 0 : state.notifUnread + 1;
   renderNotifBadge();
   var title = (n && (n.title || n.text || n.body || n.message)) || 'إشعار جديد';
   var body = (n && n.body && n.body !== title) ? n.body : '';
