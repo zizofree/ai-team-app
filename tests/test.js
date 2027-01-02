@@ -2,7 +2,10 @@ const {spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=re
 const PORT=8799,B='http://localhost:'+PORT;
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'aiteam-'));
 const srv=spawn('node',['server.js'],{cwd:path.join(__dirname,'..'),
- env:{...process.env,PORT,DATA_DIR:data,NODE_ENV:'test'},stdio:'pipe'});
+ env:{...process.env,PORT,DATA_DIR:data,NODE_ENV:'test',
+  PROVIDER_CONNECT_TIMEOUT_MS:'2500',PROVIDER_IDLE_TIMEOUT_MS:'2500',
+  PROVIDER_TOTAL_TIMEOUT_MS:'30000',PROVIDER_RETRY_BASE_MS:'150',
+  PROVIDER_WAITING_EVENT_MS:'500',MAX_PHOTO_BYTES:'1048576'},stdio:'pipe'});
 let pass=0,fail=0;const ok=(n,c)=>{c?pass++:fail++;console.log((c?'✔ ':'✘ ')+n);};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
@@ -705,7 +708,265 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
   {method:'POST',headers:{Authorization:'Bearer '+outsider},body:Buffer.from('x')});
  ok('v7 raw upload outsider blocked',outsiderUp.status===403);
  const health7=await (await fetch(B+'/api/health')).json();
- ok('v7 health version',health7.version==='1.6.0');
+ ok('v7 health version',health7.version==='1.7.0');
+
+ // ===== v8: bridge schedules/reminders + approvals warning =====
+ const bridgeFetch=async(code,path,method='GET',body)=>{const r=await fetch(B+path,
+  {method,headers:{'content-type':'application/json','X-Agent-Code':code},
+   body:body?JSON.stringify(body):undefined});
+  return{status:r.status,j:await r.json().catch(()=>({}))};};
+ ok('v8 connect message explains schedules + approval warning, generic',
+  museAgent.j.connect_message.includes('/api/bridge/schedules')
+  &&museAgent.j.connect_message.includes('approval_decision')
+  &&museAgent.j.connect_message.includes('تاب Approvals')
+  &&museAgent.j.connect_message.includes('بادج')
+  &&museAgent.j.connect_message.includes('تنبيه صوتي')
+  &&museAgent.j.connect_message.includes('ما تبعتش رسالة شات')
+  &&museAgent.j.connect_message.includes('ما تتنفذش على طول')
+  &&museAgent.j.connect_message.includes('reminder')
+  &&!museAgent.j.connect_message.includes('زياد'));
+ const bSched=await bridgeFetch(bridge.j.link_code,'/api/bridge/schedules','POST',
+  {conversation_id:conv.j.id,title:'تذكير بريدج',text:'اشرب مية',kind:'reminder',
+   run_at:new Date(Date.now()+800).toISOString()});
+ ok('v8 bridge creates reminder schedule',bSched.status===201
+  &&bSched.j.conversation_id===conv.j.id&&bSched.j.kind==='reminder'
+  &&bSched.j.created_by_agent_id===bridge.j.id);
+ const uSched=await api('/api/schedules','POST',{title:'تذكير مستخدم',kind:'reminder',
+  conversation_id:conv.j.id,text:'قوم اتحرك',run_at:new Date(Date.now()+800).toISOString()},T);
+ ok('v8 user reminder schedule kind',uSched.status===201&&uSched.j.kind==='reminder');
+ const bList=await bridgeFetch(bridge.j.link_code,'/api/bridge/schedules');
+ ok('v8 bridge lists own schedules',bList.status===200
+  &&bList.j.some(x=>x.id===bSched.j.id&&x.conversation_id===conv.j.id));
+ ok('v8 bridge schedule in non-member conv blocked',
+  (await bridgeFetch(bridge.j.link_code,'/api/bridge/schedules','POST',
+   {conversation_id:convNoBridge.j.id,text:'x',run_at:new Date(Date.now()+60000).toISOString()})).status===403);
+ ok('v8 bridge schedule list non-member conv blocked',
+  (await bridgeFetch(bridge.j.link_code,'/api/bridge/schedules?conversation_id='+convNoBridge.j.id)).status===403);
+ ok('v8 bridge schedule in the past rejected',
+  (await bridgeFetch(bridge.j.link_code,'/api/bridge/schedules','POST',
+   {conversation_id:conv.j.id,text:'فات',run_at:new Date(Date.now()-3600000).toISOString()})).status===400);
+ ok('v8 bridge schedule bad repeat rejected',
+  (await bridgeFetch(bridge.j.link_code,'/api/bridge/schedules','POST',
+   {conversation_id:conv.j.id,text:'x',repeat_minutes:0,
+    run_at:new Date(Date.now()+60000).toISOString()})).status===400);
+ const bSched2=await bridgeFetch(bridge.j.link_code,'/api/bridge/schedules','POST',
+  {conversation_id:conv.j.id,title:'هيتمسح',text:'امسحني',
+   run_at:new Date(Date.now()+3600000).toISOString()});
+ ok('v8 bridge cannot delete another agent schedule',
+  (await bridgeFetch(bridge2.j.link_code,'/api/bridge/schedules/'+bSched2.j.id,'DELETE')).status===404);
+ ok('v8 bridge deletes own schedule',
+  (await bridgeFetch(bridge.j.link_code,'/api/bridge/schedules/'+bSched2.j.id,'DELETE')).status===200
+  &&!(await bridgeFetch(bridge.j.link_code,'/api/bridge/schedules')).j.some(x=>x.id===bSched2.j.id));
+ const ownerScheds=await api('/api/schedules','GET',null,T);
+ ok('v8 owner sees bridge-created schedule with creator',
+  ownerScheds.j.some(x=>x.id===bSched.j.id&&x.created_by_agent_id===bridge.j.id));
+ await sleep(6500);
+ const msgsRem=await api('/api/conversations/'+conv.j.id+'/messages','GET',null,T);
+ ok('v8 reminder appears in conversation at its time',
+  msgsRem.j.some(m=>m.sender_type==='system'&&m.text.includes('⏰ تذكير: تذكير بريدج')
+   &&m.text.includes('اشرب مية'))
+  &&msgsRem.j.some(m=>m.text.includes('⏰ تذكير: تذكير مستخدم')));
+ ok('v8 reminder does not route agents',
+  !msgsRem.j.some(m=>m.sender_type==='agent'&&m.text.includes('استلمت')&&m.text.includes('قوم اتحرك')));
+ const pollRem=await bridgeFetch(bridge.j.link_code,'/api/bridge/poll');
+ ok('v8 reminder delivered to creating agent via poll',
+  pollRem.j.messages.some(m=>m.kind==='reminder'&&m.text.includes('اشرب مية')));
+ const notifsRem=await api('/api/notifications','GET',null,T);
+ ok('v8 reminder notification',notifsRem.j.some(n=>n.type==='reminder'&&n.conv_id===conv.j.id));
+ // approvals: warning in chat before waiting + decision back to agent
+ const pendingBefore=(await api('/api/approvals/pending-count','GET',null,T)).j.approvals_pending;
+ const apprEventsBefore=events.length;
+ const bAppr=await bridgeFetch(bridge.j.link_code,'/api/bridge/approval','POST',
+  {conversation_id:conv.j.id,title:'نشر مقال تجريبي',detail:'هينشر على الموقع',kind:'publish'});
+ ok('v8 bridge approval created pending + count',bAppr.status===201
+  &&bAppr.j.status==='pending'&&bAppr.j.approvals_pending===pendingBefore+1);
+ await sleep(400);
+ const apprEvent=events.slice(apprEventsBefore).find(e=>e.type==='approval'
+  &&e.approval&&e.approval.id===bAppr.j.id);
+ ok('v8 approval WS event for Approvals badge+sound',!!apprEvent
+  &&apprEvent.alert.tab==='approvals'&&apprEvent.alert.badge===true
+  &&apprEvent.alert.sound===true&&apprEvent.approvals_pending===pendingBefore+1);
+ ok('v8 approval notification event carries pending count',
+  events.slice(apprEventsBefore).some(e=>e.type==='notification'
+   &&e.notification.type==='approval'&&e.approvals_pending===pendingBefore+1));
+ ok('v8 approvals pending-count endpoint',
+  (await api('/api/approvals/pending-count','GET',null,T)).j.pending_count===pendingBefore+1);
+ const msgsAppr=await api('/api/conversations/'+conv.j.id+'/messages','GET',null,T);
+ ok('v8 approval alert is NOT a chat message',
+  !msgsAppr.j.some(m=>m.text.includes('مستني موافقة')
+   ||m.text.includes('نشر مقال تجريبي')));
+ const bApprDup=await bridgeFetch(bridge.j.link_code,'/api/bridge/approval','POST',
+  {conversation_id:conv.j.id,title:'نشر مقال تجريبي',detail:'هينشر على الموقع',kind:'publish'});
+ ok('v8 duplicate pending approval deduped',bApprDup.status===200
+  &&bApprDup.j.id===bAppr.j.id&&bApprDup.j.deduped===true);
+ ok('v8 bridge approval in non-member conv blocked',
+  (await bridgeFetch(bridge.j.link_code,'/api/bridge/approval','POST',
+   {conversation_id:convNoBridge.j.id,title:'x'})).status===403);
+ const decideEventsBefore=events.length;
+ const decide=await api('/api/approvals/'+bAppr.j.id+'/decide','POST',{decision:'approved'},T);
+ ok('v8 approval decide returns approval + pending back down',decide.status===200
+  &&decide.j.approval.status==='approved'
+  &&decide.j.approvals_pending===pendingBefore);
+ await sleep(400);
+ ok('v8 approval_decided WS event updates Approvals badge',
+  events.slice(decideEventsBefore).some(e=>e.type==='approval_decided'
+   &&e.approvals_pending===pendingBefore&&e.alert.tab==='approvals'));
+ ok('v8 second decide conflict 409',
+  (await api('/api/approvals/'+bAppr.j.id+'/decide','POST',{decision:'rejected'},T)).status===409);
+ const pollDecision=await bridgeFetch(bridge.j.link_code,'/api/bridge/poll');
+ ok('v8 approval decision delivered to agent via poll',
+  pollDecision.j.messages.some(m=>m.kind==='approval_decision'&&m.text.includes('approved')));
+ const msgsDecided=await api('/api/conversations/'+conv.j.id+'/messages','GET',null,T);
+ ok('v8 approval decision is NOT a chat message',
+  !msgsDecided.j.some(m=>m.text.includes('اتوافق على: نشر مقال تجريبي')));
+ ok('v8 bridge code in URL query rejected (header only)',
+  (await fetch(B+'/api/bridge/poll?code='+bridge.j.link_code)).status===401);
+
+ // ===== v8: notifications badge backend =====
+ ok('v8 WS hello carries badge counts',events.some(e=>e.type==='hello'
+  &&typeof e.unread_count==='number'&&typeof e.conversations_unread==='number'
+  &&typeof e.approvals_pending==='number'));
+ const badge=await api('/api/notifications/unread-count','GET',null,T);
+ ok('v8 unread-count endpoint',badge.status===200&&badge.j.unread_count>=1
+  &&badge.j.badge_count===badge.j.unread_count
+  &&typeof badge.j.conversations_unread==='number'
+  &&typeof badge.j.approvals_pending==='number');
+ const unreadList=await api('/api/notifications?unread=1&limit=5','GET',null,T);
+ ok('v8 notifications unread filter + limit',unreadList.j.length>=1
+  &&unreadList.j.length<=5&&unreadList.j.every(n=>n.is_read===0));
+ const eventsBefore=events.length;
+ const readAll=await api('/api/notifications/read-all','POST',{},T);
+ await sleep(400);
+ ok('v8 read-all returns + broadcasts zero badge',readAll.j.unread_count===0
+  &&events.slice(eventsBefore).some(e=>e.type==='notifications_badge'&&e.unread_count===0)
+  &&(await api('/api/notifications/unread-count','GET',null,T)).j.unread_count===0);
+
+ // ===== v8: group photo =====
+ const png=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3,4,5,6]);
+ const photoUp=await fetch(B+'/api/conversations/'+conv.j.id+'/photo',
+  {method:'POST',headers:{Authorization:'Bearer '+T,'content-type':'image/png'},body:png});
+ const photoJson=await photoUp.json();
+ ok('v8 group photo upload raw',photoUp.status===201&&photoJson.has_photo===true
+  &&photoJson.mime==='image/png'&&photoJson.photo_url.includes('/photo?v='));
+ ok('v8 plain member cannot change group photo',
+  (await fetch(B+'/api/conversations/'+conv.j.id+'/photo',
+   {method:'POST',headers:{Authorization:'Bearer '+T2,'content-type':'image/png'},body:png})).status===403);
+ ok('v8 fake image (magic bytes) rejected',
+  (await fetch(B+'/api/conversations/'+conv.j.id+'/photo',
+   {method:'POST',headers:{Authorization:'Bearer '+T,'content-type':'image/png'},
+    body:Buffer.from('<svg onload=alert(1)>')})).status===400);
+ const bigPhoto=Buffer.alloc(1048577);png.copy(bigPhoto);
+ ok('v8 oversized photo rejected 413',
+  (await fetch(B+'/api/conversations/'+conv.j.id+'/photo',
+   {method:'POST',headers:{Authorization:'Bearer '+T,'content-type':'image/png'},
+    body:bigPhoto})).status===413);
+ const photoGet=await fetch(B+'/api/conversations/'+conv.j.id+'/photo',
+  {headers:{Authorization:'Bearer '+T2}});
+ const photoBytes=Buffer.from(await photoGet.arrayBuffer());
+ ok('v8 member fetches group photo',photoGet.status===200
+  &&photoGet.headers.get('content-type')==='image/png'&&photoBytes.equals(png)
+  &&!!photoGet.headers.get('etag'));
+ ok('v8 photo ETag 304',(await fetch(B+'/api/conversations/'+conv.j.id+'/photo',
+  {headers:{Authorization:'Bearer '+T2,'if-none-match':photoGet.headers.get('etag')}})).status===304);
+ ok('v8 outsider photo blocked',(await api('/api/conversations/'+conv.j.id+'/photo','GET',null,outsider)).status===404);
+ const mePhoto=await api('/api/me','GET',null,T);
+ const convPhoto=mePhoto.j.conversations.find(c=>c.id===conv.j.id);
+ ok('v8 conversation carries photo_url, no path leak',!!convPhoto
+  &&convPhoto.has_photo===true&&convPhoto.photo_url.includes('/photo?v=')
+  &&!('photo_path' in convPhoto));
+ const jpeg=Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3,4]);
+ const photoB64=await api('/api/conversations/'+conv.j.id+'/photo','POST',
+  {data_base64:jpeg.toString('base64')},T);
+ ok('v8 group photo upload base64 JSON',photoB64.status===201&&photoB64.j.mime==='image/jpeg');
+ ok('v8 group photo delete',(await api('/api/conversations/'+conv.j.id+'/photo','DELETE',null,T)).status===200
+  &&(await api('/api/conversations/'+conv.j.id+'/photo','GET',null,T)).status===404
+  &&(await api('/api/me','GET',null,T)).j.conversations
+    .find(c=>c.id===conv.j.id).has_photo===false);
+
+ // ===== v8: Gemini slow / hang / retry / partial (mock, fake key) =====
+ const geminiCounts={};
+ const gemChunk=t=>'data: '+JSON.stringify(
+  {candidates:[{content:{parts:[{text:t}]}}]})+'\n\n';
+ const mockGemini=http.createServer((req,res)=>{let d='';req.on('data',c=>d+=c);
+  req.on('end',()=>{
+   const model=decodeURIComponent((req.url.split('/models/')[1]||'').split(':')[0]);
+   geminiCounts[model]=(geminiCounts[model]||0)+1;
+   if(model==='gemini-hang')return; // never responds
+   if(model==='gemini-flaky'&&geminiCounts[model]===1){
+    res.writeHead(503,{'content-type':'application/json'});
+    return res.end(JSON.stringify({error:{message:'overloaded',status:'UNAVAILABLE'}}));}
+   res.writeHead(200,{'content-type':'text/event-stream'});
+   if(model==='gemini-slow'){
+    const first=gemChunk('جزء١ ');
+    setTimeout(()=>{res.write(first.slice(0,20)); // split mid-line on purpose
+     setTimeout(()=>res.write(first.slice(20)),150);},1200);
+    setTimeout(()=>res.write(gemChunk('جزء٢ ')),2200);
+    setTimeout(()=>{res.write(gemChunk('جزء٣'));res.end();},3000);
+   }else if(model==='gemini-stall'){
+    res.write(gemChunk('بداية الرد ')); // then stalls forever
+   }else{res.write(gemChunk('بعد إعادة المحاولة'));res.end();}
+  });});
+ await new Promise(r=>mockGemini.listen(0,'127.0.0.1',r));
+ const gemBase='http://127.0.0.1:'+mockGemini.address().port+'/v1beta';
+ const waitFor=async(fn,timeoutMs)=>{const t0=Date.now();
+  while(Date.now()-t0<timeoutMs){const v=await fn();if(v)return v;await sleep(250);}
+  return null;};
+ const gemAgent=async(name,model)=>{
+  const a=await api('/api/agents','POST',{service:'gemini',type:'api',name,
+   api_key:'AIza-fake-v8',base_url:gemBase,model},T);
+  const c=await api('/api/conversations','POST',{title:name,agent_ids:[a.j.id]},T);
+  return{agent:a.j,conv:c.j};};
+ const slow=await gemAgent('جيميني بطيء','gemini-slow');
+ const demoConv=await api('/api/conversations','POST',{title:'شغل متوازي',agent_ids:[a1.j.id]},T);
+ const postT0=Date.now();
+ const slowPost=await api('/api/conversations/'+slow.conv.id+'/messages','POST',
+  {text:'@جيميني بطيء احكي'},T);
+ ok('v8 slow Gemini does not block message POST',slowPost.status===201
+  &&Date.now()-postT0<700);
+ await api('/api/conversations/'+demoConv.j.id+'/messages','POST',{text:'@نورو شغل تاني'},T);
+ const demoDone=await waitFor(async()=>{
+  const ms=await api('/api/conversations/'+demoConv.j.id+'/messages','GET',null,T);
+  return ms.j.some(m=>m.sender_name==='نورو'&&m.text.includes('شغل تاني'))?ms.j:null;},4000);
+ ok('v8 other chat replies while Gemini is slow',!!demoDone);
+ const slowDone=await waitFor(async()=>{
+  const ms=await api('/api/conversations/'+slow.conv.id+'/messages','GET',null,T);
+  const m=ms.j.find(x=>x.sender_type==='agent');
+  return m&&m.text==='جزء١ جزء٢ جزء٣'?m:null;},9000);
+ ok('v8 slow Gemini streams to a complete reply',!!slowDone);
+ const slowDeltas=events.filter(e=>e.type==='delta'&&e.conversation_id===slow.conv.id);
+ ok('v8 real streaming deltas over WS',slowDeltas.length>=2
+  &&slowDeltas.map(e=>e.text).join('').includes('جزء١'));
+ ok('v8 agent_waiting heartbeat while provider is slow',
+  events.some(e=>e.type==='agent_waiting'&&e.conversation_id===slow.conv.id
+   &&typeof e.elapsed_ms==='number'));
+ const flaky=await gemAgent('جيميني متقلب','gemini-flaky');
+ await api('/api/conversations/'+flaky.conv.id+'/messages','POST',{text:'@جيميني متقلب سلام'},T);
+ const flakyDone=await waitFor(async()=>{
+  const ms=await api('/api/conversations/'+flaky.conv.id+'/messages','GET',null,T);
+  return ms.j.some(m=>m.sender_type==='agent'&&m.text.includes('بعد إعادة المحاولة'))?ms.j:null;},6000);
+ ok('v8 smart retry after 503 succeeds',!!flakyDone&&geminiCounts['gemini-flaky']===2);
+ const hang=await gemAgent('جيميني معلق','gemini-hang');
+ await api('/api/conversations/'+hang.conv.id+'/messages','POST',{text:'@جيميني معلق سلام'},T);
+ const hangDone=await waitFor(async()=>{
+  const ms=await api('/api/conversations/'+hang.conv.id+'/messages','GET',null,T);
+  return ms.j.find(m=>m.sender_type==='system'&&m.text.includes('اتأخر'))||null;},14000);
+ ok('v8 hanging Gemini times out with a clear message',!!hangDone
+  &&hangDone.text.includes('ما يعلّقش')&&geminiCounts['gemini-hang']===2);
+ const stall=await gemAgent('جيميني بيقطع','gemini-stall');
+ await api('/api/conversations/'+stall.conv.id+'/messages','POST',{text:'@جيميني بيقطع سلام'},T);
+ const stallDone=await waitFor(async()=>{
+  const ms=await api('/api/conversations/'+stall.conv.id+'/messages','GET',null,T);
+  return ms.j.find(m=>m.sender_type==='agent'&&m.text.includes('بداية الرد'))||null;},9000);
+ ok('v8 mid-stream stall saves partial reply marked cut',!!stallDone
+  &&stallDone.text.includes('اتقطع'));
+ try{mockGemini.closeAllConnections&&mockGemini.closeAllConnections();}catch(e){}
+ mockGemini.close();
+ // gzip for large JSON (catalog)
+ const gzipOk=await new Promise(resolve=>{
+  http.get(B+'/api/catalog',{headers:{'accept-encoding':'gzip'}},res=>{
+   res.resume();res.on('end',()=>resolve(res.headers['content-encoding']==='gzip'));})
+   .on('error',()=>resolve(false));});
+ ok('v8 catalog gzip + cache headers',gzipOk===true);
 
  console.log('\n'+pass+' passed, '+fail+' failed');
  srv.kill();process.exit(fail?1:0);})();
