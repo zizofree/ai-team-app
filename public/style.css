@@ -872,3 +872,83 @@ html[data-theme="dark"] .brand-mark{
   .upload-detail{display:none}
 }
 @media(prefers-reduced-motion:reduce){.upload-fill{transition:none}}
+
+/* ===== v9: reply/pin/attachments/voice/memory + mini members fix ===== */
+/* أيقونات الأعضاء: متداخلة نضيفة ومش مقصوصة (العرض محسوب على عدد الأيقونات) */
+.avatar-mini{width:18px;height:18px;font-size:9px;border-radius:50%;border:2px solid var(--surface);margin-inline-start:-6px;position:relative;flex:none;overflow:hidden}
+.avatar-mini:first-child{margin-inline-start:0}
+.members-mini{display:flex;align-items:center;justify-content:center;min-height:20px;padding:1px 2px;overflow:visible;flex:none}
+.conv-visual{width:58px;overflow:visible}
+.chat-visual{min-width:70px;overflow:visible}
+@media(max-width:860px){.conv-visual{width:58px}}
+.voice-lang-btn{min-width:64px;font-weight:800}
+.mention-all-avatar{background:linear-gradient(135deg,var(--teal),var(--primary));font-size:13px}
+/* شريط الرسالة المثبتة زي واتساب */
+.pinned-bar{display:flex;align-items:center;gap:6px;padding:7px 20px;background:var(--surface);border-bottom:1px solid var(--border)}
+.pinned-bar-btn{flex:1;max-width:860px;margin-inline:auto;display:flex;align-items:center;gap:9px;border:0;background:var(--primary-soft);border-inline-start:4px solid var(--primary);border-radius:10px;padding:6px 12px;cursor:pointer;text-align:start;color:inherit;min-width:0}
+.pinned-bar-btn:hover{filter:brightness(.98)}
+.pinned-ico{flex:none}
+.pinned-text{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.pinned-text strong{font-size:12.5px;color:var(--primary-dark)}
+.pinned-text small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-pinned-badge{font-size:11px;font-weight:800;color:var(--primary-dark);background:var(--primary-soft);border-radius:999px;padding:1px 8px}
+.msg-mine .msg-pinned-badge{background:rgba(255,255,255,.24);color:#fff}
+/* اقتباس الريبلاي داخل الرسالة */
+.msg-quote{display:flex;flex-direction:column;gap:1px;width:100%;text-align:start;border:0;border-inline-start:4px solid var(--primary);background:rgba(127,90,40,.10);border-radius:9px;padding:6px 10px;margin:4px 0 6px;cursor:pointer;color:inherit}
+.msg-quote:hover{background:rgba(127,90,40,.17)}
+.msg-mine .msg-quote{background:rgba(255,255,255,.20);border-inline-start-color:#fff}
+.msg-quote-name{font-size:12px;font-weight:800;color:var(--primary-dark)}
+.msg-mine .msg-quote-name{color:#fff}
+.msg-quote-text{font-size:13px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* شريط الرد فوق البوكس */
+.reply-bar{display:flex;align-items:center;gap:9px;max-width:900px;width:calc(100% - 40px);margin:10px auto 0;background:var(--surface);border:1px solid var(--border);border-inline-start:4px solid var(--primary);border-radius:12px;padding:7px 12px;box-shadow:var(--shadow-sm)}
+.reply-bar-text{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.reply-bar-text strong{font-size:13px;color:var(--primary-dark)}
+.reply-bar-text small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reply-bar-cancel{width:30px;height:30px;flex:none}
+/* معاينة المرفقات قبل الإرسال */
+.attach-preview{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:900px;width:calc(100% - 40px);margin:10px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px;box-shadow:var(--shadow-sm)}
+.attach-preview-item{position:relative;display:flex;align-items:center;gap:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:8px 10px;max-width:240px}
+.attach-preview-item.is-img{padding:0;border:0;background:transparent}
+.attach-preview-item img{width:88px;height:88px;object-fit:cover;border-radius:12px;display:block;border:1px solid var(--border)}
+.attach-preview-ico{font-size:22px;flex:none}
+.attach-preview-meta{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.attach-preview-name{font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.attach-preview-size{color:var(--muted);font-size:12px}
+.attach-preview-cancel{position:absolute;top:-8px;inset-inline-end:-8px;width:22px;height:22px;border-radius:50%;border:2px solid var(--surface);background:var(--red);color:#fff;font-size:11px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;box-shadow:var(--shadow-sm)}
+.attach-preview-hint{color:var(--muted);font-size:12.5px;font-weight:600}
+/* مرفقات داخل الرسالة */
+.msg-attachments{display:flex;flex-direction:column;gap:7px;margin-top:6px}
+.msg-attach-img{display:block;line-height:0}
+.msg-attach-img img{max-width:min(320px,100%);max-height:320px;width:auto;height:auto;object-fit:cover;border-radius:14px;border:1px solid var(--border);cursor:zoom-in}
+.msg-attach-file{display:flex;align-items:center;gap:10px;width:100%;max-width:340px;text-align:start;border:1px solid var(--border);background:var(--surface-2);border-radius:12px;padding:9px 12px;cursor:pointer;color:inherit}
+.msg-attach-file:hover{border-color:var(--primary)}
+.msg-mine .msg-attach-file{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.35);color:#fff}
+.msg-attach-ico{font-size:22px;flex:none}
+.msg-attach-meta{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.msg-attach-name{font-weight:700;font-size:13.5px;word-break:break-all}
+.msg-attach-size{color:var(--muted);font-size:12px}
+.msg-mine .msg-attach-size{color:#ffe9d6}
+.msg-attach-dl{flex:none}
+/* إبراز رسالة بعد القفز لها */
+@keyframes msgFlash{0%,60%{box-shadow:0 0 0 3px var(--primary)}100%{box-shadow:0 0 0 0 transparent}}
+.msg-flash .msg-body{animation:msgFlash 2.2s ease}
+@media(prefers-reduced-motion:reduce){.msg-flash .msg-body{animation:none;outline:3px solid var(--primary)}}
+/* بحث قابل للدوس */
+.search-result{cursor:pointer}
+.search-result:hover,.search-result:focus-visible{border-color:var(--primary)}
+/* تابات صفحة الـAI + الذاكرة */
+.agent-tabs{display:flex;gap:6px;background:var(--surface-2);border-radius:11px;padding:4px;margin-bottom:16px}
+.agent-tab{flex:1;border:0;background:transparent;padding:8px;border-radius:8px;cursor:pointer;font-weight:700;color:var(--muted)}
+.agent-tab.active{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
+.memory-list{display:flex;flex-direction:column;gap:9px;margin-top:14px}
+.memory-item{border:1px solid var(--border);border-radius:12px;padding:11px 13px;background:var(--bg)}
+.memory-text{white-space:pre-wrap;word-break:break-word}
+.memory-item .meta{color:var(--muted);font-size:12px;margin-top:4px}
+.memory-item .actions{display:flex;gap:7px;margin-top:9px;flex-wrap:wrap}
+.memory-edit-text{width:100%;border:1px solid var(--border);border-radius:10px;padding:9px 11px;background:var(--surface);resize:vertical}
+@media(max-width:860px){
+  .pinned-bar{padding-inline:12px}
+  .reply-bar,.attach-preview{width:calc(100% - 24px)}
+  .voice-lang-btn{min-width:56px}
+}

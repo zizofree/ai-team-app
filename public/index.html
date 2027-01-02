@@ -196,10 +196,13 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
           </div>
         </div>
 
+        <div id="pinnedBar" class="pinned-bar" hidden></div>
         <div id="messageList" class="message-list" aria-live="polite"></div>
         <div id="typingBar" class="typing-bar" hidden></div>
         <div id="uploadList" class="upload-list" aria-live="polite"></div>
         <p id="recordStatus" class="record-status" hidden></p>
+        <div id="replyBar" class="reply-bar" hidden></div>
+        <div id="attachPreview" class="attach-preview" hidden></div>
 
         <form id="composer" class="composer">
           <div class="composer-box">
@@ -208,8 +211,8 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
           </div>
           <input type="file" id="fileInput" multiple hidden>
           <button type="button" id="attachBtn" class="btn btn-soft" title="إرفاق أي ملف بأي مساحة" aria-label="إرفاق ملف">📎</button>
-          <button type="button" id="recordBtn" class="btn btn-soft record-btn" title="تسجيل صوتي وتحويله لنص" aria-label="تسجيل صوتي وتحويله لنص" aria-pressed="false">🎙️</button>
-          <button type="button" id="voiceLangBtn" class="btn btn-soft voice-lang-btn" title="لغة التسجيل الصوتي حسب آخر كتابة — دوس للتبديل" aria-label="لغة التسجيل الصوتي حسب آخر كتابة — دوس للتبديل">ع</button>
+          <button type="button" id="voiceLangBtn" class="btn btn-soft voice-lang-btn" title="لغة التسجيل الصوتي: العربية — دوس للتبديل بين عربي وEnglish" aria-label="لغة التسجيل الصوتي: العربية — دوس للتبديل بين عربي وEnglish" aria-pressed="true">عربي</button>
+          <button type="button" id="recordBtn" class="btn btn-soft record-btn" title="تسجيل صوتي وتحويله لنص (بالعربية)" aria-label="تسجيل صوتي وتحويله لنص" aria-pressed="false">🎙️</button>
           <button type="button" id="stopBtn" class="btn btn-danger" hidden>⏹ إيقاف</button>
           <button type="button" id="mentionBtn" class="btn btn-soft" title="مناداة مساعد">@</button>
           <button type="submit" id="sendBtn" class="btn btn-primary">إرسال</button>

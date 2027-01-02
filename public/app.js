@@ -40,7 +40,7 @@ var state = {
   recordFinal: '',
   lastInputLang: '',        // 'ar' | 'en' — آخر لغة كتابة فعلية على الجهاز
   lastInputAt: 0,
-  voiceLangOverride: '',    // تبديل يدوي للغة الفويس (بيتلغي لما تكتب بلغة تانية)
+  voiceLangOverride: '',    // اختيار صريح للغة الفويس — ثابت لحد ما المستخدم يبدّله
   membersByConv: {},        // conv_id -> [{id,name}] أعضاء بشر معروفين
   scheduleFilter: 'all',
   scheduleTimer: null,
@@ -50,7 +50,11 @@ var state = {
   notifFetchTimer: null,
   lastSoundAt: 0,
   audioCtx: null,
-  photoTargetConvId: null
+  photoTargetConvId: null,
+  replyTo: null,            // {id,sender_name,text,conversation_id} ريبلاي قيد الكتابة
+  pendingAttachments: [],   // ملفات مختارة لسه ما اتبعتش (معاينة فوق البوكس)
+  pinnedCycle: 0,           // التنقل بين الرسائل المثبتة
+  filePickMode: 'attach'    // 'attach' معاينة قبل الإرسال | 'files' رفع مباشر لملفات المحادثة
 };
 try {
   state.lastInputLang = localStorage.getItem('ai_team_voice_lang') || '';
@@ -731,6 +735,9 @@ function logout(silent) {
     setApprovalsPending(0);
     state.tasks = [];
     state.currentConversationId = null;
+    clearReplyTo();
+    clearPendingAttachments();
+    renderPinnedBar();
     setReplying(false);
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
@@ -775,6 +782,14 @@ function stripMessageForCache(m) {
     sender_id: m.sender_id != null ? m.sender_id : null,
     sender_name: m.sender_name || '', text: m.text || '',
     created_at: m.created_at || '', _status: m._status || 'sent',
+    reply_to_id: m.reply_to_id != null ? m.reply_to_id : null,
+    reply_to: m.reply_to ? { id: m.reply_to.id, sender_name: m.reply_to.sender_name || '',
+      text: m.reply_to.text || '' } : null,
+    pinned_at: m.pinned_at || null,
+    attachments: (Array.isArray(m.attachments) ? m.attachments : [])
+      .filter(function (a) { return a && a.url && String(a.url).indexOf('blob:') !== 0; })
+      .map(function (a) { return { id: a.id, name: a.name || '', size: a.size || 0,
+        mime: a.mime || '', url: a.url || '' }; }),
     file_id: m.file_id != null ? m.file_id : null, file_name: m.file_name || '' };
 }
 function saveCacheNow() {
@@ -1057,6 +1072,7 @@ function handleWsEvent(ev) {
     removeCachedMessage(ev.conversation_id || state.currentConversationId, ev.message_id);
     var del = $('[data-msg-id="' + CSS.escape(String(ev.message_id)) + '"]');
     if (del) del.remove();
+    renderPinnedBar();
   } else if (ev.type === 'conversation_deleted') {
     state.conversations = state.conversations.filter(function (c) {
       return String(c.id) !== String(ev.conversation_id);
@@ -1202,6 +1218,8 @@ function renderAgents() {
   if (!list._bound) {
     list._bound = true;
     list.addEventListener('click', function (ev) {
+      var mem = ev.target.closest('[data-agent-memory]');
+      if (mem) { openAgentEditModal(mem.getAttribute('data-agent-memory'), 'memory'); return; }
       var edit = ev.target.closest('[data-agent-edit]');
       if (edit) { openAgentEditModal(edit.getAttribute('data-agent-edit')); return; }
       var share = ev.target.closest('[data-agent-share]');
@@ -1223,6 +1241,7 @@ function renderAgents() {
       '<span class="conn-label conn-' + conn.state + '">' + conn.label + '</span>' +
       '<span class="dot dot-' + pr + '" title="' + presenceLabel(pr) + '"></span>' +
       '<span class="agent-actions">' +
+      '<button type="button" data-agent-memory="' + esc(a.id) + '" title="ذاكرة الـAI">🧠</button>' +
       '<button type="button" data-agent-edit="' + esc(a.id) + '" title="تعديل">✎</button>' +
       '<button type="button" data-agent-share="' + esc(a.id) + '" title="مشاركة">⇪</button>' +
       '<button type="button" data-agent-delete="' + esc(a.id) + '" title="حذف">🗑</button>' +
@@ -1281,6 +1300,7 @@ function renderMessages(convId) {
   bindMessageActions(list);
   if (!messages.length) {
     list.innerHTML = '<p class="loading-note">لا رسائل بعد — ابدأ الكلام مع فريقك.</p>';
+    renderPinnedBar();
     return;
   }
   /* آخر N رسالة بس في الـDOM، والباقي بزرار — الشات الطويل يفضل خفيف */
@@ -1292,6 +1312,7 @@ function renderMessages(convId) {
       ' رسالة أقدم (' + start + ' مخفية)</button>'
     : '';
   list.innerHTML = olderBtn + messages.slice(start).map(messageHtml).join('');
+  renderPinnedBar();
   scrollMessages(true);
 }
 
@@ -1324,6 +1345,11 @@ function syncConversationMessages(id) {
     });
 }
 function openConversation(id) {
+  if (String(state.currentConversationId) !== String(id)) {
+    clearReplyTo();
+    clearPendingAttachments();
+    state.pinnedCycle = 0;
+  }
   state.currentConversationId = id;
   state.renderLimit = 150;
   state.streaming = {};
@@ -1340,9 +1366,13 @@ function openConversation(id) {
     input.value = state.drafts[String(id)] || '';
     autoGrow(input);
   }
+  renderReplyBar();
+  renderAttachPreview();
+  renderPinnedBar();
   saveCache();
-  syncConversationMessages(id);
+  var syncing = syncConversationMessages(id);
   if (input) input.focus();
+  return syncing;
 }
 
 function renderChatHead() {
@@ -1384,8 +1414,9 @@ function renderChatHead() {
 var _mentionRe = null, _mentionKey = '';
 function highlightMentions(text) {
   var html = esc(text);
-  if (html.indexOf('@') === -1 || !state.agents.length) return html;
-  var names = state.agents.map(function (a) { return a.name; }).filter(Boolean)
+  if (html.indexOf('@') === -1) return html;
+  var names = ['all'].concat(
+    state.agents.map(function (a) { return a.name; }).filter(Boolean))
     .sort(function (a, b) { return b.length - a.length; });
   var key = names.join('\u0001');
   if (key !== _mentionKey) {
@@ -1396,6 +1427,207 @@ function highlightMentions(text) {
   }
   return _mentionRe
     ? html.replace(_mentionRe, '<span class="mention">@$1</span>') : html;
+}
+
+/* ===== v9: مرفقات + ريبلاي + تثبيت + قفز لرسالة ===== */
+function attachmentUrl(att) {
+  var u = (att && (att.url || att.download_url)) || '';
+  if (!u && att && att.id != null) {
+    u = '/api/files/' + encodeURIComponent(att.id) + '/download';
+  }
+  if (!u) return '';
+  if (/^(data:|blob:|https?:\/\/)/i.test(u)) return u;
+  return apiUrl(u.charAt(0) === '/' ? u : '/' + u);
+}
+function isImageAttachment(att) {
+  var mime = String((att && (att.mime || att.mime_type || att.type)) || '');
+  if (mime.indexOf('image/') === 0) return true;
+  return /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i
+    .test(String((att && (att.name || att.file_name)) || ''));
+}
+function messageAttachments(m) {
+  var list = Array.isArray(m.attachments) ? m.attachments.slice() : [];
+  if (!list.length && m.file_name) {
+    list = [{ id: m.file_id, name: m.file_name, size: m.file_size || 0,
+      mime: m.file_mime || '', url: m.file_url || '' }];
+  }
+  return list;
+}
+function attachmentsHtml(m) {
+  var list = messageAttachments(m);
+  if (!list.length) return '';
+  return '<div class="msg-attachments">' + list.map(function (att) {
+    var url = attachmentUrl(att);
+    var name = att.name || att.file_name || 'ملف';
+    if (isImageAttachment(att) && url) {
+      return '<a class="msg-attach-img" href="' + esc(url) + '" target="_blank" ' +
+        'rel="noopener" data-attach-open="' + esc(url) + '" data-attach-name="' +
+        esc(name) + '" title="افتح الصورة"><img src="' + esc(url) + '" alt="' +
+        esc(name) + '" loading="lazy" decoding="async" data-attach-img></a>';
+    }
+    return '<button type="button" class="msg-attach-file" data-attach-open="' +
+      esc(url) + '" data-attach-name="' + esc(name) + '">' +
+      '<span class="msg-attach-ico">📄</span>' +
+      '<span class="msg-attach-meta"><span class="msg-attach-name">' + esc(name) +
+      '</span>' + (att.size ? '<span class="msg-attach-size">' +
+      esc(fmtSize(att.size)) + '</span>' : '') + '</span>' +
+      '<span class="msg-attach-dl">⬇️</span></button>';
+  }).join('') + '</div>';
+}
+function findLocalMessage(convId, id) {
+  var list = state.messagesByConv[String(convId)] || [];
+  for (var i = 0; i < list.length; i++) {
+    if (String(list[i].id) === String(id)) return list[i];
+  }
+  return null;
+}
+function msgSnippet(m) {
+  if (!m) return '';
+  var text = String(m.text || '').trim();
+  if (text) return text.length > 90 ? text.slice(0, 90) + '…' : text;
+  var atts = messageAttachments(m);
+  if (atts.length) {
+    return (isImageAttachment(atts[0]) ? '🖼️ صورة' : '📎 ' +
+      (atts[0].name || 'ملف')) + (atts.length > 1 ? ' +' + (atts.length - 1) : '');
+  }
+  return 'رسالة';
+}
+function replyQuoteHtml(m) {
+  var r = m.reply_to || null;
+  var rid = m.reply_to_id != null ? m.reply_to_id : (r && r.id);
+  if (rid == null && !r) return '';
+  if (!r || !r.text) {
+    var orig = rid != null ? findLocalMessage(m.conversation_id, rid) : null;
+    if (orig) r = { id: orig.id, sender_name: orig.sender_name, text: msgSnippet(orig) };
+  }
+  r = r || {};
+  return '<button type="button" class="msg-quote" data-quote-jump="' + esc(rid) +
+    '" title="روح للرسالة الأصلية"><span class="msg-quote-name">' +
+    esc(r.sender_name || 'رسالة') + '</span><span class="msg-quote-text">' +
+    esc(r.text || 'رسالة') + '</span></button>';
+}
+function pinnedMessages(convId) {
+  return (state.messagesByConv[String(convId)] || [])
+    .filter(function (m) { return !!m.pinned_at; });
+}
+function renderPinnedBar() {
+  var bar = $('#pinnedBar');
+  if (!bar) return;
+  var pins = state.currentConversationId
+    ? pinnedMessages(state.currentConversationId) : [];
+  if (!pins.length) { bar.hidden = true; bar.innerHTML = ''; return; }
+  var idx = ((state.pinnedCycle % pins.length) + pins.length) % pins.length;
+  var p = pins[idx];
+  bar.hidden = false;
+  bar.innerHTML =
+    '<button type="button" class="pinned-bar-btn" data-pinned-jump="' + esc(p.id) +
+    '" title="روح للرسالة المثبتة"><span class="pinned-ico">📌</span>' +
+    '<span class="pinned-text"><strong>رسالة مثبتة' +
+    (pins.length > 1 ? ' ' + (idx + 1) + '/' + pins.length : '') + '</strong>' +
+    '<small>' + esc(p.sender_name ? p.sender_name + ': ' : '') +
+    esc(msgSnippet(p)) + '</small></span></button>' +
+    (pins.length > 1
+      ? '<button type="button" class="btn btn-ghost btn-sm" data-pinned-next>التالي</button>'
+      : '');
+}
+function flashMessageEl(el) {
+  if (!el) return;
+  el.classList.remove('msg-flash');
+  void el.offsetWidth;
+  el.classList.add('msg-flash');
+  setTimeout(function () { el.classList.remove('msg-flash'); }, 2400);
+}
+/* افتح المحادثة وروح للرسالة وبرّزها (بحث/ريبلاي/مثبتة) */
+function jumpToMessage(convId, msgId) {
+  if (msgId == null || msgId === '') {
+    if (convId != null) openConversation(convId);
+    return Promise.resolve(false);
+  }
+  var needOpen = String(convId) !== String(state.currentConversationId) ||
+    state.currentView !== 'chat';
+  var opened = needOpen ? openConversation(convId) : Promise.resolve();
+  return Promise.resolve(opened).then(function () {
+    var list = state.messagesByConv[String(convId)] || [];
+    var idx = -1;
+    list.forEach(function (m, i) { if (String(m.id) === String(msgId)) idx = i; });
+    if (idx === -1) {
+      toast('الرسالة مش موجودة في المحادثة دي.', 'error');
+      return false;
+    }
+    if (idx < list.length - (state.renderLimit || 150)) {
+      state.renderLimit = list.length - idx + 20;
+      renderMessages(convId);
+    }
+    var el = $('[data-msg-id="' + CSS.escape(String(msgId)) + '"]', $('#messageList'));
+    if (!el) return false;
+    setTimeout(function () {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      flashMessageEl(el);
+    }, 70);
+    return true;
+  });
+}
+function setReplyTo(m) {
+  if (!m || m.id == null) return;
+  state.replyTo = { id: m.id, sender_name: m.sender_name || '',
+    text: msgSnippet(m), conversation_id: state.currentConversationId };
+  renderReplyBar();
+  var input = $('#composerInput');
+  if (input) input.focus();
+}
+function clearReplyTo() {
+  state.replyTo = null;
+  renderReplyBar();
+}
+function renderReplyBar() {
+  var bar = $('#replyBar');
+  if (!bar) return;
+  var r = state.replyTo;
+  if (!r || String(r.conversation_id) !== String(state.currentConversationId)) {
+    bar.hidden = true; bar.innerHTML = ''; return;
+  }
+  bar.hidden = false;
+  bar.innerHTML = '<span class="reply-bar-ico">↩️</span>' +
+    '<span class="reply-bar-text"><strong>رد على ' + esc(r.sender_name || 'رسالة') +
+    '</strong><small>' + esc(r.text || '') + '</small></span>' +
+    '<button type="button" class="icon-btn reply-bar-cancel" data-reply-cancel ' +
+    'title="إلغاء الرد" aria-label="إلغاء الرد">✕</button>';
+}
+function togglePin(id) {
+  var convId = state.currentConversationId;
+  var local = findLocalMessage(convId, id);
+  var pinned = !!(local && local.pinned_at);
+  api('/api/messages/' + encodeURIComponent(id) + '/pin',
+    { method: pinned ? 'DELETE' : 'POST', body: pinned ? undefined : {} })
+    .then(function (data) {
+      var msg = (data && data.message) || null;
+      var updated = Object.assign({}, local || { id: id }, msg || {},
+        { pinned_at: msg && 'pinned_at' in msg ? msg.pinned_at
+            : (pinned ? null : new Date().toISOString()) });
+      appendMessage(updated, convId);
+      renderPinnedBar();
+      toast(pinned ? 'اتلغى تثبيت الرسالة.' : 'اتثبتت الرسالة 📌', 'success');
+    }).catch(function (err) { toast(err.message, 'error'); });
+}
+function authFetchBlob(url) {
+  var headers = {};
+  if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+  Object.assign(headers, tunnelHeaders(url));
+  return fetch(url, { headers: headers }).then(function (res) {
+    if (!res.ok) throw new Error('حدث خطأ (' + res.status + ')');
+    return res.blob();
+  });
+}
+function openAttachment(url, name) {
+  if (!url) { toast('الملف ده مالوش رابط فتح.', 'error'); return; }
+  if (/^(blob:|data:)/i.test(url)) { window.open(url, '_blank'); return; }
+  var win = window.open('', '_blank');
+  authFetchBlob(url).then(function (blob) {
+    var u = URL.createObjectURL(blob);
+    if (win) win.location = u; else window.open(u, '_blank');
+  }).catch(function () {
+    if (win) win.location = url; else window.open(url, '_blank');
+  });
 }
 
 function messageHtml(m) {
@@ -1420,8 +1652,10 @@ function messageHtml(m) {
     statusHtml = '<span class="msg-status msg-status-failed">فشل الإرسال</span>' +
       '<button type="button" class="msg-retry" data-msg-retry="' + esc(m.client_id || '') + '">إعادة المحاولة</button>';
   }
-  var fileHtml = m.file_name
-    ? '<div class="msg-file">📎 ' + esc(m.file_name) + '</div>' : '';
+  var fileHtml = attachmentsHtml(m);
+  var quoteHtml = replyQuoteHtml(m);
+  var pinnedHtml = m.pinned_at
+    ? '<span class="msg-pinned-badge" title="رسالة مثبتة">📌 مثبتة</span>' : '';
   return '<div class="msg' + (mine ? ' msg-mine' : '') +
     (m._status ? ' msg-' + esc(m._status) : '') + '" data-msg-id="' + esc(m.id || '') +
     '" data-client-id="' + esc(m.client_id || '') + '">' +
@@ -1429,10 +1663,15 @@ function messageHtml(m) {
     '<div class="msg-body"><div class="msg-head">' +
     '<span class="msg-sender"' + (color ? ' style="color:' + color + '"' : '') + '>' +
     esc(name) + '</span>' +
-    '<span class="msg-time">' + esc(fmtDate(m.created_at)) + '</span></div>' +
-    '<div class="msg-text">' + highlightMentions(m.text || '') + '</div>' + fileHtml +
+    '<span class="msg-time">' + esc(fmtDate(m.created_at)) + '</span>' + pinnedHtml +
+    '</div>' + quoteHtml +
+    (m.text ? '<div class="msg-text">' + highlightMentions(m.text) + '</div>' : '') +
+    fileHtml +
     (statusHtml ? '<div class="msg-status-row">' + statusHtml + '</div>' : '') +
     '<div class="msg-actions">' +
+    (m.id ? '<button type="button" data-msg-reply="' + esc(m.id) + '">↩️ رد</button>' +
+      '<button type="button" data-msg-pin="' + esc(m.id) + '">' +
+      (m.pinned_at ? '📌 إلغاء التثبيت' : '📌 تثبيت') + '</button>' : '') +
     '<button type="button" data-msg-copy="' + esc(m.id || '') + '">نسخ</button>' +
     (own ? '<button type="button" data-msg-edit="' + esc(m.id) + '">تعديل</button>' +
       '<button type="button" data-msg-delete="' + esc(m.id) + '">حذف</button>' : '') +
@@ -1470,13 +1709,46 @@ function appendMessage(m, convId) {
   el._msgText = saved.text || '';
   if (existing) existing.replaceWith(el);
   else list.appendChild(el);
+  renderPinnedBar();
   if (nearBottom || saved.sender_type === 'user') scrollMessages(true);
   return saved;
 }
 function bindMessageActions(root) {
   if (!root || root._msgActionsBound) return;
   root._msgActionsBound = true;
+  /* صورة مرفقة محتاجة توكن: لو الـimg فشل هاته blob بالتوكن */
+  root.addEventListener('error', function (ev) {
+    var img = ev.target;
+    if (!img || !img.hasAttribute || !img.hasAttribute('data-attach-img')) return;
+    if (img.dataset.fallbackTried) return;
+    img.dataset.fallbackTried = '1';
+    authFetchBlob(img.getAttribute('src')).then(function (blob) {
+      img.src = URL.createObjectURL(blob);
+    }).catch(function () {});
+  }, true);
   root.addEventListener('click', function (ev) {
+    var attBtn = ev.target.closest('[data-attach-open]');
+    if (attBtn) {
+      ev.preventDefault();
+      openAttachment(attBtn.getAttribute('data-attach-open'),
+        attBtn.getAttribute('data-attach-name'));
+      return;
+    }
+    var quoteBtn = ev.target.closest('[data-quote-jump]');
+    if (quoteBtn) {
+      jumpToMessage(state.currentConversationId,
+        quoteBtn.getAttribute('data-quote-jump'));
+      return;
+    }
+    var replyBtn = ev.target.closest('[data-msg-reply]');
+    if (replyBtn) {
+      var rm = findLocalMessage(state.currentConversationId,
+        replyBtn.getAttribute('data-msg-reply'));
+      if (rm) setReplyTo(rm);
+      return;
+    }
+    var pinBtn = ev.target.closest('[data-msg-pin]');
+    if (pinBtn) { togglePin(pinBtn.getAttribute('data-msg-pin')); return; }
     var copyBtn = ev.target.closest('[data-msg-copy]');
     var editBtn = ev.target.closest('[data-msg-edit]');
     var deleteBtn = ev.target.closest('[data-msg-delete]');
@@ -1555,6 +1827,7 @@ function deleteMessage(id) {
           var el = $('[data-msg-id="' + CSS.escape(String(id)) + '"]');
           if (el) el.remove();
           removeCachedMessage(state.currentConversationId, id);
+          renderPinnedBar();
           toast('تم حذف الرسالة.', 'success');
         }).catch(function (err) { toast(err.message, 'error'); });
     });
@@ -1639,9 +1912,14 @@ function hideTyping(name) {
   $('#typingBar').hidden = true;
 }
 
-function postMessageWithClientId(convId, text, clientId) {
+function postMessageWithClientId(convId, text, clientId, extra) {
+  var body = { text: text, client_id: clientId };
+  if (extra && extra.reply_to_id != null) body.reply_to_id = extra.reply_to_id;
+  if (extra && extra.attachment_ids && extra.attachment_ids.length) {
+    body.attachment_ids = extra.attachment_ids;
+  }
   return api('/api/conversations/' + encodeURIComponent(convId) + '/messages', {
-    method: 'POST', body: { text: text, client_id: clientId }
+    method: 'POST', body: body
   });
 }
 function deliverOptimistic(convId, clientId) {
@@ -1651,7 +1929,27 @@ function deliverOptimistic(convId, clientId) {
     return m.client_id === clientId;
   })[0];
   if (local) appendMessage(Object.assign({}, local, { _status: 'pending' }), convId);
-  return postMessageWithClientId(convId, pending.text, clientId)
+  /* المرفقات بتترفع دلوقتي بس (وقت الإرسال)، واللي اترفع قبل كده ما يترفعش تاني */
+  var uploadStep = Promise.resolve(pending.attachment_ids || []);
+  if (pending.files && pending.files.length) {
+    pending.uploadedIds = pending.uploadedIds || {};
+    uploadStep = Promise.all(pending.files.map(function (file, i) {
+      if (pending.uploadedIds[i] != null) {
+        return Promise.resolve(pending.uploadedIds[i]);
+      }
+      return uploadFile(file, convId).then(function (f) {
+        var fid = f && (f.id != null ? f.id : f.file_id);
+        if (fid == null) throw new Error('فشل رفع «' + file.name + '».');
+        pending.uploadedIds[i] = fid;
+        return fid;
+      });
+    }));
+  }
+  return uploadStep.then(function (attachmentIds) {
+    return postMessageWithClientId(convId, pending.text, clientId, {
+      reply_to_id: pending.reply_to_id, attachment_ids: attachmentIds
+    });
+  })
     .then(function (data) {
       delete state.pendingSends[clientId];
       var msg = (data && data.message) || data;
@@ -1660,7 +1958,12 @@ function deliverOptimistic(convId, clientId) {
           client_id: msg.client_id || clientId, _status: 'sent',
           sender_type: msg.sender_type || 'user',
           sender_name: msg.sender_name || (state.user && state.user.name),
-          text: msg.text || pending.text
+          text: msg.text || pending.text,
+          reply_to_id: msg.reply_to_id != null ? msg.reply_to_id
+            : pending.reply_to_id,
+          reply_to: msg.reply_to || pending.reply_to || null,
+          attachments: (msg.attachments && msg.attachments.length)
+            ? msg.attachments : (local && local.attachments) || []
         }), convId);
       } else if (local) {
         appendMessage(Object.assign({}, local, { _status: 'sent' }), convId);
@@ -1682,7 +1985,11 @@ function retrySend(clientId) {
     Object.keys(state.messagesByConv).forEach(function (cid) {
       (state.messagesByConv[cid] || []).forEach(function (m) {
         if (m.client_id === clientId) {
-          pending = { convId: cid, text: m.text };
+          pending = { convId: cid, text: m.text,
+            reply_to_id: m.reply_to_id, reply_to: m.reply_to,
+            attachment_ids: (m.attachments || [])
+              .map(function (a) { return a.id; })
+              .filter(function (id) { return id != null; }) };
           state.pendingSends[clientId] = pending;
         }
       });
@@ -1698,20 +2005,36 @@ function sendMessage(ev) {
     toast('اختر محادثة أولًا.', 'error');
     return;
   }
-  if (!text) return;
+  var staged = state.pendingAttachments.slice();
+  if (!text && !staged.length) return;
   hideMentionMenu();
   var convId = state.currentConversationId;
+  var reply = (state.replyTo &&
+    String(state.replyTo.conversation_id) === String(convId)) ? state.replyTo : null;
   var clientId = makeClientId('msg');
   var optimistic = {
     id: null, client_id: clientId, conversation_id: convId,
     sender_type: 'user', sender_id: state.user && state.user.id,
     sender_name: state.user && state.user.name, text: text,
+    reply_to_id: reply ? reply.id : null,
+    reply_to: reply ? { id: reply.id, sender_name: reply.sender_name,
+      text: reply.text } : null,
+    attachments: staged.map(function (a) {
+      return { id: null, name: a.name, size: a.size, mime: a.mime,
+        url: a.previewUrl || '' };
+    }),
     created_at: new Date().toISOString(), _status: 'pending'
   };
-  state.pendingSends[clientId] = { convId: convId, text: text };
+  state.pendingSends[clientId] = { convId: convId, text: text,
+    reply_to_id: reply ? reply.id : null, reply_to: optimistic.reply_to,
+    files: staged.map(function (a) { return a.file; }) };
   appendMessage(optimistic, convId);
   input.value = '';
   delete state.drafts[String(convId)];
+  /* المعاينة بتتشال من فوق البوكس (روابطها لسه عايشة في الرسالة المتفائلة) */
+  state.pendingAttachments = [];
+  renderAttachPreview();
+  clearReplyTo();
   autoGrow(input);
   saveCache();
   input.focus();
@@ -1745,6 +2068,10 @@ function updateMentionMenu() {
   mentionState.items = mentionCandidates().filter(function (a) {
     return String(a.name).toLowerCase().indexOf(query) !== -1;
   });
+  if (!query || 'all'.indexOf(query) === 0 || 'الكل'.indexOf(query) === 0) {
+    mentionState.items.unshift({ _all: true, name: 'all',
+      role: 'الكل يرد — مناداة كل المساعدين' });
+  }
   mentionState.sel = 0;
   renderMentionMenu();
 }
@@ -1756,10 +2083,11 @@ function renderMentionMenu() {
     var p = presenceOf(a);
     return '<button type="button" class="mention-item' + (i === mentionState.sel ? ' sel' : '') +
       '" data-mention="' + i + '">' +
-      agentAvatarHtml(a, 'avatar-sm') +
-      '<span class="grow"><span class="title">' + esc(a.name) + '</span>' +
+      (a._all ? '<span class="avatar avatar-sm mention-all-avatar">👥</span>'
+        : agentAvatarHtml(a, 'avatar-sm')) +
+      '<span class="grow"><span class="title">@' + esc(a.name) + '</span>' +
       '<span class="sub">' + esc(a.role || '') + '</span></span>' +
-      '<span class="dot dot-' + p + '"></span></button>';
+      (a._all ? '' : '<span class="dot dot-' + p + '"></span>') + '</button>';
   }).join('');
   menu.hidden = false;
   $all('[data-mention]', menu).forEach(function (b) {
@@ -2049,10 +2377,12 @@ function shareConversation(id) {
 var FALLBACK_CATALOG = [
   { id: 'muse', name: 'Muse', method: 'bridge', provider: '', default_model: '', base_url: '', key_hint: '', popular: true, category: 'agent', keywords: '',
     paste_hint_ar: 'هنعملك رسالة ربط واحدة — انسخها والصقها عند Muse.', paste_hint_en: 'We create one connect message — copy and paste it to Muse.' },
-  { id: 'claude', name: 'Claude / Anthropic', method: 'both', provider: 'claude', default_model: 'claude-sonnet-4-5', base_url: 'https://api.anthropic.com/v1', key_hint: 'sk-ant-…', popular: true, category: 'api', keywords: '',
+  { id: 'claude', name: 'Claude / Anthropic', method: 'both', provider: 'claude', default_model: 'claude-sonnet-5-6', base_url: 'https://api.anthropic.com/v1', key_hint: 'sk-ant-…', popular: true, category: 'api', keywords: '',
     paste_hint_ar: 'الصق مفتاح API أو اعمل رسالة ربط.', paste_hint_en: 'Paste an API key or create a connect message.' },
-  { id: 'chatgpt', name: 'ChatGPT / OpenAI', method: 'api', provider: 'openai', default_model: 'gpt-4o-mini', base_url: 'https://api.openai.com/v1', key_hint: 'sk-…', popular: true, category: 'api', keywords: '',
+  { id: 'chatgpt', name: 'ChatGPT / OpenAI', method: 'api', provider: 'openai', default_model: 'gpt-5-mini', base_url: 'https://api.openai.com/v1', key_hint: 'sk-…', popular: true, category: 'api', keywords: '',
     paste_hint_ar: 'الصق مفتاح OpenAI. تطبيق ChatGPT ما يقدرش يفضل متصل، فالـbridge بتاعه Codex.', paste_hint_en: 'Paste your OpenAI key. The ChatGPT app cannot stay connected; its bridge is Codex.' },
+  { id: 'gemini', name: 'Gemini / Google', method: 'api', provider: 'gemini', default_model: 'gemini-4-hydrogen', base_url: 'https://generativelanguage.googleapis.com/v1beta', key_hint: 'AIza…', popular: true, category: 'api', keywords: 'google gemini',
+    paste_hint_ar: 'الصق مفتاح Gemini — الموديل الافتراضي gemini-4-hydrogen.', paste_hint_en: 'Paste your Gemini key — default model is gemini-4-hydrogen.' },
   { id: 'custom_api', name: 'Custom API', method: 'api', provider: 'custom', default_model: '', base_url: '', key_hint: 'sk-…', popular: true, category: 'api', keywords: '',
     paste_hint_ar: 'الصق المفتاح وحط base_url والموديل في متقدم.', paste_hint_en: 'Paste the key and put base_url and model under Advanced.' },
   { id: 'bridge', name: 'Other agent (Bridge)', method: 'bridge', provider: '', default_model: '', base_url: '', key_hint: '', popular: true, category: 'agent', keywords: '',
@@ -2064,10 +2394,29 @@ var FALLBACK_CATALOG = [
 function uiLang() { return localStorage.getItem('ai_team_lang') || 'ar'; }
 function svcHint(s) { return uiLang() === 'en' ? (s.paste_hint_en || s.paste_hint_ar || '') : (s.paste_hint_ar || ''); }
 
+var GEMINI_DEFAULT_MODEL = 'gemini-4-hydrogen';
+/* افتراضي Gemini دايمًا gemini-4-hydrogen مهما رجّع السيرفر في الكتالوج/النصوص */
+function normalizeCatalog(list) {
+  return (list || []).map(function (svc) {
+    if (!svc || !(svc.id === 'gemini' || svc.id === 'google_gemini' ||
+        svc.provider === 'gemini')) return svc;
+    var c = Object.assign({}, svc);
+    c.default_model = GEMINI_DEFAULT_MODEL;
+    c.model_examples = [GEMINI_DEFAULT_MODEL];
+    ['paste_hint_ar', 'paste_hint_en', 'model_hint_ar', 'model_hint_en']
+      .forEach(function (k) {
+        if (c[k]) {
+          c[k] = String(c[k]).replace(/gemini-[a-z0-9][a-z0-9.\-]*/gi,
+            GEMINI_DEFAULT_MODEL);
+        }
+      });
+    return c;
+  });
+}
 function loadCatalog() {
   return api('/api/catalog').then(function (data) {
     var list = asArray(data, ['services', 'catalog', 'items']);
-    if (list.length) state.catalog = list;
+    if (list.length) state.catalog = normalizeCatalog(list);
   }).catch(function () { /* fallback list stays */ });
 }
 
@@ -2197,7 +2546,7 @@ function catalogService(id) {
 }
 
 function openAgentModal() {
-  if (!state.catalog.length) state.catalog = FALLBACK_CATALOG;
+  if (!state.catalog.length) state.catalog = normalizeCatalog(FALLBACK_CATALOG);
   var filter = 'popular';
   var query = '';
   var m = openModal('إضافة AI — اختر الخدمة',
@@ -2465,7 +2814,21 @@ function openAgentStep(service) {
         if (data && data.key_warning) {
           toast('⚠️ ' + (data.key_warning.message_ar || ''), 'error');
         }
-        return refreshAgents().then(function () {
+        var newConvId = (data && data.conversation_id) ||
+          (agent && agent.conversation_id) ||
+          (data && data.conversation && data.conversation.id) || null;
+        return Promise.all([refreshAgents(),
+          newConvId ? loadMe() : Promise.resolve()]).then(function () {
+          if (newConvId) {
+            if (!conversationById(newConvId)) {
+              state.conversations.unshift({ id: newConvId,
+                title: (agent && agent.name) || service.name,
+                template: 'mention',
+                agent_ids: agent && agent.id != null ? [agent.id] : [] });
+              renderConversations();
+            }
+            openConversation(newConvId);
+          }
           if (agent && agent.connect_message) showConnectMessage(agent);
           else if (agent && agent.link_code) showConnectMessage(agent);
           else if (method === 'api' && agent && agent.id != null) {
@@ -2517,12 +2880,18 @@ function showConnectMessage(agent) {
 function showLinkCode(agent) { showConnectMessage(agent); }
 
 
-function openAgentEditModal(id) {
+function openAgentEditModal(id, initialTab) {
   var a = agentById(id);
   if (!a) return;
+  var tab = initialTab === 'memory' ? 'memory' : 'settings';
   var enabled = !(a.enabled === false || a.enabled === 0);
   var m = openModal('تعديل المساعد',
-    '<form id="agentEditForm">' +
+    '<div class="agent-tabs" role="tablist">' +
+    '<button type="button" class="agent-tab' + (tab === 'settings' ? ' active' : '') +
+    '" data-agent-tab="settings">⚙️ الإعدادات</button>' +
+    '<button type="button" class="agent-tab' + (tab === 'memory' ? ' active' : '') +
+    '" data-agent-tab="memory">🧠 الذاكرة</button></div>' +
+    '<form id="agentEditForm"' + (tab === 'memory' ? ' hidden' : '') + '>' +
     '<div class="grid-2">' +
     '<div class="field"><label for="edName">الاسم</label>' +
     '<input id="edName" type="text" value="' + esc(a.name) + '" required></div>' +
@@ -2554,9 +2923,149 @@ function openAgentEditModal(id) {
     '' +
     '<p class="form-error" id="edError" hidden></p>' +
     '<div class="modal-foot"><button type="submit" class="btn btn-primary">حفظ التعديلات</button>' +
-    '<button type="button" class="btn btn-ghost" data-close2>إلغاء</button></div></form>');
+    '<button type="button" class="btn btn-ghost" data-close2>إلغاء</button></div></form>' +
+    '<div id="agentMemoryPanel"' + (tab === 'memory' ? '' : ' hidden') + '>' +
+    '<p class="hint" style="color:var(--muted)">معلومات ثابتة يفتكرها «' + esc(a.name) +
+    '» في كل محادثة. ضيف وعدّل وامسح من هنا.</p>' +
+    '<form id="memoryAddForm"><div class="field">' +
+    '<label for="memoryText">إضافة للذاكرة</label>' +
+    '<textarea id="memoryText" rows="2" placeholder="اكتب معلومة يفتكرها الـAI دايمًا…"></textarea></div>' +
+    '<button type="submit" class="btn btn-primary btn-sm">+ إضافة للذاكرة</button></form>' +
+    '<div id="memoryList" class="memory-list">' +
+    '<p class="loading-note">جارٍ تحميل الذاكرة…</p></div></div>');
   $('[data-close2]', m).addEventListener('click', closeModal);
   bindModelField(m, catalogService(a.service), '#edModel');
+  /* ===== تاب الذاكرة ===== */
+  var memoryItems = [];
+  var memoryEditingId = null;
+  var memoryConfirmDeleteId = null;
+  function memoryTextOf(item) {
+    return item.text || item.content || item.value || '';
+  }
+  function renderMemory() {
+    var box = $('#memoryList', m);
+    if (!box) return;
+    if (!memoryItems.length) {
+      box.innerHTML = '<p class="empty-note">الذاكرة فاضية لسه. ضيف أول معلومة فوق.</p>';
+      return;
+    }
+    box.innerHTML = memoryItems.map(function (item) {
+      if (String(memoryEditingId) === String(item.id)) {
+        return '<div class="memory-item"><textarea class="memory-edit-text" rows="3">' +
+          esc(memoryTextOf(item)) + '</textarea>' +
+          '<div class="actions">' +
+          '<button type="button" class="btn btn-primary btn-sm" data-mem-save="' +
+          esc(item.id) + '">حفظ التعديل</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-mem-cancel>إلغاء</button>' +
+          '</div></div>';
+      }
+      var confirming = String(memoryConfirmDeleteId) === String(item.id);
+      return '<div class="memory-item"><div class="memory-text">' +
+        esc(memoryTextOf(item)) + '</div>' +
+        (item.created_at ? '<div class="meta">' + esc(fmtDate(item.created_at)) +
+          '</div>' : '') +
+        '<div class="actions">' +
+        '<button type="button" class="btn btn-soft btn-sm" data-mem-edit="' +
+        esc(item.id) + '">✎ تعديل</button>' +
+        '<button type="button" class="btn btn-danger btn-sm" data-mem-delete="' +
+        esc(item.id) + '">' + (confirming ? 'متأكد؟ دوس تاني للحذف' : 'حذف') +
+        '</button></div></div>';
+    }).join('');
+    $all('[data-mem-edit]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        memoryEditingId = b.getAttribute('data-mem-edit');
+        memoryConfirmDeleteId = null;
+        renderMemory();
+        var ta = $('.memory-edit-text', box);
+        if (ta) ta.focus();
+      });
+    });
+    $all('[data-mem-cancel]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        memoryEditingId = null;
+        renderMemory();
+      });
+    });
+    $all('[data-mem-save]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var ta = $('.memory-edit-text', box);
+        var text = ta ? ta.value.trim() : '';
+        if (!text) return;
+        b.disabled = true;
+        api('/api/agents/' + encodeURIComponent(id) + '/memory/' +
+          encodeURIComponent(b.getAttribute('data-mem-save')),
+          { method: 'PATCH', body: { text: text, content: text } })
+          .then(function () {
+            memoryEditingId = null;
+            toast('تم تعديل الذاكرة.', 'success');
+            loadMemory();
+          }).catch(function (err) {
+            toast(err.message, 'error');
+            b.disabled = false;
+          });
+      });
+    });
+    $all('[data-mem-delete]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var memId = b.getAttribute('data-mem-delete');
+        if (String(memoryConfirmDeleteId) !== String(memId)) {
+          memoryConfirmDeleteId = memId;
+          renderMemory();
+          return;
+        }
+        b.disabled = true;
+        api('/api/agents/' + encodeURIComponent(id) + '/memory/' +
+          encodeURIComponent(memId), { method: 'DELETE' })
+          .then(function () {
+            memoryConfirmDeleteId = null;
+            toast('تم حذفها من الذاكرة.', 'success');
+            loadMemory();
+          }).catch(function (err) {
+            toast(err.message, 'error');
+            b.disabled = false;
+          });
+      });
+    });
+  }
+  function loadMemory() {
+    return api('/api/agents/' + encodeURIComponent(id) + '/memory')
+      .then(function (data) {
+        memoryItems = asArray(data, ['memory', 'memories', 'items', 'entries']);
+        renderMemory();
+      }).catch(function (err) {
+        var box = $('#memoryList', m);
+        if (box) box.innerHTML = '<p class="empty-note">' + esc(err.message) + '</p>';
+      });
+  }
+  $all('[data-agent-tab]', m).forEach(function (b) {
+    b.addEventListener('click', function () {
+      tab = b.getAttribute('data-agent-tab');
+      $all('[data-agent-tab]', m).forEach(function (x) {
+        x.classList.toggle('active', x === b);
+      });
+      $('#agentEditForm', m).hidden = tab !== 'settings';
+      $('#agentMemoryPanel', m).hidden = tab !== 'memory';
+      if (tab === 'memory') loadMemory();
+    });
+  });
+  var memoryAddForm = $('#memoryAddForm', m);
+  if (memoryAddForm) memoryAddForm.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var ta = $('#memoryText', m);
+    var text = ta.value.trim();
+    if (!text) return;
+    var btn = $('button[type="submit"]', memoryAddForm);
+    btn.disabled = true;
+    api('/api/agents/' + encodeURIComponent(id) + '/memory',
+      { method: 'POST', body: { text: text, content: text } })
+      .then(function () {
+        ta.value = '';
+        toast('اتضافت للذاكرة 🧠', 'success');
+        loadMemory();
+      }).catch(function (err) { toast(err.message, 'error'); })
+      .finally(function () { btn.disabled = false; });
+  });
+  if (tab === 'memory') loadMemory();
   var testBtn = $('#edTest', m);
   if (testBtn) testBtn.addEventListener('click', function () {
     testBtn.disabled = true;
@@ -3106,7 +3615,10 @@ function loadVault(silent) {
       }).filter(Boolean);
       return '<article class="card"><div class="card-head"><div>' +
         '<h3>🔐 ' + esc(v.name) + '</h3>' +
-        '<p class="meta">' + esc(v.kind || 'سر') + ' · أُضيف ' + esc(fmtDate(v.created_at)) + '</p></div>' +
+        '<p class="meta">' + esc(v.kind === 'password' ? '🔑 باسوورد'
+          : v.kind === 'api_key' ? 'مفتاح API' : (v.kind || 'سر')) +
+        (v.username ? ' · 👤 ' + esc(v.username) : '') +
+        ' · أُضيف ' + esc(fmtDate(v.created_at)) + '</p></div>' +
         '<span class="chip chip-gray">القيمة مخفية</span></div>' +
         (names.length
           ? '<div class="chips-row">' + names.map(function (n) {
@@ -3150,6 +3662,7 @@ function loadVault(silent) {
 
 function openVaultModal(existing) {
   var editing = existing || null;
+  var kind = editing && editing.kind === 'password' ? 'password' : 'api_key';
   var m = openModal(editing ? 'تعديل السر' : 'إضافة سر إلى الخزنة',
     '<form id="vaultForm">' +
     '<div class="grid-2">' +
@@ -3157,10 +3670,18 @@ function openVaultModal(existing) {
     '<input id="vtName" type="text" placeholder="مثال: مفتاح OpenAI" required value="' +
     esc(editing ? (editing.name || '') : '') + '"></div>' +
     '<div class="field"><label for="vtKind">النوع</label>' +
-    '<input id="vtKind" type="text" placeholder="مثال: api_key" dir="ltr" value="' +
-    esc(editing ? (editing.kind || '') : '') + '"></div>' +
+    '<select id="vtKind">' +
+    '<option value="api_key"' + (kind === 'api_key' ? ' selected' : '') +
+    '>مفتاح API</option>' +
+    '<option value="password"' + (kind === 'password' ? ' selected' : '') +
+    '>باسوورد (يوزرنيم + باسوورد)</option>' +
+    '</select></div>' +
     '</div>' +
-    '<div class="field"><label for="vtValue">' +
+    '<div class="field" id="vtUsernameWrap"><label for="vtUsername">اليوزرنيم</label>' +
+    '<input id="vtUsername" type="text" autocomplete="off" dir="ltr" ' +
+    'placeholder="username" value="' +
+    esc(editing ? (editing.username || '') : '') + '"></div>' +
+    '<div class="field"><label for="vtValue" id="vtValueLabel">' +
     (editing ? 'قيمة سرية جديدة (اختياري)' : 'القيمة السرية') + '</label>' +
     '<input id="vtValue" type="password" autocomplete="off" dir="ltr" ' +
     'placeholder="' + (editing ? 'سيبها فاضية لو مش هتغيرها' : 'الصق المفتاح هنا') + '"' +
@@ -3172,13 +3693,36 @@ function openVaultModal(existing) {
     '<div class="modal-foot"><button type="submit" class="btn btn-primary">حفظ في الخزنة</button>' +
     '<button type="button" class="btn btn-ghost" data-close2>إلغاء</button></div></form>');
   $('[data-close2]', m).addEventListener('click', closeModal);
+  function syncVaultKind() {
+    var k = $('#vtKind', m).value;
+    var isPw = k === 'password';
+    $('#vtUsernameWrap', m).hidden = !isPw;
+    $('#vtUsername', m).required = isPw;
+    $('#vtValueLabel', m).textContent = editing
+      ? (isPw ? 'باسوورد جديد (اختياري)' : 'قيمة سرية جديدة (اختياري)')
+      : (isPw ? 'الباسوورد' : 'مفتاح API');
+    if (!editing) {
+      $('#vtValue', m).placeholder = isPw ? 'اكتب الباسوورد' : 'الصق المفتاح هنا';
+    }
+  }
+  $('#vtKind', m).addEventListener('change', syncVaultKind);
+  syncVaultKind();
   $('#vaultForm', m).addEventListener('submit', function (ev) {
     ev.preventDefault();
+    var k = $('#vtKind', m).value;
+    var username = $('#vtUsername', m).value.trim();
+    if (k === 'password' && !username) {
+      var e0 = $('#vtError', m);
+      e0.textContent = 'اكتب اليوزرنيم مع الباسوورد.';
+      e0.hidden = false;
+      return;
+    }
     var btn = $('button[type="submit"]', m);
     btn.disabled = true;
     var vaultBody = {
       name: $('#vtName', m).value.trim(),
-      kind: $('#vtKind', m).value.trim() || 'secret',
+      kind: k,
+      username: k === 'password' ? username : '',
       agent_ids: checkedValues(m, 'vaultAgents')
     };
     if ($('#vtValue', m).value) vaultBody.value = $('#vtValue', m).value;
@@ -3952,8 +4496,9 @@ function setUploadProgress(ui, loaded, total, speed) {
   }
   ui.detail.textContent = parts.join(' · ');
 }
-function uploadFile(file) {
-  var convId = state.currentConversationId;
+function uploadFile(file, convIdOverride) {
+  var convId = convIdOverride != null ? convIdOverride
+    : state.currentConversationId;
   if (!convId) { toast('اختر محادثة أولًا.', 'error'); return Promise.resolve(null); }
   if (!file) return Promise.resolve(null);
   var ui = createUploadRow(file.name, file.size);
@@ -4045,26 +4590,17 @@ function startUpload(job) {
         ui.status.textContent = '✅ اكتمل';
         ui.cancelBtn.remove();
         ui.row.classList.add('upload-done');
-        toast('تم رفع الملف «' + file.name + '».', 'success');
-        var msg = data && data.message;
+        /* الرفع الخام بيرجع ملف بس من غير رسالة — الرسالة بتتبعت من sendMessage */
         var fileObj = (data && (data.file || data)) || {};
-        if (msg && (msg.id != null || msg.text)) {
-          appendMessage(Object.assign({}, msg,
-            { file_name: msg.file_name || file.name }), convId);
-        } else {
-          appendMessage({
-            id: null, client_id: makeClientId('file'), conversation_id: convId,
-            sender_type: 'user', sender_id: state.user && state.user.id,
-            sender_name: state.user && state.user.name,
-            text: '📎 ' + file.name, file_name: file.name,
-            file_id: fileObj.id != null ? fileObj.id : null,
-            created_at: new Date().toISOString(), _status: 'sent'
-          }, convId);
-        }
+        fileObj = Object.assign({}, fileObj, {
+          name: fileObj.name || fileObj.file_name || file.name,
+          size: fileObj.size != null ? fileObj.size : file.size,
+          mime: fileObj.mime || fileObj.mime_type || file.type || ''
+        });
         if ($('#filesBody')) loadFilesInto($('#filesBody'));
         setTimeout(function () { ui.row.remove(); }, 4000);
-        resolve(data);
-        job.resolve(data);
+        resolve(fileObj);
+        job.resolve(fileObj);
       } else {
         var detail = data && (data.error || data.message);
         fail([502, 503, 504].indexOf(xhr.status) !== -1
@@ -4089,6 +4625,52 @@ function startUpload(job) {
 }
 function uploadFiles(files) {
   Array.prototype.slice.call(files || []).forEach(function (file) { uploadFile(file); });
+}
+
+/* ===== مرفقات واتساب: معاينة فوق البوكس، وما تتبعتش إلا مع زرار إرسال ===== */
+function stageFiles(files) {
+  if (!state.currentConversationId) { toast('اختر محادثة أولًا.', 'error'); return; }
+  var list = Array.prototype.slice.call(files || []);
+  if (!list.length) return;
+  list.forEach(function (file) {
+    var previewUrl = '';
+    if (file.type && file.type.indexOf('image/') === 0) {
+      try { previewUrl = URL.createObjectURL(file); } catch (e) {}
+    }
+    state.pendingAttachments.push({ key: makeClientId('att'), file: file,
+      name: file.name, size: file.size, mime: file.type || '',
+      previewUrl: previewUrl });
+  });
+  renderAttachPreview();
+  var input = $('#composerInput');
+  if (input) input.focus();
+}
+function clearPendingAttachments() {
+  state.pendingAttachments.forEach(function (a) {
+    if (a.previewUrl) { try { URL.revokeObjectURL(a.previewUrl); } catch (e) {} }
+  });
+  state.pendingAttachments = [];
+  renderAttachPreview();
+}
+function renderAttachPreview() {
+  var tray = $('#attachPreview');
+  if (!tray) return;
+  var list = state.pendingAttachments;
+  if (!list.length) { tray.hidden = true; tray.innerHTML = ''; return; }
+  tray.hidden = false;
+  tray.innerHTML = list.map(function (a) {
+    var isImg = a.mime.indexOf('image/') === 0 && a.previewUrl;
+    return '<div class="attach-preview-item' + (isImg ? ' is-img' : '') + '">' +
+      (isImg
+        ? '<img src="' + esc(a.previewUrl) + '" alt="' + esc(a.name) + '">'
+        : '<span class="attach-preview-ico">📄</span>' +
+          '<span class="attach-preview-meta"><span class="attach-preview-name">' +
+          esc(a.name) + '</span><span class="attach-preview-size">' +
+          esc(fmtSize(a.size)) + '</span></span>') +
+      '<button type="button" class="attach-preview-cancel" data-attach-remove="' +
+      esc(a.key) + '" title="إلغاء المرفق" aria-label="إلغاء المرفق">✕</button></div>';
+  }).join('') +
+    '<span class="attach-preview-hint">هتتبعت لما تدوس إرسال</span>';
 }
 
 /* ===== صورة الجروب: اختيار + تصغير + POST raw ===== */
@@ -4344,6 +4926,7 @@ function openFilesModal() {
     '<button type="button" class="btn btn-primary" id="uploadFileBtn">📎 رفع ملف</button>');
   loadFilesInto($('#filesBody', m));
   $('#uploadFileBtn', m).addEventListener('click', function () {
+    state.filePickMode = 'files';
     $('#fileInput').click();
   });
 }
@@ -4639,6 +5222,20 @@ function loadActivity() {
   });
 }
 
+function openSearchResult(convId, msgId, title) {
+  if (convId == null) return;
+  var go = function () {
+    if (!conversationById(convId)) {
+      state.conversations.unshift({ id: convId, title: title || 'محادثة',
+        template: 'mention', agent_ids: [] });
+      renderConversations();
+    }
+    if (msgId != null && msgId !== '') jumpToMessage(convId, msgId);
+    else openConversation(convId);
+  };
+  if (conversationById(convId)) go();
+  else loadMe().then(go, go);
+}
 function runSearch(ev) {
   ev.preventDefault();
   var q = $('#searchInput').value.trim();
@@ -4655,22 +5252,40 @@ function runSearch(ev) {
       if (typeof r === 'string') return '<article class="card">' + esc(r) + '</article>';
       var title = r.title || r.sender_name || r.name || 'نتيجة';
       var text = r.text || r.snippet || r.description || '';
-      var convId = r.conversation_id || (r.type === 'conversation' ? r.id : null);
-      return '<article class="card"><div class="card-head"><div>' +
+      var msgId = r.message_id != null ? r.message_id
+        : (r.message && r.message.id != null ? r.message.id
+        : (r.type === 'message' ? r.id : null));
+      var convId = r.conversation_id != null ? r.conversation_id
+        : (r.message && r.message.conversation_id != null
+          ? r.message.conversation_id
+          : (r.type === 'conversation' ? r.id : null));
+      var clickable = convId != null;
+      return '<article class="card' + (clickable ? ' search-result' : '') + '"' +
+        (clickable ? ' data-search-conv="' + esc(convId) + '"' +
+          ' data-search-msg="' + esc(msgId == null ? '' : msgId) + '"' +
+          ' data-search-title="' + esc(title) + '" role="button" tabindex="0"' +
+          ' title="افتح المحادثة وروح للرسالة"' : '') +
+        '><div class="card-head"><div>' +
         '<h3>' + esc(title) + '</h3>' +
         '<p class="meta">' + esc(fmtDate(r.created_at)) + '</p></div>' +
         (r.type ? '<span class="chip chip-gray">' + esc(r.type) + '</span>' : '') +
         '</div>' +
         (text ? '<div class="body-text">' + highlightMentions(text) + '</div>' : '') +
-        (convId && conversationById(convId)
-          ? '<div class="actions"><button type="button" class="btn btn-soft btn-sm" ' +
-            'data-open-conv="' + esc(convId) + '">فتح المحادثة</button></div>'
+        (clickable
+          ? '<div class="actions"><button type="button" class="btn btn-soft btn-sm">' +
+            (msgId != null ? 'فتح الرسالة' : 'فتح المحادثة') + '</button></div>'
           : '') +
         '</article>';
     }).join('');
-    $all('[data-open-conv]', box).forEach(function (b) {
-      b.addEventListener('click', function () {
-        openConversation(b.getAttribute('data-open-conv'));
+    $all('[data-search-conv]', box).forEach(function (card) {
+      var open = function () {
+        openSearchResult(card.getAttribute('data-search-conv'),
+          card.getAttribute('data-search-msg'),
+          card.getAttribute('data-search-title'));
+      };
+      card.addEventListener('click', open);
+      card.addEventListener('keydown', function (ev2) {
+        if (ev2.key === 'Enter' || ev2.key === ' ') { ev2.preventDefault(); open(); }
       });
     });
   }).catch(function (err) {
@@ -4839,9 +5454,8 @@ function maybeJoinFromLink() {
 
 
 /* ================= تسجيل صوتي -> نص في البوكس (من غير إرسال) ================= */
-/* لغة الفويس = لغة كيبورد/إدخال الجهاز الحالي قدر الإمكان:
-   1) تبديل يدوي  2) آخر حروف اتكتبت فعلًا (كيبورد عربي/إنجليزي)
-   3) آخر حروف في بوكس الرسالة  4) navigator.languages  5) لغة الواجهة */
+/* لغة الفويس: ١) اختيار صريح ثابت من زرار عربي/English
+   ٢) نص/واجهة عربي = ar-EG — من غير اعتماد على لغة المتصفح */
 function scriptLangOfChar(ch) {
   if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(ch)) return 'ar';
   if (/[A-Za-z]/.test(ch)) return 'en';
@@ -4855,39 +5469,18 @@ function lastScriptLang(text) {
   }
   return '';
 }
-function noteTypedText(text) {
-  var lang = lastScriptLang(text);
-  if (!lang) return;
-  var changed = lang !== state.lastInputLang;
-  state.lastInputLang = lang;
-  state.lastInputAt = Date.now();
-  if (state.voiceLangOverride && state.voiceLangOverride !== lang) {
-    state.voiceLangOverride = '';
-    try { localStorage.removeItem('ai_team_voice_override'); } catch (e) {}
-    changed = true;
-  }
-  if (changed) {
-    try {
-      localStorage.setItem('ai_team_voice_lang', lang);
-      localStorage.setItem('ai_team_voice_lang_at', String(state.lastInputAt));
-    } catch (e) {}
-    updateVoiceLangUi();
-  }
-}
 function detectVoiceLang() {
-  if (state.voiceLangOverride) return state.voiceLangOverride;
-  if (state.lastInputLang) return state.lastInputLang;
+  /* ١) اختيار صريح من زرار عربي/English — ثابت ومحفوظ، الكتابة ما تلغيهوش */
+  if (state.voiceLangOverride === 'ar' || state.voiceLangOverride === 'en') {
+    return state.voiceLangOverride;
+  }
+  /* ٢) نص عربي في البوكس أو واجهة عربي = تسجيل عربي، مهما كانت لغة المتصفح */
   var input = $('#composerInput');
   var fromBox = input ? lastScriptLang(input.value) : '';
-  if (fromBox) return fromBox;
-  var langs = (navigator.languages && navigator.languages.length)
-    ? navigator.languages : [navigator.language || ''];
-  for (var i = 0; i < langs.length; i++) {
-    var l = String(langs[i] || '').toLowerCase();
-    if (l.indexOf('ar') === 0) return 'ar';
-    if (l.indexOf('en') === 0) return 'en';
-  }
-  return uiLang() === 'en' ? 'en' : 'ar';
+  if (fromBox === 'ar') return 'ar';
+  if (uiLang() !== 'en') return 'ar';
+  if (fromBox === 'en') return 'en';
+  return 'en';
 }
 function recordLanguage() {
   return detectVoiceLang() === 'ar' ? 'ar-EG' : 'en-US';
@@ -4896,10 +5489,11 @@ function updateVoiceLangUi() {
   var lang = detectVoiceLang();
   var btn = $('#voiceLangBtn');
   if (btn) {
-    btn.textContent = lang === 'ar' ? 'ع' : 'EN';
-    btn.title = 'لغة التسجيل: ' + (lang === 'ar' ? 'العربية' : 'English') +
-      ' (حسب آخر كتابة على الجهاز) — دوس للتبديل';
+    btn.textContent = lang === 'ar' ? 'عربي' : 'English';
+    btn.title = 'لغة التسجيل الصوتي: ' + (lang === 'ar' ? 'العربية' : 'English') +
+      ' — دوس للتبديل بين عربي وEnglish';
     btn.setAttribute('aria-label', btn.title);
+    btn.setAttribute('aria-pressed', lang === 'ar' ? 'true' : 'false');
   }
   var rec = $('#recordBtn');
   if (rec && !state.recording) {
@@ -4976,10 +5570,10 @@ function toggleRecording(retryLang) {
     } else if (code === 'audio-capture') {
       toast('مش لاقي ميكروفون شغال على الجهاز ده.', 'error');
     } else if (code === 'language-not-supported' && !retryLang) {
+      /* نفس اللغة بصيغة عامة (ar بدل ar-EG) — ما نبدّلش لغة المستخدم */
       state.recording = false;
-      toast('لغة التسجيل دي مش مدعومة هنا، هجرّب اللغة التانية.');
       setTimeout(function () {
-        toggleRecording(rec.lang.indexOf('ar') === 0 ? 'en-US' : 'ar-EG');
+        toggleRecording(rec.lang.indexOf('ar') === 0 ? 'ar' : 'en');
       }, 250);
     } else if (code === 'no-speech') {
       toast('ما سمعتش كلام. دوس تسجيل واتكلم على طول.', 'error');
@@ -5055,23 +5649,9 @@ function init() {
     updateVoiceLangUi();
     toast('لغة التسجيل بقت ' +
       (state.voiceLangOverride === 'ar' ? 'العربية' : 'English') +
-      ' — هترجع تتبع كتابتك أول ما تكتب بلغة تانية.');
+      ' — هتفضل ثابتة لحد ما تبدّلها بنفسك.');
   });
   updateVoiceLangUi();
-  /* تتبع لغة الكيبورد/الإدخال من أي حقل كتابة في الصفحة */
-  document.addEventListener('input', function (ev) {
-    var t = ev.target;
-    if (!t || !(t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
-        t.isContentEditable)) return;
-    if (t.type === 'password' || t.type === 'email') return;
-    noteTypedText(ev.data != null && ev.data !== '' ? ev.data
-      : String(t.value || '').slice(-24));
-  }, true);
-  document.addEventListener('keydown', function (ev) {
-    if (ev.key && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
-      noteTypedText(ev.key);
-    }
-  }, true);
   /* فتح الصوت بأول تفاعل (شرط المتصفح) */
   ['pointerdown', 'keydown'].forEach(function (evt) {
     document.addEventListener(evt, unlockAudio, { once: true, passive: true });
@@ -5141,12 +5721,49 @@ function init() {
   $('#stopBtn').addEventListener('click', stopReply);
   $('#attachBtn').addEventListener('click', function () {
     if (!state.currentConversationId) { toast('اختر محادثة أولًا.', 'error'); return; }
+    state.filePickMode = 'attach';
     $('#fileInput').click();
   });
   $('#fileInput').addEventListener('change', function (ev) {
     var files = ev.target.files;
-    uploadFiles(files);
+    if (state.filePickMode === 'files') uploadFiles(files);
+    else stageFiles(files);
+    state.filePickMode = 'attach';
     ev.target.value = '';
+  });
+  var pinnedBar = $('#pinnedBar');
+  if (pinnedBar) pinnedBar.addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-pinned-next]')) {
+      state.pinnedCycle++;
+      renderPinnedBar();
+      return;
+    }
+    var jumpBtn = ev.target.closest('[data-pinned-jump]');
+    if (jumpBtn) {
+      jumpToMessage(state.currentConversationId,
+        jumpBtn.getAttribute('data-pinned-jump'));
+      if (pinnedMessages(state.currentConversationId).length > 1) {
+        state.pinnedCycle++;
+        renderPinnedBar();
+      }
+    }
+  });
+  var replyBar = $('#replyBar');
+  if (replyBar) replyBar.addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-reply-cancel]')) clearReplyTo();
+  });
+  var attachPreview = $('#attachPreview');
+  if (attachPreview) attachPreview.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('[data-attach-remove]');
+    if (!btn) return;
+    var key = btn.getAttribute('data-attach-remove');
+    state.pendingAttachments = state.pendingAttachments.filter(function (a) {
+      if (a.key === key && a.previewUrl) {
+        try { URL.revokeObjectURL(a.previewUrl); } catch (e) {}
+      }
+      return a.key !== key;
+    });
+    renderAttachPreview();
   });
   $('#taskForm').addEventListener('submit', onTaskSubmit);
   $('#openSidebar').addEventListener('click', openSidebarMobile);
@@ -5250,7 +5867,7 @@ function init() {
     });
     chatPane.addEventListener('drop', function (ev) {
       var files = ev.dataTransfer && ev.dataTransfer.files;
-      if (files && files.length) uploadFiles(files);
+      if (files && files.length) stageFiles(files);
     });
   }
   document.addEventListener('paste', function (ev) {
@@ -5258,7 +5875,7 @@ function init() {
     var files = ev.clipboardData && ev.clipboardData.files;
     if (files && files.length) {
       ev.preventDefault();
-      uploadFiles(files);
+      stageFiles(files);
     }
   });
   input.addEventListener('keydown', onComposerKeydown);
