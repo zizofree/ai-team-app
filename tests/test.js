@@ -708,7 +708,7 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
   {method:'POST',headers:{Authorization:'Bearer '+outsider},body:Buffer.from('x')});
  ok('v7 raw upload outsider blocked',outsiderUp.status===403);
  const health7=await (await fetch(B+'/api/health')).json();
- ok('v7 health version',health7.version==='1.8.0');
+ ok('v10 health version',health7.version==='1.9.0');
 
  // ===== v8: bridge schedules/reminders + approvals warning =====
  const bridgeFetch=async(code,path,method='GET',body)=>{const r=await fetch(B+path,
@@ -1049,6 +1049,96 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
   return ms.j.some(m=>m.sender_type==='agent'&&m.text.includes('الموديل الجديد'))?ms.j:null;},8000);
  ok('v9 legacy/unavailable model auto-upgraded and replies',!!gem9done);
  try{mock9.closeAllConnections&&mock9.closeAllConnections();}catch(e){}mock9.close();
+
+ // ===== v10: vision reaches the model + mention-only scheduling (mock Gemini) =====
+ let gem10Body=null;
+ const runAt10=new Date(Date.now()+2*3600000).toISOString();
+ const mock10=http.createServer((req,res)=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{
+  try{gem10Body=JSON.parse(d||'{}');}catch(e){gem10Body=null;}
+  res.writeHead(200,{'content-type':'text/event-stream'});
+  const txt='شفت الصورة، كتاب مفتوح.\n```ai-team-schedule {"title":"مكالمة اختبار","text":"اتصل للاختبار","run_at":"'
+   +runAt10+'","repeat_minutes":null,"kind":"reminder"}```';
+  res.write('data: '+JSON.stringify({candidates:[{content:{parts:[{text:txt}]}}]})+'\n\n');res.end();});});
+ await new Promise(r=>mock10.listen(0,'127.0.0.1',r));
+ const gem10=await api('/api/agents','POST',{service:'gemini',type:'api',name:'جيميني عشرة',
+  api_key:'AIza-fake-10',model:'gemini-helium',
+  base_url:'http://127.0.0.1:'+mock10.address().port+'/v1beta'},T);
+ const conv10=gem10.j.conversation_id;
+ const up10=await fetch(B+'/api/files/raw?conversation_id='+conv10+'&name=book.png',
+  {method:'POST',headers:{Authorization:'Bearer '+T,'content-type':'image/png'},body:png9});
+ const up10j=await up10.json();
+ await api('/api/conversations/'+conv10+'/messages','POST',
+  {text:'@جيميني عشرة ايه رأيك في الصوره ده وجدولي مكالمة كمان ساعتين',
+   attachment_ids:[up10j.id],tz_offset_minutes:120},T);
+ const done10=await waitFor(async()=>{
+  const ms=await api('/api/conversations/'+conv10+'/messages','GET',null,T);
+  return ms.j.some(m=>m.sender_type==='agent'&&m.text.includes('اتجدول في التطبيق'))?ms.j:null;},8000);
+ const parts10=((gem10Body&&gem10Body.contents)||[]).flatMap(c=>c.parts||[]);
+ ok('v10 image actually sent to Gemini as inlineData',parts10.some(p=>
+  p.inlineData&&p.inlineData.mimeType==='image/png'
+  &&p.inlineData.data===png9.toString('base64')));
+ ok('v10 mentioned API AI creates schedule in app',!!done10
+  &&(await api('/api/schedules','GET',null,T)).j.some(s=>
+   s.created_by_agent_id===gem10.j.id&&s.title==='مكالمة اختبار'));
+ ok('v10 schedule block stripped from visible reply',!!done10
+  &&!done10.some(m=>m.sender_type==='agent'&&m.text.includes('ai-team-schedule')));
+ const schedCount10=(await api('/api/schedules','GET',null,T)).j
+  .filter(s=>s.created_by_agent_id===gem10.j.id).length;
+ await api('/api/conversations/'+conv10+'/messages','POST',
+  {text:'جدولي مكالمة تانية من غير منشن',tz_offset_minutes:120},T);
+ await sleep(1200);
+ ok('v10 no schedule without mention',(await api('/api/schedules','GET',null,T)).j
+  .filter(s=>s.created_by_agent_id===gem10.j.id).length===schedCount10);
+ const notifs10=(await api('/api/notifications','GET',null,T)).j;
+ const notifRows10=Array.isArray(notifs10)?notifs10:(notifs10.notifications||[]);
+ ok('v10 notifications for AI reply + schedule (solo chat)',
+  notifRows10.some(n=>n.type==='message'&&n.title.includes('جيميني عشرة'))
+  &&notifRows10.some(n=>n.type==='schedule'&&n.title.includes('مكالمة اختبار')));
+ await api('/api/conversations/'+conv10+'/read','POST',{},T);
+ const notifs10b=(await api('/api/notifications','GET',null,T)).j;
+ const notifRows10b=Array.isArray(notifs10b)?notifs10b:(notifs10b.notifications||[]);
+ ok('v10 opening chat clears its message notifications',
+  !notifRows10b.some(n=>n.type==='message'&&n.conv_id===conv10&&!n.is_read));
+ try{mock10.closeAllConnections&&mock10.closeAllConnections();}catch(e){}mock10.close();
+
+ // ===== v10 privacy: each account's AIs are private; share by code only =====
+ const regA=await api('/api/auth/register','POST',{name:'مالك',email:'owner10@test.com',password:'secret1'});
+ const TA=regA.j.token;
+ const regB=await api('/api/auth/register','POST',{name:'تاني',email:'other10@test.com',password:'secret1'});
+ const TB=regB.j.token;
+ const regC=await api('/api/auth/register','POST',{name:'تالت',email:'third10@test.com',password:'secret1'});
+ const TC=regC.j.token;
+ // even asking for legacy 'team' visibility must not expose it to anyone
+ const priv10=await api('/api/agents','POST',{name:'جيميني خاص',type:'demo',visibility:'team'},TA);
+ ok('v10 team visibility coerced to private',priv10.j.visibility==='private');
+ const bAgents0=(await api('/api/agents','GET',null,TB)).j;
+ const bMe0=(await api('/api/me','GET',null,TB)).j;
+ const bExport0=(await api('/api/export','GET',null,TB)).j;
+ ok('v10 other account cannot see owner AI (list/me/export)',
+  !bAgents0.some(a=>a.id===priv10.j.id)
+  &&!bMe0.agents.some(a=>a.id===priv10.j.id)
+  &&!bExport0.agents.some(a=>a.id===priv10.j.id));
+ ok('v10 other account cannot read owner AI memory/vault',
+  (await api('/api/agents/'+priv10.j.id+'/memory','GET',null,TB)).status===404
+  &&(await api('/api/vault','GET',null,TB)).j.length===0);
+ // each new account adds its own AI; the owner does not see it either
+ const ownB=await api('/api/agents','POST',{name:'مساعد التاني',type:'demo'},TB);
+ ok('v10 each account only sees its own AI',
+  (await api('/api/agents','GET',null,TB)).j.some(a=>a.id===ownB.j.id)
+  &&!(await api('/api/agents','GET',null,TA)).j.some(a=>a.id===ownB.j.id));
+ // share by code: owner shares the AI's chat invite code
+ const invite10=await api('/api/conversations/'+priv10.j.conversation_id+'/invite-code','GET',null,TA);
+ const join10=await api('/api/conversations/join','POST',{code:invite10.j.invite_code},TB);
+ ok('v10 join by share code works',join10.status===200);
+ ok('v10 AI appears only to the person who joined by code',
+  (await api('/api/agents','GET',null,TB)).j.some(a=>a.id===priv10.j.id)
+  &&!(await api('/api/agents','GET',null,TC)).j.some(a=>a.id===priv10.j.id));
+ await api('/api/conversations/'+priv10.j.conversation_id+'/messages','POST',
+  {text:'@جيميني خاص سلام من الحساب التاني'},TB);
+ const reply10=await waitFor(async()=>{
+  const ms=await api('/api/conversations/'+priv10.j.conversation_id+'/messages','GET',null,TB);
+  return ms.j.some(m=>m.sender_name==='جيميني خاص')?ms.j:null;},4000);
+ ok('v10 code-joined member can mention the shared AI',!!reply10);
 
  console.log('\n'+pass+' passed, '+fail+' failed');
  srv.kill();process.exit(fail?1:0);})();
