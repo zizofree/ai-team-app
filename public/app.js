@@ -4554,7 +4554,7 @@ function startUpload(job) {
     var xhr = new XMLHttpRequest();
     job.xhr = xhr;
     xhr.open('POST', url, true);
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
     if (state.token) xhr.setRequestHeader('Authorization', 'Bearer ' + state.token);
     var extra = tunnelHeaders(url);
     Object.keys(extra).forEach(function (k) { xhr.setRequestHeader(k, extra[k]); });
