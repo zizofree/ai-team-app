@@ -1,6 +1,6 @@
 // AI Team App — backend (Node, zero dependencies). DB auto-installs on first run.
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto'),dns=require('dns').promises,net=require('net'),zlib=require('zlib');
-const VERSION='1.7.0';
+const VERSION='1.8.0';
 const {DatabaseSync}=require('node:sqlite');
 const PORT=process.env.PORT||8790, DATA=process.env.DATA_DIR||path.join(__dirname,'data');
 fs.mkdirSync(path.join(DATA,'files'),{recursive:true});
@@ -41,6 +41,14 @@ addCol('approvals','conv_id','INTEGER');
 addCol('bridge_queue','kind',"TEXT DEFAULT 'message'");
 addCol('conversations','photo_path','TEXT');addCol('conversations','photo_mime','TEXT');
 addCol('conversations','photo_sha256','TEXT');addCol('conversations','photo_updated_at','TEXT');
+// v9: reply/pin, attachments on messages, solo chat per AI, vault username, AI memory
+addCol('messages','reply_to_id','INTEGER');addCol('messages','pinned_at','TEXT');
+addCol('messages','pinned_by','INTEGER');addCol('files','message_id','INTEGER');
+addCol('conversations','solo_agent_id','INTEGER');addCol('vault','username_cipher','TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS agent_memory(id INTEGER PRIMARY KEY,agent_id INTEGER,owner_id INTEGER,title TEXT,text TEXT,source TEXT DEFAULT 'manual',created_at TEXT,updated_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_agent_memory_agent ON agent_memory(agent_id,id);
+CREATE INDEX IF NOT EXISTS idx_files_message ON files(message_id);
+CREATE INDEX IF NOT EXISTS idx_messages_pinned ON messages(conv_id,pinned_at);`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,is_read,id);
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(enabled,run_at);
 CREATE INDEX IF NOT EXISTS idx_schedules_agent ON schedules(created_by_agent_id,enabled);
@@ -148,16 +156,16 @@ const cloudHint=(tpl)=>({cat:'cloud',
 const CATALOG=[
  // --- the popular ones first (original contract services) ---
  bridgeSvc('muse','Muse',{pop:1,kw:'muse meta personal agent ميوز'}),
- svc('claude','Claude / Anthropic','both','claude','claude-sonnet-4-5','https://api.anthropic.com/v1','sk-ant-…',{pop:1,kw:'anthropic claude code كلود',ex:['claude-sonnet-4-5','claude-haiku-4-5','claude-opus-4-5']}),
- svc('chatgpt','ChatGPT / OpenAI','api','openai','gpt-4o-mini','https://api.openai.com/v1','sk-…',{pop:1,kw:'openai gpt chatgpt شات جي بي تي',ex:['gpt-4o-mini','gpt-4o','gpt-5-mini'],
+ svc('claude','Claude / Anthropic','both','claude','claude-sonnet-5-6','https://api.anthropic.com/v1','sk-ant-…',{pop:1,kw:'anthropic claude code كلود',ex:['claude-sonnet-5-6','claude-haiku-5-5','claude-opus-5-6']}),
+ svc('chatgpt','ChatGPT / OpenAI','api','openai','gpt-5-mini','https://api.openai.com/v1','sk-…',{pop:1,kw:'openai gpt chatgpt شات جي بي تي',ex:['gpt-5-mini','gpt-5','gpt-5-nano'],
   ar:'الصق مفتاح OpenAI API هنا وخلاص. ملحوظة: تطبيق ChatGPT نفسه ما يقدرش يفضل متصل ويفحص الرسائل، فالربط المباشر هنا بالمفتاح — ولو عايز ربط bridge اختار Codex.',
   en:'Paste your OpenAI API key here. Note: the ChatGPT app itself cannot stay connected and poll for messages, so direct linking here is by key — for a bridge link choose Codex.'}),
  bridgeSvc('codex','Codex',{pop:1,kw:'openai codex coding كودكس'}),
- svc('gemini','Gemini / Google','both','gemini','gemini-2.5-flash','https://generativelanguage.googleapis.com/v1beta','AIza…',{pop:1,kw:'google gemini ai studio جيميني جوجل',ex:['gemini-2.5-flash','gemini-2.5-pro']}),
+ svc('gemini','Gemini / Google','both','gemini','gemini-4-hydrogen','https://generativelanguage.googleapis.com/v1beta','AIza…',{pop:1,kw:'google gemini ai studio جيميني جوجل',ex:['gemini-4-hydrogen','gemini-4-pro']}),
  bridgeSvc('instinct','Instinct',{pop:1,kw:'instinct agent'}),
  apiSvc('grok','Grok / xAI','grok-4','https://api.x.ai/v1','xai-…',{pop:1,kw:'xai grok elon جروك',ex:['grok-4','grok-3-mini']}),
  bridgeSvc('manus','Manus',{pop:1,cat:'agent',kw:'manus agent مانوس'}),
- apiSvc('kimi','Kimi / Moonshot','moonshot-v1-8k','https://api.moonshot.ai/v1','sk-…',{pop:1,kw:'moonshot kimi كيمي',ex:['moonshot-v1-8k','moonshot-v1-32k','kimi-latest']}),
+ apiSvc('kimi','Kimi / Moonshot','kimi-latest','https://api.moonshot.ai/v1','sk-…',{pop:1,kw:'moonshot kimi كيمي',ex:['kimi-latest','moonshot-v1-32k']}),
  apiSvc('qwen','Qwen / Alibaba','qwen-plus','https://dashscope-intl.aliyuncs.com/compatible-mode/v1','sk-…',{pop:1,kw:'alibaba qwen dashscope كوين',ex:['qwen-plus','qwen-turbo','qwen-max']}),
  bridgeSvc('cursor','Cursor',{pop:1,cat:'coding',kw:'cursor editor coding'}),
  bridgeSvc('copilot','Microsoft Copilot',{pop:1,kw:'microsoft copilot github azure كوبايلوت'}),
@@ -173,19 +181,19 @@ const CATALOG=[
  apiSvc('deepseek','DeepSeek','deepseek-chat','https://api.deepseek.com','sk-…',{pop:1,kw:'deepseek ديب سيك',ex:['deepseek-chat','deepseek-reasoner']}),
  apiSvc('mistral','Mistral AI','mistral-large-latest','https://api.mistral.ai/v1','…',{pop:1,kw:'mistral codestral'}),
  apiSvc('perplexity','Perplexity','sonar','https://api.perplexity.ai','pplx-…',{pop:1,kw:'perplexity sonar search بيربلكسيتي'}),
- apiSvc('openrouter','OpenRouter','openai/gpt-4o-mini','https://openrouter.ai/api/v1','sk-or-…',{pop:1,kw:'openrouter gateway كل الموديلات'}),
+ apiSvc('openrouter','OpenRouter','openai/gpt-5-mini','https://openrouter.ai/api/v1','sk-or-…',{pop:1,kw:'openrouter gateway كل الموديلات'}),
  apiSvc('groq','Groq','llama-3.3-70b-versatile','https://api.groq.com/openai/v1','gsk_…',{kw:'groq fast llama'}),
  apiSvc('together','Together AI','meta-llama/Llama-3.3-70B-Instruct-Turbo','https://api.together.xyz/v1','…',{kw:'together llama'}),
  apiSvc('fireworks','Fireworks AI','accounts/fireworks/models/llama-v3p3-70b-instruct','https://api.fireworks.ai/inference/v1','fw_…',{kw:'fireworks'}),
  apiSvc('huggingface','Hugging Face','','https://router.huggingface.co/v1','hf_…',{kw:'hugging face hf router inference',
   ar:'الصق توكن Hugging Face وحط اسم الموديل في «متقدم» (مثال: meta-llama/Llama-3.3-70B-Instruct).',
   en:'Paste your Hugging Face token and put the model name under Advanced (e.g. meta-llama/Llama-3.3-70B-Instruct).'}),
- apiSvc('cohere','Cohere','command-r-plus','https://api.cohere.ai/compatibility/v1','…',{kw:'cohere command'}),
- apiSvc('ai21','AI21 Labs','jamba-large','https://api.ai21.com/studio/v1','…',{kw:'ai21 jamba'}),
+ apiSvc('cohere','Cohere','command-a','https://api.cohere.ai/compatibility/v1','…',{kw:'cohere command'}),
+ apiSvc('ai21','AI21 Labs','jamba-large-1.7','https://api.ai21.com/studio/v1','…',{kw:'ai21 jamba'}),
  apiSvc('reka','Reka AI','','','…',{kw:'reka'}),
  apiSvc('writer','Writer','','','…',{kw:'writer palmyra'}),
  apiSvc('aleph_alpha','Aleph Alpha','','','…',{kw:'aleph alpha luminous'}),
- apiSvc('glm','GLM / Zhipu','glm-4-plus','https://open.bigmodel.cn/api/paas/v4','…',{kw:'zhipu glm bigmodel'}),
+ apiSvc('glm','GLM / Zhipu','glm-4.5','https://open.bigmodel.cn/api/paas/v4','…',{kw:'zhipu glm bigmodel'}),
  apiSvc('minimax','MiniMax','','https://api.minimax.io/v1','…',{kw:'minimax hailuo',
   ar:'الصق مفتاح MiniMax وحط اسم الموديل في «متقدم». حساب الصين رابطه https://api.minimaxi.com/v1 بدل الافتراضي.',
   en:'Paste your MiniMax key and put the model name under Advanced. China accounts use https://api.minimaxi.com/v1 instead of the default.'}),
@@ -198,7 +206,7 @@ const CATALOG=[
  apiSvc('hunyuan','Hunyuan / Tencent','','https://api.hunyuan.cloud.tencent.com/v1','…',{kw:'tencent hunyuan'}),
  apiSvc('ernie','ERNIE / Baidu Qianfan','','https://qianfan.baidubce.com/v2','…',{kw:'baidu ernie qianfan'}),
  apiSvc('spark','Spark / iFlytek','','https://spark-api-open.xf-yun.com/v1','…',{kw:'iflytek spark xfyun'}),
- apiSvc('siliconflow','SiliconFlow','deepseek-ai/DeepSeek-V3','https://api.siliconflow.com/v1','sk-…',{kw:'siliconflow'}),
+ apiSvc('siliconflow','SiliconFlow','deepseek-ai/DeepSeek-V3.1','https://api.siliconflow.com/v1','sk-…',{kw:'siliconflow'}),
  apiSvc('mimo','MiMo / Xiaomi','','https://api.xiaomimimo.com/v1','…',{kw:'xiaomi mimo'}),
  apiSvc('cerebras','Cerebras','llama-3.3-70b','https://api.cerebras.ai/v1','csk-…',{kw:'cerebras fast'}),
  apiSvc('sambanova','SambaNova','Meta-Llama-3.3-70B-Instruct','https://api.sambanova.ai/v1','…',{kw:'sambanova'}),
@@ -212,7 +220,7 @@ const CATALOG=[
   en:'Anyscale Endpoints changed/shut down for many customers, so no default URL is guaranteed. Put the base_url from your account under Advanced or use Custom API / another provider.'}),
  apiSvc('deepinfra','DeepInfra','meta-llama/Meta-Llama-3.3-70B-Instruct','https://api.deepinfra.com/v1/openai','…',{kw:'deepinfra'}),
  apiSvc('nvidia_nim','NVIDIA NIM','meta/llama-3.3-70b-instruct','https://integrate.api.nvidia.com/v1','nvapi-…',{kw:'nvidia nim build'}),
- apiSvc('github_models','GitHub Models','openai/gpt-4o-mini','https://models.github.ai/inference','ghp_…',{kw:'github models marketplace'}),
+ apiSvc('github_models','GitHub Models','openai/gpt-5-mini','https://models.github.ai/inference','ghp_…',{kw:'github models marketplace'}),
  apiSvc('baseten','Baseten','','https://inference.baseten.co/v1','…',{kw:'baseten'}),
  apiSvc('nebius','Nebius AI Studio','','https://api.studio.nebius.com/v1','…',{kw:'nebius'}),
  apiSvc('lambda','Lambda Inference','','https://api.lambda.ai/v1','…',{kw:'lambda labs'}),
@@ -230,7 +238,7 @@ const CATALOG=[
  apiSvc('snowflake_cortex','Snowflake Cortex','','','…',{...cloudHint(''),kw:'snowflake cortex'}),
  apiSvc('databricks','Databricks','','','…',{...cloudHint('https://YOUR-WORKSPACE.cloud.databricks.com/serving-endpoints'),kw:'databricks mosaic serving'}),
  apiSvc('cloudflare_workers_ai','Cloudflare Workers AI','','','…',{...cloudHint('https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1'),kw:'cloudflare workers ai gateway'}),
- apiSvc('vercel_ai','Vercel AI Gateway','openai/gpt-4o-mini','https://ai-gateway.vercel.sh/v1','…',{cat:'cloud',kw:'vercel ai gateway'}),
+ apiSvc('vercel_ai','Vercel AI Gateway','openai/gpt-5-mini','https://ai-gateway.vercel.sh/v1','…',{cat:'cloud',kw:'vercel ai gateway'}),
  // local models
  apiSvc('ollama','Ollama (local)','','http://localhost:11434/v1','ollama',{cat:'local',kw:'ollama local محلي',
   ar:'موديل محلي على جهازك: شغّل Ollama وحط اسم الموديل في «متقدم». المفتاح أي كلمة (مش بيتحقق منه محليًا غالبًا).',
@@ -311,7 +319,9 @@ const catalogById=id=>CATALOG.find(s=>s.id===id)||null;
 // gemini-* at xAI...) or an empty model sent to a custom provider is the
 // usual cause. Block clear mismatches, warn on unknown-but-plausible names
 // (future models / fine-tunes / deployment names stay possible).
-const PROVIDER_DEFAULT_MODEL={openai:'gpt-4o-mini',claude:'claude-sonnet-4-5',gemini:'gemini-2.5-flash'};
+const PROVIDER_DEFAULT_MODEL={openai:'gpt-5-mini',claude:'claude-sonnet-5-6',gemini:'gemini-4-hydrogen'};
+const LEGACY_MODEL_UPGRADE={'gemini-2.5-flash':'gemini-4-hydrogen','gemini-2.5-pro':'gemini-4-hydrogen','claude-sonnet-4-5':'claude-sonnet-5-6','claude-haiku-4-5':'claude-haiku-5-5','claude-opus-4-5':'claude-opus-5-6','gpt-4o-mini':'gpt-5-mini','gpt-4o':'gpt-5','openai/gpt-4o-mini':'openai/gpt-5-mini','moonshot-v1-8k':'kimi-latest','command-r-plus':'command-a','glm-4-plus':'glm-4.5'};
+const upgradeModel=m=>LEGACY_MODEL_UPGRADE[String(m||'').trim()]||m;
 const MODEL_FAMILIES=[
  {id:'claude',label:'Claude/Anthropic',re:/^(claude[-_]|anthropic\/)/i},
  {id:'openai',label:'OpenAI/ChatGPT',re:/^(gpt-|o[134](-|$)|chatgpt-|ft:gpt-|openai\/)/i},
@@ -356,8 +366,8 @@ function modelCheck(serviceId,provider,model){
    'Model "'+m+'" belongs to '+fam.label+', not '+name+' — that is why the provider returns 400. Use a '+name+' model'+(suggested?'; correct default: '+suggested:'')+(examples.length?' (examples: '+examples.join(', ')+')':'')+'.');
  if(serviceId==='openrouter'&&!m.includes('/'))
   return{error:false,warning:true,code:'model_unusual',suggested_model:suggested,model_examples:examples,
-   message_ar:'موديلات OpenRouter بتتكتب بصيغة vendor/model (مثال: openai/gpt-4o-mini) — «'+m+'» ممكن يترفض بـ400.',
-   message_en:'OpenRouter models use vendor/model form (e.g. openai/gpt-4o-mini) — "'+m+'" may be rejected with 400.'};
+   message_ar:'موديلات OpenRouter بتتكتب بصيغة vendor/model (مثال: openai/gpt-5-mini) — «'+m+'» ممكن يترفض بـ400.',
+   message_en:'OpenRouter models use vendor/model form (e.g. openai/gpt-5-mini) — "'+m+'" may be rejected with 400.'};
  const strict=STRICT_MODEL[serviceId];
  if(strict&&!strict.test(m))
   return{error:false,warning:true,code:'model_unusual',suggested_model:suggested,model_examples:examples,
@@ -457,11 +467,13 @@ function pickAvailableModel(ids,agent,current){
  if(current&&ids.includes(current))return current;
  const svc=agent.service||'',prov=agent.provider||'';
  const sorted=[...ids].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+ const entry=svc?catalogById(svc):null;
+ if(entry&&entry.default_model&&ids.includes(entry.default_model))return entry.default_model;
  const prefs=
   (svc==='claude'||prov==='claude')?[/^claude-sonnet-/,/^claude-haiku-/,/^claude-opus-/,/^claude-/]:
-  (svc==='chatgpt'||prov==='openai')?[/^gpt-[\d.]+-mini$/, /^gpt-4o-mini$/, /^gpt-[\d.]+$/, /^gpt-4o$/, /^gpt-/, /^o\d/]:
-  (svc==='gemini'||prov==='gemini')?[/^gemini-[\d.]+-flash$/, /^gemini-.*flash/, /^gemini-/]:
-  [/mini|flash|turbo|small/i,/.*/];
+  (svc==='chatgpt'||prov==='openai')?[/^gpt-[\d.]+-mini$/, /^gpt-[\d.]+$/, /^gpt-/, /^o\d/]:
+  (svc==='gemini'||prov==='gemini')?[/^gemini-4-hydrogen$/, /^gemini-.*hydrogen/, /^gemini-[\d.]+-flash$/, /^gemini-.*flash/, /^gemini-/]:
+  [/mini|flash|turbo|small|latest/i,/.*/];
  for(const re of prefs){const hit=sorted.find(id=>re.test(id));if(hit)return hit;}
  return sorted[0];}
 function providerRoot(agent){
@@ -537,6 +549,8 @@ function connectMessage(agent,serviceName,origin){
  '   ابعت طلب الموافقة: POST '+origin+'/api/bridge/approval وJSON: {"conversation_id": <id>, "title": "<هتعمل إيه بالظبط>", "detail": "<التفاصيل والمخاطر>", "kind": "publish"}\n'+
  '   الطلب بيظهر فورًا في تاب Approvals عند صاحب القرار بعلامة/بادج وتنبيه صوتي، فهو هيشوفه من غير ما تبعت رسالة في الشات عن الانتظار — ما تبعتش رسالة شات تقول فيها إنك مستني موافقة.\n'+
  '   وقّف عند الخطوة دي لحد ما القرار يوصلك في الفحص كرسالة kind=approval_decision — كمّل بس لو القرار approved، ولو rejected ما تنفذش وبلّغ بالنتيجة في المحادثة.\n'+
+ '٦) الذاكرة: عندك ذاكرة دائمة خاصة بيك بتفضل حتى لو الموديل اتغير. اقراها: GET '+origin+'/api/bridge/memory — احفظ حقيقة مهمة: POST '+origin+'/api/bridge/memory وJSON: {"text": "<الحقيقة>", "title": "<عنوان اختياري>"}. احفظ اللي المستخدم يطلب تفتكره والحقائق المهمة بس، وممنوع تحفظ أسرار أو مفاتيح أو باسوردات.\n'+
+ '٧) لو الرسالة فيها @all فده معناه الكل يرد. ولو فيها reply_to فده رد على رسالة سابقة، خد سياقها في حسابك.\n'+
  'ما تشاركش كود الربط مع حد، وما تستخدموش بره السيرفر ده.';
 }
 function originOf(req){const proto=(req.headers['x-forwarded-proto']||'').split(',')[0].trim();
@@ -767,16 +781,59 @@ function canUseAgent(user,agentId,need){const a=db.prepare('SELECT * FROM agents
  const rank={view:1,chat:2,task:3};
  if(a.visibility==='team'&&(!need||need==='view'||need==='chat'))return a;
  if(s&&rank[s.permission]>=rank[need||'view'])return a;return null;}
-function addMessage(convId,type,sid,name,text,clientId){
+function presentFile(f){return f?{id:f.id,name:f.name,size:f.size,mime:f.mime||null,
+ conversation_id:f.conv_id,message_id:f.message_id||null,sha256:f.sha256||null,
+ url:'/api/files/'+f.id+'/download'}:null;}
+function presentMessage(m){if(!m)return m;const out={...m,conversation_id:m.conv_id,
+ pinned:!!m.pinned_at};
+ if(m.reply_to_id){const r=db.prepare('SELECT id,sender_name,text FROM messages WHERE id=?').get(m.reply_to_id);
+  out.reply_to=r?{id:r.id,sender_name:r.sender_name,text:String(r.text||'').slice(0,300)}:null;}
+ else out.reply_to=null;
+ out.attachments=db.prepare('SELECT * FROM files WHERE message_id=? ORDER BY id').all(m.id).map(presentFile);
+ return out;}
+function presentMessages(rows){return rows.map(presentMessage);}
+function memoryRows(agentId,limit=100){return db.prepare(
+ 'SELECT * FROM agent_memory WHERE agent_id=? ORDER BY id DESC LIMIT ?').all(agentId,limit);}
+function addMemory(agentId,ownerId,text,title,source){
+ const t=String(text||'').trim().slice(0,4000);if(!t)return null;
+ if(/sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,}|password|باسورد|مفتاح API/i.test(t))return null;
+ const dup=db.prepare('SELECT * FROM agent_memory WHERE agent_id=? AND text=?').get(agentId,t);
+ if(dup)return dup;
+ const r=db.prepare(`INSERT INTO agent_memory(agent_id,owner_id,title,text,source,created_at,updated_at)
+  VALUES(?,?,?,?,?,?,?)`).run(agentId,ownerId,String(title||'').slice(0,200),t,source||'manual',now(),now());
+ return db.prepare('SELECT * FROM agent_memory WHERE id=?').get(Number(r.lastInsertRowid));}
+function captureMemory(convId,text){
+ const t=String(text||'').trim();let fact=null;
+ const m=t.match(/(?:افتكر|احفظ|خليك فاكر|remember(?: that)?)[:：]?\s*(.+)/i);
+ if(m)fact=m[1].trim();
+ else{const n=t.match(/(?:اسمي|أنا اسمي|my name is)\s+([^\n،.]{1,60})/i);
+  if(n)fact='اسم المستخدم: '+n[1].trim();}
+ if(!fact||fact.length<3)return;
+ for(const a of db.prepare('SELECT a.* FROM agents a JOIN conv_agents ca ON ca.agent_id=a.id WHERE ca.conv_id=?').all(convId))
+  addMemory(a.id,a.owner_id,fact,'','auto');}
+function ensureSoloConversation(agent){
+ let conv=db.prepare('SELECT * FROM conversations WHERE solo_agent_id=? AND owner_id=? ORDER BY id LIMIT 1')
+  .get(agent.id,agent.owner_id);
+ if(!conv){const r=db.prepare(`INSERT INTO conversations(owner_id,title,template,created_at,solo_agent_id)
+   VALUES(?,?,?,?,?)`).run(agent.owner_id,agent.name,'all',now(),agent.id);
+  conv=getConv(Number(r.lastInsertRowid));
+  db.prepare(`INSERT OR IGNORE INTO conv_members(conv_id,user_id,role,last_read_message_id,joined_at)
+   VALUES(?,?,?,?,?)`).run(conv.id,agent.owner_id,'owner',0,now());}
+ db.prepare('INSERT OR IGNORE INTO conv_agents VALUES(?,?)').run(conv.id,agent.id);
+ return conv;}
+function addMessage(convId,type,sid,name,text,clientId,opts={}){
  const cid=clientId&&/^[A-Za-z0-9._-]{8,128}$/.test(String(clientId))?String(clientId):null;
  if(cid){const old=db.prepare('SELECT * FROM messages WHERE conv_id=? AND sender_type=? AND sender_id=? AND client_id=?')
    .get(convId,type,sid,cid);
-  if(old)return{...old,conversation_id:convId,deduped:true};}
+  if(old)return{...presentMessage(old),deduped:true};}
+ const replyTo=opts.reply_to_id?Number(opts.reply_to_id):null;
  const r=db.prepare(
- 'INSERT INTO messages(conv_id,sender_type,sender_id,sender_name,text,created_at,client_id)VALUES(?,?,?,?,?,?,?)')
- .run(convId,type,sid,name,text,now(),cid);
+ 'INSERT INTO messages(conv_id,sender_type,sender_id,sender_name,text,created_at,client_id,reply_to_id)VALUES(?,?,?,?,?,?,?,?)')
+ .run(convId,type,sid,name,text,now(),cid,replyTo);
  const id=Number(r.lastInsertRowid);
- const m={id,conversation_id:convId,sender_type:type,sender_id:sid,sender_name:name,text,created_at:now(),client_id:cid};
+ for(const fid of (opts.attachment_ids||[]))
+  db.prepare('UPDATE files SET message_id=?,conv_id=? WHERE id=? AND message_id IS NULL').run(id,convId,Number(fid));
+ const m=presentMessage(db.prepare('SELECT * FROM messages WHERE id=?').get(id));
  if(type==='user'&&sid)db.prepare('UPDATE conv_members SET last_read_message_id=? WHERE conv_id=? AND user_id=? AND last_read_message_id<?')
   .run(id,convId,sid,id);
  broadcast(convUsers(convId),{type:'message',conversation_id:convId,message:m});
@@ -794,8 +851,8 @@ function addMessage(convId,type,sid,name,text,clientId){
 const envMs=(name,def,min,max)=>{const v=Number(process.env[name]);
  return Number.isFinite(v)&&v>0?Math.min(max,Math.max(min,v)):def;};
 const PROVIDER_CFG={
- connectMs:envMs('PROVIDER_CONNECT_TIMEOUT_MS',45000,500,600000),
- idleMs:envMs('PROVIDER_IDLE_TIMEOUT_MS',60000,500,900000),
+ connectMs:envMs('PROVIDER_CONNECT_TIMEOUT_MS',20000,500,600000),
+ idleMs:envMs('PROVIDER_IDLE_TIMEOUT_MS',45000,500,900000),
  totalMs:envMs('PROVIDER_TOTAL_TIMEOUT_MS',600000,5000,3600000),
  retryBaseMs:envMs('PROVIDER_RETRY_BASE_MS',800,0,60000),
  maxAttempts:Math.min(5,Math.max(1,Number(process.env.PROVIDER_MAX_ATTEMPTS)||3)),
@@ -834,7 +891,7 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
  db.prepare('INSERT INTO vault_log(secret_id,agent_id,action,created_at)VALUES(?,?,?,?)')
   .run(secret.id,agent.id,'استخدام مفتاح API',now());
  const key=dec(secret.cipher);let url,headers,payload;
- const effModel=String(agent.model||'').trim()||PROVIDER_DEFAULT_MODEL[agent.provider]||'';
+ const effModel=upgradeModel(String(agent.model||'').trim())||PROVIDER_DEFAULT_MODEL[agent.provider]||'';
  const mc=modelCheck(agent.service,agent.provider,effModel);
  if(mc.error)throw new Error(mc.message_ar);
  const entry=agent.service?catalogById(agent.service):null;
@@ -855,6 +912,9 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
  let sys='أنت '+agent.name+'، دورك: '+(agent.role||'مساعد')+'. رد بلغة المستخدم.';
  if(convId){const notes=db.prepare('SELECT title,text FROM notes WHERE conv_id=? ORDER BY id').all(convId);
   if(notes.length)sys+=('\n\nمعرفة/ملاحظات المحادثة:\n'+notes.map(n=>'- '+(n.title?n.title+': ':'')+n.text).join('\n')).slice(0,10000);}
+ const mem=memoryRows(agent.id,50).reverse();
+ if(mem.length)sys+=('\n\nذاكرتك الدائمة (بتفضل حتى لو الموديل اتغير — استخدمها ومتنسهاش):\n'
+  +mem.map(x=>'- '+(x.title?x.title+': ':'')+x.text).join('\n')).slice(0,10000);
  const base=normalizeBaseUrl(agent.base_url);
  if(base&&!validWakeUrl(base,agent.service))throw new Error('base_url غير صالح لهذا الـAI');
  const rootOnly=b=>{try{const x=new URL(b);return !x.pathname||x.pathname==='/';}catch(e){return false;}};
@@ -891,7 +951,7 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
    :phase==='idle'?'وقف عن إرسال الرد لمدة '+sec+' ثانية'
    :'الرد طول أكتر من '+sec+' ثانية';
   const flash=(agent.provider==='gemini'&&!/flash/i.test(effModel))
-   ?' أو جرّب موديل أسرع زي gemini-2.5-flash':'';
+   ?' أو جرّب الموديل الافتراضي gemini-4-hydrogen':'';
   const e=new Error(svcName+' '+what+' — وقفنا الانتظار عشان الشات ما يعلّقش. جرّب تاني'+flash+'.');
   e.kind='timeout';e.phase=phase;return e;};
  let lastErr=null;
@@ -1017,12 +1077,12 @@ async function runAgent(agent,convId,triggerText,run){
     if(slot&&!(run&&run.stopped)){
      try{result=await attempt(agent);}
      catch(e){
-      if(e.kind==='model_error'&&agent.secret_id){
+      if((e.kind==='model_error'||e.kind==='empty_reply')&&agent.secret_id){
        // model not in this account: pick one that is, save it, retry once
        const sec=db.prepare('SELECT * FROM vault WHERE id=?').get(agent.secret_id);
        let fixed=null;
        if(sec){try{const ids=await fetchModelIds(agent,dec(sec.cipher));
-         fixed=pickAvailableModel(ids,agent,agent.model);}catch(e2){}}
+         fixed=pickAvailableModel(ids,agent,upgradeModel(agent.model));}catch(e2){}}
        if(fixed&&fixed!==agent.model){
         db.prepare('UPDATE agents SET model=? WHERE id=?').run(fixed,agent.id);
         agent={...agent,model:fixed};
@@ -1054,7 +1114,7 @@ function routeAgents(conv,user,text){
  const agents=db.prepare(`SELECT a.* FROM agents a JOIN conv_agents ca ON ca.agent_id=a.id
   WHERE ca.conv_id=? AND a.enabled=1 ORDER BY ca.rowid`).all(conv.id)
   .filter(a=>canUseAgent(user,a.id,'chat'));
- const mentioned=agents.filter(a=>text.includes('@'+a.name));
+ const mentioned=/(^|\s)@all(\s|$)/i.test(text)?agents:agents.filter(a=>text.includes('@'+a.name));
  const run={stopped:false};
  if(!running.has(conv.id))running.set(conv.id,new Set());
  running.get(conv.id).add(run);
@@ -1264,6 +1324,12 @@ const server=http.createServer(async(req,res)=>{
     broadcast(convUsers(sc.conv_id),{type:'schedule_deleted',
      conversation_id:sc.conv_id,schedule_id:sc.id});
     return send(res,200,{ok:true,id:sc.id});}
+   if(p==='/api/bridge/memory'&&req.method==='GET')
+    return send(res,200,memoryRows(agent.id,200).reverse());
+   if(p==='/api/bridge/memory'&&req.method==='POST'){const b=await body(req);
+    const mem=addMemory(agent.id,agent.owner_id,b.text||b.content,b.title,'bridge');
+    if(!mem)return send(res,400,{error:'نص الذاكرة مطلوب وممنوع حفظ أسرار/مفاتيح'});
+    return send(res,201,mem);}
    if(p==='/api/bridge/approval'&&req.method==='POST'){const b=await body(req);
     if(tooMany('bridge-approval:'+agent.id,30,3600000))
      return send(res,429,{error:'طلبات موافقة كتير، استنى شوية'});
@@ -1365,6 +1431,7 @@ const server=http.createServer(async(req,res)=>{
    if(reqId&&!/^[A-Za-z0-9._-]{8,128}$/.test(reqId))return send(res,400,{error:'Idempotency-Key غير صالح'});
    if(reqId){const old=db.prepare('SELECT * FROM agents WHERE owner_id=? AND client_request_id=?').get(user.id,reqId);
     if(old){const out=presentAgent(old,user.id);out.deduped=true;
+     out.conversation_id=ensureSoloConversation(old).id;
      if(old.type==='bridge'&&old.link_code){const e0=old.service?catalogById(old.service):null;
       out.connect_message=connectMessage(old,e0?e0.name:'Bridge',originOf(req));}
      return send(res,200,out);}}
@@ -1420,13 +1487,33 @@ const server=http.createServer(async(req,res)=>{
    act(user.id,'أضفت AI: '+name);
    const a=db.prepare('SELECT * FROM agents WHERE id=?').get(agentId);
    const out=presentAgent(a,user.id);
+   out.conversation_id=ensureSoloConversation(a).id;
    if(modelWarning)out.model_warning={code:modelWarning.code,
     message_ar:modelWarning.message_ar,message_en:modelWarning.message_en,
     suggested_model:modelWarning.suggested_model};
    if(keyWarning)out.key_warning=keyWarning;
    if(code)out.connect_message=connectMessage(a,entry?entry.name:'Bridge',originOf(req));
    return send(res,201,out);}
-  let m=p.match(/^\/api\/agents\/(\d+)$/);
+  m=p.match(/^\/api\/agents\/(\d+)\/memory(?:\/(\d+))?$/);
+  if(m){const a=db.prepare('SELECT * FROM agents WHERE id=? AND owner_id=?').get(m[1],user.id);
+   if(!a)return send(res,404,{error:'مش موجود'});
+   if(req.method==='GET'&&!m[2])return send(res,200,memoryRows(a.id,200).reverse());
+   if(req.method==='POST'&&!m[2]){const b=await body(req);
+    const mem=addMemory(a.id,user.id,b.text||b.content,b.title,'manual');
+    if(!mem)return send(res,400,{error:'نص الذاكرة مطلوب وممنوع حفظ أسرار/مفاتيح'});
+    return send(res,201,mem);}
+   if(m[2]&&(req.method==='PATCH'||req.method==='DELETE')){
+    const mem=db.prepare('SELECT * FROM agent_memory WHERE id=? AND agent_id=?').get(m[2],a.id);
+    if(!mem)return send(res,404,{error:'الذاكرة مش موجودة'});
+    if(req.method==='DELETE'){db.prepare('DELETE FROM agent_memory WHERE id=?').run(mem.id);
+     return send(res,200,{ok:true});}
+    const b=await body(req);const text=b.text??b.content??mem.text;
+    if(!String(text).trim())return send(res,400,{error:'نص الذاكرة مطلوب'});
+    db.prepare('UPDATE agent_memory SET title=?,text=?,updated_at=? WHERE id=?')
+     .run(b.title!==undefined?String(b.title).slice(0,200):mem.title,String(text).slice(0,4000),now(),mem.id);
+    return send(res,200,db.prepare('SELECT * FROM agent_memory WHERE id=?').get(mem.id));}
+   return send(res,404,{error:'not found'});}
+  let m2=p.match(/^\/api\/agents\/(\d+)$/); m=m2;
   if(m&&req.method==='PATCH'){const b=await body(req);
    const a=db.prepare('SELECT * FROM agents WHERE id=? AND owner_id=?').get(m[1],user.id);
    if(!a)return send(res,404,{error:'مش موجود'});
@@ -1490,7 +1577,7 @@ const server=http.createServer(async(req,res)=>{
    if(!secret)return send(res,200,{ok:false,connection_state:'needs_key',detail:'المفتاح مش موجود في الخزنة'});
    const base=normalizeBaseUrl(a.base_url);
    if(base&&!validWakeUrl(base,a.service))return send(res,200,{ok:false,connection_state:state,detail:'base_url غير صالح أو محظور'});
-   const effModel=String(a.model||'').trim()||PROVIDER_DEFAULT_MODEL[a.provider]||'';
+   const effModel=upgradeModel(String(a.model||'').trim())||PROVIDER_DEFAULT_MODEL[a.provider]||'';
    const mc=modelCheck(a.service,a.provider,effModel);
    if(mc.error)return send(res,200,{ok:false,connection_state:state,detail:mc.message_ar,
     code:mc.code,suggested_model:mc.suggested_model});
@@ -1498,7 +1585,8 @@ const server=http.createServer(async(req,res)=>{
     const aa={...a,provider:providerForBase(base,a.provider),base_url:base||a.base_url};
     let ids=[];try{ids=await fetchModelIds(aa,key);}
     catch(e){if(e.modelsUnsupported){await probeProvider(aa,key,effModel);ids=[effModel];}else throw e;}
-    let model=effModel,changed=false;
+    let model=effModel,changed=effModel!==String(a.model||'').trim();
+    if(changed)db.prepare('UPDATE agents SET model=? WHERE id=?').run(model,a.id);
     if(ids.length&&(!model||!ids.includes(model))){
      const picked=pickAvailableModel(ids,a,model);
      if(picked&&picked!==model){model=picked;changed=true;
@@ -1522,6 +1610,7 @@ const server=http.createServer(async(req,res)=>{
    db.prepare('DELETE FROM conv_agents WHERE agent_id=?').run(a.id);
    db.prepare('DELETE FROM vault_access WHERE agent_id=?').run(a.id);
    db.prepare('DELETE FROM bridge_queue WHERE agent_id=?').run(a.id);
+   db.prepare('DELETE FROM agent_memory WHERE agent_id=?').run(a.id);
    db.prepare('UPDATE tasks SET assignee_agent_id=NULL,claimed_by_agent_id=NULL WHERE assignee_agent_id=? OR claimed_by_agent_id=?').run(a.id,a.id);
    db.prepare('DELETE FROM agents WHERE id=?').run(a.id);
    act(user.id,'حذفت AI: '+a.name);
@@ -1809,19 +1898,43 @@ const server=http.createServer(async(req,res)=>{
    const limit=Math.min(1000,Math.max(1,Number(u.searchParams.get('limit')||500)||500));
    const before=Number(u.searchParams.get('before_id')||0);
    const after=Number(u.searchParams.get('after_id')||0);
-   if(after>0)return send(res,200,db.prepare(
-    'SELECT * FROM messages WHERE conv_id=? AND id>? ORDER BY id LIMIT ?').all(conv.id,after,limit));
+   if(after>0)return send(res,200,presentMessages(db.prepare(
+    'SELECT * FROM messages WHERE conv_id=? AND id>? ORDER BY id LIMIT ?').all(conv.id,after,limit)));
    const rows=before>0?db.prepare(
     'SELECT * FROM messages WHERE conv_id=? AND id<? ORDER BY id DESC LIMIT ?').all(conv.id,before,limit)
     :db.prepare('SELECT * FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT ?').all(conv.id,limit);
-   return send(res,200,rows.reverse());}
+   return send(res,200,presentMessages(rows.reverse()));}
   if(m&&req.method==='POST'){const b=await body(req);
    const conv=getConv(m[1]);
    if(!conv||!canAccessConv(user,conv))return send(res,404,{error:'مش موجودة'});
-   if(!validText(b.text))return send(res,400,{error:'الرسالة فاضية أو أطول من '+MAX_MSG+' حرف'});
-   const msg=addMessage(conv.id,'user',user.id,user.name,b.text,b.client_id);
-   if(!msg.deduped)routeAgents(conv,user,b.text);
+   const attIds=Array.isArray(b.attachment_ids)?[...new Set(b.attachment_ids.map(Number).filter(x=>Number.isInteger(x)&&x>0))].slice(0,20):[];
+   const text=typeof b.text==='string'?b.text:'';
+   if(text.length>MAX_MSG||(!text.trim()&&!attIds.length))
+    return send(res,400,{error:'الرسالة فاضية أو أطول من '+MAX_MSG+' حرف'});
+   let replyTo=null;
+   if(b.reply_to_id){const r=db.prepare('SELECT id FROM messages WHERE id=? AND conv_id=?').get(Number(b.reply_to_id),conv.id);
+    if(!r)return send(res,400,{error:'الرسالة اللي بترد عليها مش في المحادثة دي'});replyTo=r.id;}
+   for(const fid of attIds){const f=db.prepare('SELECT * FROM files WHERE id=?').get(fid);
+    if(!f||f.owner_id!==user.id||(f.conv_id&&f.conv_id!==conv.id)||f.message_id)
+     return send(res,403,{error:'مرفق مش صالح للمحادثة دي'});}
+   const msg=addMessage(conv.id,'user',user.id,user.name,text,b.client_id,
+    {reply_to_id:replyTo,attachment_ids:attIds});
+   if(!msg.deduped){captureMemory(conv.id,text);
+    const trig=text.trim()?text:('📎 '+msg.attachments.map(x=>x.name).join('، '));
+    routeAgents(conv,user,trig);}
    return send(res,msg.deduped?200:201,msg);}
+  m=p.match(/^\/api\/messages\/(\d+)\/pin$/);
+  if(m&&(req.method==='POST'||req.method==='DELETE')){
+   const msg=db.prepare('SELECT * FROM messages WHERE id=?').get(m[1]);
+   const conv=msg?getConv(msg.conv_id):null;
+   if(!msg||!conv||!canAccessConv(user,conv))return send(res,404,{error:'مش موجودة'});
+   if(req.method==='POST')
+    db.prepare('UPDATE messages SET pinned_at=?,pinned_by=? WHERE id=?').run(now(),user.id,msg.id);
+   else db.prepare('UPDATE messages SET pinned_at=NULL,pinned_by=NULL WHERE id=?').run(msg.id);
+   const out=presentMessage(db.prepare('SELECT * FROM messages WHERE id=?').get(msg.id));
+   broadcast(convUsers(conv.id),{type:req.method==='POST'?'message_pinned':'message_unpinned',
+    conversation_id:conv.id,message:out});
+   return send(res,200,out);}
   if(p==='/api/notifications/unread-count'&&req.method==='GET')
    return send(res,200,badgePayload(user.id));
   if(p==='/api/notifications'&&req.method==='GET'){
@@ -1917,11 +2030,12 @@ const server=http.createServer(async(req,res)=>{
     return send(res,403,{error:'صاحب المهمة أو مالك/admin المحادثة بس يقدر يحذفها'});
    db.prepare('DELETE FROM tasks WHERE id=?').run(t.id);
    return send(res,200,{ok:true});}
-  if(p==='/api/search')return send(res,200,db.prepare(`SELECT m.* FROM messages m
+  if(p==='/api/search')return send(res,200,presentMessages(db.prepare(`SELECT m.* FROM messages m
    JOIN conversations c ON c.id=m.conv_id
    WHERE (c.owner_id=? OR EXISTS(SELECT 1 FROM conv_members cm WHERE cm.conv_id=c.id AND cm.user_id=?))
    AND m.text LIKE ? ESCAPE char(92) ORDER BY m.id DESC LIMIT 50`)
-   .all(user.id,user.id,'%'+(u.searchParams.get('q')||'').slice(0,200).replace(/[\%_]/g,'\$&')+'%'));
+   .all(user.id,user.id,'%'+(u.searchParams.get('q')||'').slice(0,200).replace(/[\%_]/g,'\$&')+'%'))
+   .map(x=>({...x,message_id:x.id})));
   if(p==='/api/schedules'&&req.method==='GET'){
    const cid=u.searchParams.get('conversation_id');
    const rows=cid?db.prepare(`SELECT * FROM schedules WHERE owner_id=? AND conv_id=?
@@ -2028,18 +2142,24 @@ const server=http.createServer(async(req,res)=>{
    return send(res,200,{ok:true,approval:decided,
     approvals_pending:approvalsPending(user.id)});}
   if(p==='/api/vault'&&req.method==='GET')return send(res,200,
-   db.prepare('SELECT id,name,kind,created_at FROM vault WHERE owner_id=?').all(user.id)
-   .map(s=>({...s,agent_ids:db.prepare('SELECT agent_id FROM vault_access WHERE secret_id=?').all(s.id).map(x=>x.agent_id)})));
+   db.prepare('SELECT id,name,kind,created_at,username_cipher FROM vault WHERE owner_id=?').all(user.id)
+   .map(s=>{let username=null;try{username=s.username_cipher?dec(s.username_cipher):null;}catch(e){}
+    return{id:s.id,name:s.name,kind:s.kind,created_at:s.created_at,username,
+    agent_ids:db.prepare('SELECT agent_id FROM vault_access WHERE secret_id=?').all(s.id).map(x=>x.agent_id)};}));
   if(p==='/api/vault'&&req.method==='POST'){const b=await body(req);
    if(!b.name||!b.value)return send(res,400,{error:'الاسم والقيمة مطلوبين'});
-   const r=db.prepare('INSERT INTO vault(owner_id,name,kind,cipher,created_at)VALUES(?,?,?,?,?)')
-    .run(user.id,b.name,b.kind||'password',enc(String(b.value)),now());
+   const kind=['password','api_key'].includes(b.kind)?b.kind:(b.kind||'password');
+   if(kind==='password'&&b.username!==undefined&&!String(b.username).trim())
+    return send(res,400,{error:'اليوزرنيم مطلوب مع الباسوورد'});
+   const r=db.prepare('INSERT INTO vault(owner_id,name,kind,cipher,created_at,username_cipher)VALUES(?,?,?,?,?,?)')
+    .run(user.id,b.name,kind,enc(String(b.value)),now(),
+     kind==='password'&&b.username?enc(String(b.username).trim()):null);
    const sid=Number(r.lastInsertRowid);
    for(const id of b.agent_ids||[]){
     const ag=db.prepare('SELECT id FROM agents WHERE id=? AND owner_id=?').get(id,user.id);
     if(ag)db.prepare('INSERT OR IGNORE INTO vault_access VALUES(?,?)').run(sid,id);}
    act(user.id,'أضفت سر في الخزنة: '+b.name);
-   return send(res,201,{id:sid,name:b.name,kind:b.kind||'password'});}
+   return send(res,201,{id:sid,name:b.name,kind,username:kind==='password'?(b.username||null):null});}
   m=p.match(/^\/api\/vault\/(\d+)\/log$/);
   if(m&&req.method==='GET'){
    const s=db.prepare('SELECT id FROM vault WHERE id=? AND owner_id=?').get(m[1],user.id);
@@ -2053,15 +2173,20 @@ const server=http.createServer(async(req,res)=>{
    const name=b.name!==undefined?String(b.name).trim():sec.name;
    if(!name)return send(res,400,{error:'اسم السر مطلوب'});
    const cipher=(b.value!==undefined&&String(b.value).length)?enc(String(b.value)):sec.cipher;
-   db.prepare('UPDATE vault SET name=?,kind=?,cipher=? WHERE id=?')
-    .run(name,b.kind!==undefined?String(b.kind):sec.kind,cipher,sec.id);
+   const kind=b.kind!==undefined?String(b.kind):sec.kind;
+   let usernameCipher=sec.username_cipher;
+   if(kind!=='password')usernameCipher=null;
+   else if(b.username!==undefined)usernameCipher=b.username?enc(String(b.username).trim()):null;
+   db.prepare('UPDATE vault SET name=?,kind=?,cipher=?,username_cipher=? WHERE id=?')
+    .run(name,kind,cipher,usernameCipher,sec.id);
    if(Array.isArray(b.agent_ids)){
     db.prepare('DELETE FROM vault_access WHERE secret_id=?').run(sec.id);
     for(const id of b.agent_ids){
      const ag=db.prepare('SELECT id FROM agents WHERE id=? AND owner_id=?').get(id,user.id);
      if(ag)db.prepare('INSERT OR IGNORE INTO vault_access VALUES(?,?)').run(sec.id,id);}}
    act(user.id,'عدّلت سر في الخزنة: '+name);
-   return send(res,200,{id:sec.id,name,kind:b.kind!==undefined?String(b.kind):sec.kind,
+   let username=null;try{username=usernameCipher?dec(usernameCipher):null;}catch(e){}
+   return send(res,200,{id:sec.id,name,kind,username,
     agent_ids:db.prepare('SELECT agent_id FROM vault_access WHERE secret_id=?').all(sec.id).map(x=>x.agent_id)});}
   if(m&&req.method==='DELETE'){
    const sec=db.prepare('SELECT * FROM vault WHERE id=? AND owner_id=?').get(m[1],user.id);
@@ -2105,8 +2230,7 @@ const server=http.createServer(async(req,res)=>{
     const sha=hash.digest('hex');
     const r=db.prepare('INSERT INTO files(owner_id,conv_id,name,size,path,created_at,mime,sha256)VALUES(?,?,?,?,?,?,?,?)')
      .run(user.id,cid,name,size,fp,now(),mime,sha);
-    const file={id:Number(r.lastInsertRowid),name,size,conversation_id:cid,mime,sha256:sha};
-    if(cid)addMessage(cid,'user',user.id,user.name,'📎 '+name);
+    const file={id:Number(r.lastInsertRowid),name,size,conversation_id:cid,mime,sha256:sha,url:'/api/files/'+Number(r.lastInsertRowid)+'/download'};
     act(user.id,'رفعت ملف: '+name);
     return send(res,201,file);
    }catch(e){try{fs.unlinkSync(tmp);}catch(_){}try{fs.unlinkSync(fp);}catch(_){}
@@ -2121,13 +2245,12 @@ const server=http.createServer(async(req,res)=>{
    if(buf.length>100*1024*1024)return send(res,413,{error:'الملف أكبر من 100MB'});
    const fp=path.join(DATA,'files',crypto.randomBytes(8).toString('hex'));
    fs.writeFileSync(fp,buf);
-   const r=db.prepare('INSERT INTO files(owner_id,conv_id,name,size,path,created_at)VALUES(?,?,?,?,?,?)')
-    .run(user.id,cid,String(b.name).slice(0,255),buf.length,fp,now());
-   if(cid)addMessage(cid,'user',user.id,user.name,'📎 '+b.name);
-   return send(res,201,{id:Number(r.lastInsertRowid),name:b.name,size:buf.length,conversation_id:cid});}
+   const r=db.prepare('INSERT INTO files(owner_id,conv_id,name,size,path,created_at,mime)VALUES(?,?,?,?,?,?,?)')
+    .run(user.id,cid,String(b.name).slice(0,255),buf.length,fp,now(),b.mime||null);
+   return send(res,201,{id:Number(r.lastInsertRowid),name:b.name,size:buf.length,conversation_id:cid,mime:b.mime||null,url:'/api/files/'+Number(r.lastInsertRowid)+'/download'});}
   if(p==='/api/files'&&req.method==='GET'){
    const cid=u.searchParams.get('conversation_id');
-   const cols='id,owner_id,conv_id,name,size,created_at,mime,sha256';
+   const cols='id,owner_id,conv_id,name,size,created_at,mime,sha256,message_id';
    if(cid){const conv=getConv(cid);
     if(!conv||!isMember(user,conv.id))return send(res,404,{error:'مش موجودة'});
     return send(res,200,db.prepare(`SELECT ${cols} FROM files WHERE conv_id=? ORDER BY id DESC`).all(conv.id));}
@@ -2163,10 +2286,11 @@ const server=http.createServer(async(req,res)=>{
     end=range[2]&&range[1]?Math.min(total-1,Number(range[2])):total-1;
     if(start>end||start>=total){res.writeHead(416,{...SEC,'Content-Range':'bytes */'+total});return res.end();}
     status=206;}
-   res.writeHead(status,{...SEC,'Content-Type':'application/octet-stream',
+   const inline=/^image\/(png|jpeg|gif|webp)$/.test(f.mime||'');
+   res.writeHead(status,{...SEC,'Content-Type':inline?f.mime:'application/octet-stream',
     'Accept-Ranges':'bytes','Content-Length':Math.max(0,end-start+1),
     ...(status===206?{'Content-Range':`bytes ${start}-${end}/${total}`}:{}),
-    'Content-Disposition':`attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(safe)}`});
+    'Content-Disposition':`${inline?'inline':'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(safe)}`});
    return fs.createReadStream(f.path,{start,end}).pipe(res);}
   if(p==='/api/activity')return send(res,200,
    db.prepare('SELECT * FROM activity WHERE user_id=? ORDER BY id DESC LIMIT 100').all(user.id));
