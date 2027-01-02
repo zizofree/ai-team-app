@@ -23,6 +23,7 @@ var state = {
   authMode: 'login',
   notifications: [],
   notifUnread: 0,
+  approvalsPending: 0,   // عدّاد طلبات الموافقة المستنية (بادج تاب الموافقات)
   tasks: [],
   schedules: [],
   replying: false,
@@ -36,8 +37,26 @@ var state = {
   recognition: null,
   recording: false,
   recordBase: '',
-  recordFinal: ''
+  recordFinal: '',
+  lastInputLang: '',        // 'ar' | 'en' — آخر لغة كتابة فعلية على الجهاز
+  lastInputAt: 0,
+  voiceLangOverride: '',    // تبديل يدوي للغة الفويس (بيتلغي لما تكتب بلغة تانية)
+  membersByConv: {},        // conv_id -> [{id,name}] أعضاء بشر معروفين
+  scheduleFilter: 'all',
+  scheduleTimer: null,
+  renderLimit: 150,
+  uploadActive: 0,
+  uploadQueue: [],
+  notifFetchTimer: null,
+  lastSoundAt: 0,
+  audioCtx: null,
+  photoTargetConvId: null
 };
+try {
+  state.lastInputLang = localStorage.getItem('ai_team_voice_lang') || '';
+  state.lastInputAt = Number(localStorage.getItem('ai_team_voice_lang_at')) || 0;
+  state.voiceLangOverride = localStorage.getItem('ai_team_voice_override') || '';
+} catch (e) {}
 
 try { state.user = JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch (e) { state.user = null; }
 
@@ -356,11 +375,23 @@ var PROVIDERS = { openai: 'OpenAI', claude: 'Claude', gemini: 'Gemini' };
 var VISIBILITY = { private: 'خاص بي', shared: 'مشارك', team: 'الفريق كله' };
 var PERMISSIONS = { view: 'عرض فقط', chat: 'محادثة', task: 'تنفيذ مهام' };
 
-function agentById(id) {
-  for (var i = 0; i < state.agents.length; i++) {
-    if (String(state.agents[i].id) === String(id)) return state.agents[i];
+var _agentMap = null, _agentMapSrc = null, _agentMapLen = -1;
+function agentMap() {
+  if (_agentMapSrc !== state.agents || _agentMapLen !== state.agents.length) {
+    _agentMap = {}; _agentMapSrc = state.agents; _agentMapLen = state.agents.length;
+    state.agents.forEach(function (a) {
+      _agentMap[String(a.id)] = a;
+      if (a.name) _agentMap['name:' + a.name] = a;
+    });
   }
-  return null;
+  return _agentMap;
+}
+function agentById(id) {
+  if (id == null) return null;
+  return agentMap()[String(id)] || null;
+}
+function agentByName(name) {
+  return name ? (agentMap()['name:' + name] || null) : null;
 }
 function conversationById(id) {
   for (var i = 0; i < state.conversations.length; i++) {
@@ -372,6 +403,56 @@ function convAgentIds(conv) {
   if (!conv) return [];
   var ids = conv.agent_ids || conv.agents || [];
   return ids.map(function (a) { return (a && typeof a === 'object') ? a.id : a; });
+}
+/* صورة الجروب: بنقبل أي اسم حقل يرجعه السيرفر */
+function convPhotoRaw(conv) {
+  if (!conv) return '';
+  if (conv._photoPreview) return conv._photoPreview;
+  var v = conv.photo_url || conv.photoUrl || conv.image_url || conv.avatar_url ||
+    conv.photo || conv.image || conv.avatar || '';
+  return typeof v === 'string' ? v : '';
+}
+function convPhotoUrl(conv) {
+  var raw = convPhotoRaw(conv);
+  if (!raw) return '';
+  if (/^(data:|blob:|https?:\/\/)/i.test(raw)) return raw;
+  var url = apiUrl(raw.charAt(0) === '/' ? raw : '/' + raw);
+  var ver = conv.photo_updated_at || conv.photo_version || '';
+  if (ver && url.indexOf('?') === -1) url += '?v=' + encodeURIComponent(ver);
+  return url;
+}
+function convAvatarHtml(conv, cls) {
+  var url = convPhotoUrl(conv);
+  var klass = 'avatar avatar-conv' + (cls ? ' ' + cls : '');
+  if (!url) return '<span class="' + klass + '">💬</span>';
+  return '<span class="' + klass + ' has-photo"><span class="conv-fallback">💬</span>' +
+    '<img class="conv-photo-img" src="' + esc(url) + '" alt="" loading="lazy" ' +
+    'decoding="async" onerror="this.remove()"></span>';
+}
+/* أيقونات members أصغر تحت صورة الجروب (مساعدين + أعضاء بشر معروفين) */
+function convMembersMiniHtml(conv, max) {
+  if (!conv) return '';
+  max = max || 4;
+  var items = [];
+  convAgentIds(conv).forEach(function (id) {
+    var a = agentById(id);
+    if (a) items.push(agentAvatarHtml(a, 'avatar-mini'));
+  });
+  var humans = (Array.isArray(conv.members) ? conv.members : null) ||
+    state.membersByConv[String(conv.id)] || [];
+  humans.forEach(function (mem) {
+    var u = (mem && mem.user) || mem || {};
+    var name = u.name || u.email || '';
+    if (name) items.push('<span class="avatar avatar-user avatar-mini" title="' +
+      esc(name) + '">' + esc(initial(name)) + '</span>');
+  });
+  if (!items.length) return '';
+  var shown = items.slice(0, max).join('');
+  if (items.length > max) {
+    shown += '<span class="avatar avatar-mini avatar-mini-more">+' +
+      (items.length - max) + '</span>';
+  }
+  return shown;
 }
 function presenceOf(agent) {
   var s = state.presence[agent.id] || agent.status || agent.presence || '';
@@ -646,6 +727,8 @@ function logout(silent) {
     state.conversations = [];
     state.notifications = [];
     state.notifUnread = 0;
+    renderNotifBadge();
+    setApprovalsPending(0);
     state.tasks = [];
     state.currentConversationId = null;
     setReplying(false);
@@ -679,9 +762,12 @@ function stripAgentForCache(a) {
     avatar_color: a.avatar_color || '', avatar_gradient: a.avatar_gradient || '' };
 }
 function stripConvForCache(c) {
+  var photo = convPhotoRaw(c);
+  if (photo && (photo.indexOf('data:') === 0 || photo.indexOf('blob:') === 0) &&
+      photo.length > 200) photo = '';
   return { id: c.id, title: c.title || '', template: c.template || '',
     agent_ids: convAgentIds(c), owner_id: c.owner_id, member_role: c.member_role || '',
-    unread_count: Number(c.unread_count) || 0 };
+    photo_url: photo || '', unread_count: Number(c.unread_count) || 0 };
 }
 function stripMessageForCache(m) {
   return { id: m.id != null ? m.id : null, client_id: m.client_id || null,
@@ -711,7 +797,7 @@ function saveCacheNow() {
 }
 function saveCache() {
   clearTimeout(state.cacheTimer);
-  state.cacheTimer = setTimeout(saveCacheNow, 250);
+  state.cacheTimer = setTimeout(saveCacheNow, 600);
 }
 function restoreCache() {
   var key = cacheKey();
@@ -787,6 +873,9 @@ function removeCachedMessage(convId, messageId) {
 function enterApp() {
   $('#authScreen').hidden = true;
   $('#appScreen').hidden = false;
+  renderNotifBadge();
+  renderNotifSettings();
+  updateVoiceLangUi();
   restoreCache();
   renderUser();
   renderAgents();
@@ -799,7 +888,7 @@ function enterApp() {
   loadCatalog().then(function () { state.catalogLoaded = true; });
   loadMe().then(function () {
     connectWs();
-    loadApprovals(true);
+    refreshApprovalsPending();
     loadNotifications(true);
     maybeJoinFromLink();
   });
@@ -820,7 +909,19 @@ function loadMe() {
       renderUser();
     }
     state.agents = asArray(data, ['agents']);
-    state.conversations = asArray(data, ['conversations']);
+    var oldConvs = {};
+    state.conversations.forEach(function (c) { oldConvs[String(c.id)] = c; });
+    state.conversations = asArray(data, ['conversations']).map(function (c) {
+      var old = oldConvs[String(c.id)];
+      if (old && !convPhotoRaw(c) && convPhotoRaw(old)) {
+        c = Object.assign({}, c, { photo_url: convPhotoRaw(old) });
+      }
+      return c;
+    });
+    if (data.notifications_unread != null) {
+      state.notifUnread = Number(data.notifications_unread) || 0;
+      renderNotifBadge();
+    }
     renderAgents();
     renderConversations();
     saveCache();
@@ -913,6 +1014,10 @@ function disconnectWs() {
 
 function handleWsEvent(ev) {
   if (!ev || !ev.type) return;
+  /* عدّاد الموافقات بييجي مع hello وكل أحداث الموافقات (approvals_pending):
+     البادج على تاب الموافقات نفسه، مش رسالة في الشات */
+  if (ev.approvals_pending != null) setApprovalsPending(ev.approvals_pending);
+  if (ev.type === 'hello') return;
   if (ev.type === 'message' && ev.message) {
     var msgConvId = ev.conversation_id != null ? ev.conversation_id : ev.message.conversation_id;
     var savedMsg = upsertMessage(msgConvId, ev.message);
@@ -922,6 +1027,11 @@ function handleWsEvent(ev) {
       appendMessage(savedMsg, msgConvId);
       if (!Object.keys(state.streaming).length) setReplying(false);
       markConversationRead(state.currentConversationId, true);
+      if (document.hidden && savedMsg.sender_type !== 'user') {
+        notifyUser({ title: savedMsg.sender_name || 'AI Team',
+          body: String(savedMsg.text || '').slice(0, 140),
+          convId: msgConvId, tag: 'conv-' + msgConvId });
+      }
     } else {
       var conv = conversationById(msgConvId);
       if (conv) {
@@ -930,6 +1040,12 @@ function handleWsEvent(ev) {
         saveCache();
       }
       toast('رسالة جديدة من ' + (savedMsg.sender_name || 'مساعد'));
+      if (savedMsg.sender_type !== 'user') {
+        notifyUser({ title: (savedMsg.sender_name || 'مساعد') +
+            (conv && conv.title ? ' · ' + conv.title : ''),
+          body: String(savedMsg.text || '').slice(0, 140),
+          convId: msgConvId, tag: 'conv-' + msgConvId });
+      }
     }
   } else if (ev.type === 'message_updated' && ev.message) {
     var updConvId = ev.conversation_id != null ? ev.conversation_id : ev.message.conversation_id;
@@ -957,8 +1073,13 @@ function handleWsEvent(ev) {
     state.conversations.forEach(function (c, i) {
       if (String(c.id) === String(ev.conversation.id)) idx = i;
     });
-    if (idx !== -1) state.conversations[idx] = ev.conversation;
-    else state.conversations.unshift(ev.conversation);
+    if (idx !== -1) {
+      var mergedConv = Object.assign({}, state.conversations[idx], ev.conversation);
+      if (!convPhotoRaw(ev.conversation) && convPhotoRaw(state.conversations[idx])) {
+        mergedConv.photo_url = convPhotoRaw(state.conversations[idx]);
+      }
+      state.conversations[idx] = mergedConv;
+    } else state.conversations.unshift(ev.conversation);
     renderConversations();
     renderChatHead();
     saveCache();
@@ -968,9 +1089,23 @@ function handleWsEvent(ev) {
     if (String(ev.conversation_id) === String(state.currentConversationId)) {
       appendDelta(ev);
     }
+  } else if (String(ev.type).indexOf('schedule') === 0 || ev.schedule) {
+    if (state.currentView === 'schedule') loadSchedules(true);
+    if (ev.type === 'schedule_created' || ev.type === 'schedule') {
+      var sc = ev.schedule || {};
+      var scCreator = sc.created_by_name || sc.agent_name || '';
+      toast('جدولة جديدة' + (scCreator ? ' من ' + scCreator : '') +
+        (sc.title ? ': ' + sc.title : ''));
+      notifyUser({ title: 'جدولة جديدة في AI Team',
+        body: sc.title || '', view: 'schedule', tag: 'schedule' });
+    }
   } else if (ev.type === 'presence') {
     state.presence[ev.agent_id] = ev.status;
     var agent = agentById(ev.agent_id);
+    var agentListEl = $('#agentList');
+    if (agentListEl) agentListEl._lastHtml = null;
+    var chatAgentsEl = $('#chatAgents');
+    if (chatAgentsEl) chatAgentsEl._lastHtml = null;
     var row = $('[data-agent-row="' + CSS.escape(String(ev.agent_id)) + '"]');
     if (agent && row) {
       var p = presenceOf(agent);
@@ -982,11 +1117,26 @@ function handleWsEvent(ev) {
     } else {
       renderAgents();
     }
-    renderChatHead();
+    var curConv = conversationById(state.currentConversationId);
+    if (curConv && convAgentIds(curConv).map(String).indexOf(String(ev.agent_id)) !== -1) {
+      renderChatHead();
+    }
   } else if (ev.type === 'approval') {
-    toast('طلب موافقة جديد بانتظارك.');
-    loadApprovals(true);
+    /* تنبيه في التاب: البادج اتحدّث فوق من approvals_pending، وصوت
+       لما السيرفر يقول alert.sound (طلب من مساعد، مش طلب عملته بنفسك) */
+    var wantSound = !(ev.alert && ev.alert.sound === false);
+    if (wantSound) {
+      toast('طلب موافقة جديد بانتظارك في تاب الموافقات.');
+      notifyUser({ title: 'طلب موافقة جديد بانتظارك',
+        body: (ev.approval && (ev.approval.title || ev.approval.detail)) || '',
+        view: 'approvals', tag: 'approval' });
+    }
     if (state.currentView === 'approvals') loadApprovals(false);
+    else if (ev.approvals_pending == null) refreshApprovalsPending();
+  } else if (ev.type === 'approval_decided' || ev.type === 'approval_deleted') {
+    /* قرار/حذف (ممكن من جهاز تاني): عدّاد بس، من غير صوت ولا تنبيه */
+    if (state.currentView === 'approvals') loadApprovals(false);
+    else if (ev.approvals_pending == null) refreshApprovalsPending();
   } else if (ev.type === 'typing') {
     if (String(ev.conversation_id) === String(state.currentConversationId)) {
       setReplying(true);
@@ -999,15 +1149,33 @@ function handleWsEvent(ev) {
 
 function renderConversations() {
   var list = $('#conversationList');
+  if (!list) return;
   $('#conversationEmpty').hidden = state.conversations.length > 0;
-  list.innerHTML = state.conversations.map(function (c) {
+  if (!list._bound) {
+    list._bound = true;
+    list.addEventListener('click', function (ev) {
+      var photo = ev.target.closest('[data-conv-photo]');
+      if (photo) { pickGroupPhoto(photo.getAttribute('data-conv-photo')); return; }
+      var edit = ev.target.closest('[data-conv-edit]');
+      if (edit) { openConversationEditModal(edit.getAttribute('data-conv-edit')); return; }
+      var share = ev.target.closest('[data-conv-share]');
+      if (share) { shareConversation(share.getAttribute('data-conv-share')); return; }
+      var del = ev.target.closest('[data-conv-delete]');
+      if (del) { deleteConversation(del.getAttribute('data-conv-delete')); return; }
+      var main = ev.target.closest('[data-conv]');
+      if (main) openConversation(main.getAttribute('data-conv'));
+    });
+  }
+  var html = state.conversations.map(function (c) {
     var active = String(c.id) === String(state.currentConversationId);
     var tpl = TEMPLATES[c.template] ? TEMPLATES[c.template].label : (c.template || '');
     var count = convAgentIds(c).length;
     var unread = active ? 0 : (Number(c.unread_count) || 0);
+    var mini = convMembersMiniHtml(c, 4);
     return '<li><div class="side-item' + (active ? ' active' : '') + '">' +
       '<button type="button" class="conv-main" data-conv="' + esc(c.id) + '">' +
-      '<span class="avatar avatar-conv">💬</span>' +
+      '<span class="conv-visual">' + convAvatarHtml(c) +
+      (mini ? '<span class="members-mini">' + mini + '</span>' : '') + '</span>' +
       '<span class="grow"><span class="title' + (unread ? ' has-unread' : '') + '">' +
       esc(c.title || 'محادثة') + '</span>' +
       '<span class="sub">' + esc(tpl) + (count ? ' · ' + count + ' مساعد' : '') + '</span></span>' +
@@ -1015,57 +1183,52 @@ function renderConversations() {
         (unread > 99 ? '99+' : unread) + '</span>' : '') +
       '</button>' +
       '<span class="row-actions">' +
+      '<button type="button" data-conv-photo="' + esc(c.id) + '" title="صورة الجروب">📷</button>' +
       '<button type="button" data-conv-share="' + esc(c.id) + '" title="مشاركة برابط">🔗</button>' +
       '<button type="button" data-conv-edit="' + esc(c.id) + '" title="تعديل المحادثة">✎</button>' +
       '<button type="button" data-conv-delete="' + esc(c.id) + '" title="حذف المحادثة">🗑</button>' +
       '</span></div></li>';
   }).join('');
-  $all('[data-conv]', list).forEach(function (btn) {
-    btn.addEventListener('click', function () { openConversation(btn.getAttribute('data-conv')); });
-  });
-  $all('[data-conv-edit]', list).forEach(function (b) {
-    b.addEventListener('click', function () { openConversationEditModal(b.getAttribute('data-conv-edit')); });
-  });
-  $all('[data-conv-share]', list).forEach(function (b) {
-    b.addEventListener('click', function () { shareConversation(b.getAttribute('data-conv-share')); });
-  });
-  $all('[data-conv-delete]', list).forEach(function (b) {
-    b.addEventListener('click', function () { deleteConversation(b.getAttribute('data-conv-delete')); });
-  });
+  if (list._lastHtml !== html) { list._lastHtml = html; list.innerHTML = html; }
   renderTaskConvOptions();
+  renderNotifBadge();
   saveCache();
 }
 
 function renderAgents() {
   var list = $('#agentList');
+  if (!list) return;
   $('#agentEmpty').hidden = state.agents.length > 0;
-  list.innerHTML = state.agents.map(function (a) {
-    var p = presenceOf(a);
-    var svcName = a.service || '';
+  if (!list._bound) {
+    list._bound = true;
+    list.addEventListener('click', function (ev) {
+      var edit = ev.target.closest('[data-agent-edit]');
+      if (edit) { openAgentEditModal(edit.getAttribute('data-agent-edit')); return; }
+      var share = ev.target.closest('[data-agent-share]');
+      if (share) { openShareModal(share.getAttribute('data-agent-share')); return; }
+      var del = ev.target.closest('[data-agent-delete]');
+      if (del) deleteAgent(del.getAttribute('data-agent-delete'));
+    });
+  }
+  var html = state.agents.map(function (a) {
+    var pr = presenceOf(a);
     var conn = connectionLabel(a);
-    var sub = [a.role, svcName, AGENT_TYPES[a.type] || a.type].filter(Boolean).join(' · ');
+    var sub = [a.role, a.service || '', AGENT_TYPES[a.type] || a.type]
+      .filter(Boolean).join(' · ');
     if (a.enabled === false || a.enabled === 0) sub += (sub ? ' · ' : '') + 'معطّل';
     return '<li><div class="side-item" data-agent-row="' + esc(a.id) + '">' +
       agentAvatarHtml(a) +
       '<span class="grow"><span class="title">' + esc(a.name) + '</span>' +
       '<span class="sub">' + esc(sub) + '</span></span>' +
       '<span class="conn-label conn-' + conn.state + '">' + conn.label + '</span>' +
-      '<span class="dot dot-' + p + '" title="' + presenceLabel(p) + '"></span>' +
+      '<span class="dot dot-' + pr + '" title="' + presenceLabel(pr) + '"></span>' +
       '<span class="agent-actions">' +
       '<button type="button" data-agent-edit="' + esc(a.id) + '" title="تعديل">✎</button>' +
       '<button type="button" data-agent-share="' + esc(a.id) + '" title="مشاركة">⇪</button>' +
       '<button type="button" data-agent-delete="' + esc(a.id) + '" title="حذف">🗑</button>' +
       '</span></div></li>';
   }).join('');
-  $all('[data-agent-edit]', list).forEach(function (b) {
-    b.addEventListener('click', function () { openAgentEditModal(b.getAttribute('data-agent-edit')); });
-  });
-  $all('[data-agent-share]', list).forEach(function (b) {
-    b.addEventListener('click', function () { openShareModal(b.getAttribute('data-agent-share')); });
-  });
-  $all('[data-agent-delete]', list).forEach(function (b) {
-    b.addEventListener('click', function () { deleteAgent(b.getAttribute('data-agent-delete')); });
-  });
+  if (list._lastHtml !== html) { list._lastHtml = html; list.innerHTML = html; }
 }
 
 var VIEW_TITLES = {
@@ -1084,9 +1247,16 @@ function switchView(view) {
     v.classList.toggle('active', v.id === 'view-' + view);
   });
   closeSidebarMobile();
+  if (state.scheduleTimer) { clearInterval(state.scheduleTimer); state.scheduleTimer = null; }
   if (view === 'notifications') loadNotifications(false);
   else if (view === 'tasks') loadTasks();
-  else if (view === 'schedule') loadSchedules();
+  else if (view === 'schedule') {
+    loadSchedules(state.schedules.length > 0);
+    /* تحديث هادي وانت فاتح التاب بس — عشان جداول الـAI تظهر لوحدها */
+    state.scheduleTimer = setInterval(function () {
+      if (state.currentView === 'schedule' && !document.hidden) loadSchedules(true);
+    }, 30000);
+  }
   else if (view === 'approvals') loadApprovals(false);
   else if (view === 'vault') loadVault();
   else if (view === 'activity') loadActivity();
@@ -1113,10 +1283,18 @@ function renderMessages(convId) {
     list.innerHTML = '<p class="loading-note">لا رسائل بعد — ابدأ الكلام مع فريقك.</p>';
     return;
   }
-  /* رندر واحد مجمّع بدل append + bind لكل رسالة */
-  list.innerHTML = messages.map(messageHtml).join('');
+  /* آخر N رسالة بس في الـDOM، والباقي بزرار — الشات الطويل يفضل خفيف */
+  var limit = state.renderLimit || 150;
+  var start = Math.max(0, messages.length - limit);
+  var olderBtn = start > 0
+    ? '<button type="button" class="btn btn-soft btn-sm" data-load-older ' +
+      'style="align-self:center">⬆ عرض ' + Math.min(150, start) +
+      ' رسالة أقدم (' + start + ' مخفية)</button>'
+    : '';
+  list.innerHTML = olderBtn + messages.slice(start).map(messageHtml).join('');
   scrollMessages(true);
 }
+
 function syncConversationMessages(id) {
   if (!id || !state.token) return Promise.resolve();
   return api('/api/conversations/' + encodeURIComponent(id) + '/messages')
@@ -1147,6 +1325,7 @@ function syncConversationMessages(id) {
 }
 function openConversation(id) {
   state.currentConversationId = id;
+  state.renderLimit = 150;
   state.streaming = {};
   setReplying(false);
   markConversationRead(id, false);
@@ -1174,25 +1353,49 @@ function renderChatHead() {
   $('#chatTitle').textContent = conv.title || 'محادثة';
   var tpl = TEMPLATES[conv.template];
   $('#chatTemplate').textContent = tpl ? tpl.label : (conv.template || '');
+  var photoEl = $('#chatPhoto');
+  if (photoEl) {
+    var url = convPhotoUrl(conv);
+    if (photoEl._src !== url) {
+      photoEl._src = url;
+      photoEl.className = 'avatar avatar-conv avatar-lg' + (url ? ' has-photo' : '');
+      photoEl.innerHTML = url
+        ? '<span class="conv-fallback">💬</span><img class="conv-photo-img" src="' +
+          esc(url) + '" alt="" decoding="async" onerror="this.remove()">'
+        : '💬';
+    }
+  }
+  var miniEl = $('#chatMembersMini');
+  if (miniEl) {
+    var mini = convMembersMiniHtml(conv, 5);
+    if (miniEl._lastHtml !== mini) { miniEl._lastHtml = mini; miniEl.innerHTML = mini; }
+  }
   var ids = convAgentIds(conv);
-  var agents = ids.length
-    ? ids.map(agentById).filter(Boolean)
-    : state.agents;
-  $('#chatAgents').innerHTML = agents.map(function (a) {
-    var p = presenceOf(a);
+  var agents = ids.length ? ids.map(agentById).filter(Boolean) : state.agents;
+  var agentsHtml = agents.map(function (a) {
+    var pr = presenceOf(a);
     return '<span class="chip chip-gray agent-chip">' + agentAvatarHtml(a, 'avatar-sm') +
-      '<span class="dot dot-' + p + '"></span>' + esc(a.name) + '</span>';
+      '<span class="dot dot-' + pr + '"></span>' + esc(a.name) + '</span>';
   }).join('');
+  var box = $('#chatAgents');
+  if (box._lastHtml !== agentsHtml) { box._lastHtml = agentsHtml; box.innerHTML = agentsHtml; }
 }
 
+var _mentionRe = null, _mentionKey = '';
 function highlightMentions(text) {
   var html = esc(text);
-  state.agents.forEach(function (a) {
-    if (!a.name) return;
-    var needle = '@' + esc(a.name);
-    html = html.split(needle).join('<span class="mention">' + needle + '</span>');
-  });
-  return html;
+  if (html.indexOf('@') === -1 || !state.agents.length) return html;
+  var names = state.agents.map(function (a) { return a.name; }).filter(Boolean)
+    .sort(function (a, b) { return b.length - a.length; });
+  var key = names.join('\u0001');
+  if (key !== _mentionKey) {
+    _mentionKey = key;
+    _mentionRe = names.length ? new RegExp('@(' + names.map(function (n) {
+      return esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }).join('|') + ')', 'g') : null;
+  }
+  return _mentionRe
+    ? html.replace(_mentionRe, '<span class="mention">@$1</span>') : html;
 }
 
 function messageHtml(m) {
@@ -1205,9 +1408,7 @@ function messageHtml(m) {
   var name = m.sender_name || (mine ? (state.user && state.user.name) : 'مساعد') || 'مساعد';
   var agent = (!mine && m.sender_type === 'agent' && m.sender_id != null)
     ? agentById(m.sender_id) : null;
-  if (!agent && !mine && m.sender_type === 'agent') {
-    agent = state.agents.filter(function (a) { return a.name === name; })[0] || null;
-  }
+  if (!agent && !mine && m.sender_type === 'agent') agent = agentByName(name);
   var avatar = mine
     ? '<span class="avatar avatar-user">' + esc(initial(name)) + '</span>'
     : agentAvatarHtml(agent || { name: name });
@@ -1279,6 +1480,20 @@ function bindMessageActions(root) {
     var copyBtn = ev.target.closest('[data-msg-copy]');
     var editBtn = ev.target.closest('[data-msg-edit]');
     var deleteBtn = ev.target.closest('[data-msg-delete]');
+    var olderBtn = ev.target.closest('[data-load-older]');
+    if (olderBtn) {
+      var prevHeight = root.scrollHeight, prevTop = root.scrollTop;
+      state.renderLimit = (state.renderLimit || 150) + 150;
+      var messages = state.messagesByConv[String(state.currentConversationId)] || [];
+      var start = Math.max(0, messages.length - state.renderLimit);
+      var btn = start > 0
+        ? '<button type="button" class="btn btn-soft btn-sm" data-load-older ' +
+          'style="align-self:center">⬆ عرض رسائل أقدم (' + start + ' مخفية)</button>'
+        : '';
+      root.innerHTML = btn + messages.slice(start).map(messageHtml).join('');
+      root.scrollTop = prevTop + (root.scrollHeight - prevHeight);
+      return;
+    }
     var retryBtn = ev.target.closest('[data-msg-retry]');
     if (retryBtn) {
       retrySend(retryBtn.getAttribute('data-msg-retry'));
@@ -1345,40 +1560,62 @@ function deleteMessage(id) {
     });
 }
 
+var _scrollRaf = null;
 function scrollMessages(force) {
   var list = $('#messageList');
-  if (!list) return;
+  if (!list || _scrollRaf) return;
   if (force || isNearBottom(list)) {
-    requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
+    _scrollRaf = requestAnimationFrame(function () {
+      _scrollRaf = null;
+      list.scrollTop = list.scrollHeight;
+    });
   }
 }
 
 /* بث مباشر (delta) */
+var _deltaBuffers = {}, _deltaRaf = null;
 function appendDelta(ev) {
   var key = String(ev.agent_id || ev.agent_name || 'agent');
-  var el = state.streaming[key];
-  if (!el || !document.body.contains(el)) {
-    var list = $('#messageList');
-    var placeholder = $('.loading-note', list);
-    if (placeholder) placeholder.remove();
-    var wrap = document.createElement('div');
-    wrap.innerHTML = messageHtml({
-      sender_type: 'agent', sender_id: ev.agent_id,
-      sender_name: ev.agent_name || 'مساعد',
-      text: '', created_at: new Date().toISOString()
-    });
-    el = wrap.firstChild;
-    el.classList.add('msg-streaming');
-    list.appendChild(el);
-    state.streaming[key] = el;
-  }
-  var textEl = $('.msg-text', el);
-  textEl.textContent += ev.text || '';
+  var buf = _deltaBuffers[key] ||
+    (_deltaBuffers[key] = { text: '', ev: ev });
+  buf.text += ev.text || '';
+  buf.ev = ev;
   showTyping(ev.agent_name);
-  scrollMessages();
+  if (_deltaRaf) return;
+  _deltaRaf = requestAnimationFrame(function () {
+    _deltaRaf = null;
+    Object.keys(_deltaBuffers).forEach(function (k) {
+      var b = _deltaBuffers[k];
+      delete _deltaBuffers[k];
+      var el = state.streaming[k];
+      if (!el || !document.body.contains(el)) {
+        var list = $('#messageList');
+        var placeholder = $('.loading-note', list);
+        if (placeholder) placeholder.remove();
+        var wrap = document.createElement('div');
+        wrap.innerHTML = messageHtml({
+          sender_type: 'agent', sender_id: b.ev.agent_id,
+          sender_name: b.ev.agent_name || 'مساعد',
+          text: '', created_at: new Date().toISOString()
+        });
+        el = wrap.firstChild;
+        el.classList.add('msg-streaming');
+        list.appendChild(el);
+        state.streaming[k] = el;
+      }
+      $('.msg-text', el).textContent += b.text;
+    });
+    scrollMessages();
+  });
 }
 
 function clearStreamingFor(message) {
+  Object.keys(_deltaBuffers).forEach(function (key) {
+    var b = _deltaBuffers[key];
+    if (b.ev && message.sender_name && b.ev.agent_name === message.sender_name) {
+      delete _deltaBuffers[key];
+    }
+  });
   Object.keys(state.streaming).forEach(function (key) {
     var el = state.streaming[key];
     var senderEl = el && $('.msg-sender', el);
@@ -1717,6 +1954,11 @@ function openConversationEditModal(id) {
       '<p>' + TEMPLATES[key].desc + '</p></label>';
   }).join('');
   var m = openModal('تعديل المحادثة',
+    '<div class="field"><label>صورة الجروب</label>' +
+    '<div style="display:flex;align-items:center;gap:12px">' +
+    '<span id="convEditPhotoPreview">' + convAvatarHtml(conv, 'avatar-lg') + '</span>' +
+    '<button type="button" class="btn btn-soft" id="convEditPhotoBtn">📷 اختيار صورة</button>' +
+    '</div><p class="hint">الصورة بتظهر في قائمة المحادثات وفوق الشات، وتحتتها أيقونات الأعضاء.</p></div>' +
     '<form id="convEditForm">' +
     '<div class="field"><label for="convEditTitle">عنوان المحادثة</label>' +
     '<input id="convEditTitle" type="text" value="' + esc(conv.title || '') + '" required></div>' +
@@ -1728,6 +1970,9 @@ function openConversationEditModal(id) {
     '<div class="modal-foot"><button type="submit" class="btn btn-primary">حفظ التعديلات</button>' +
     '<button type="button" class="btn btn-ghost" data-close2>إلغاء</button></div></form>');
   $('[data-close2]', m).addEventListener('click', closeModal);
+  $('#convEditPhotoBtn', m).addEventListener('click', function () {
+    pickGroupPhoto(id);
+  });
   $('#convEditForm', m).addEventListener('submit', function (ev) {
     ev.preventDefault();
     var btn = $('button[type="submit"]', m);
@@ -1744,7 +1989,11 @@ function openConversationEditModal(id) {
       state.conversations.forEach(function (c, i) {
         if (String(c.id) === String(id)) idx = i;
       });
-      if (idx !== -1 && updated && updated.id) state.conversations[idx] = updated;
+      if (idx !== -1 && updated && updated.id) {
+        var keepPhoto = convPhotoRaw(state.conversations[idx]);
+        state.conversations[idx] = updated;
+        if (keepPhoto && !convPhotoRaw(updated)) updated.photo_url = keepPhoto;
+      }
       closeModal();
       toast('تم حفظ تعديلات المحادثة.', 'success');
       renderConversations();
@@ -2487,58 +2736,171 @@ function deleteAgent(id) {
 
 /* ================= الجدولة ================= */
 
-function loadSchedules() {
+/* مين أنشأ الجدولة؟ بنقبل كل أسماء الحقول المحتملة من السيرفر/AI */
+function scheduleCreator(sch) {
+  var agentId = sch.created_by_agent_id != null ? sch.created_by_agent_id
+    : sch.agent_id != null ? sch.agent_id
+    : sch.creator_agent_id != null ? sch.creator_agent_id
+    : (sch.created_by && typeof sch.created_by === 'object'
+        ? (sch.created_by.agent_id != null ? sch.created_by.agent_id : sch.created_by.id)
+        : null);
+  var type = String(sch.created_by_type || sch.creator_type || sch.source ||
+    sch.origin || (sch.created_by && sch.created_by.type) || '').toLowerCase();
+  var name = sch.created_by_name || sch.agent_name || sch.creator_name ||
+    (sch.created_by && typeof sch.created_by === 'object' ? sch.created_by.name : '') || '';
+  var agent = agentId != null ? agentById(agentId) : (name ? agentByName(name) : null);
+  var isAi = !!agent || agentId != null ||
+    ['agent', 'ai', 'bridge', 'assistant', 'bot'].indexOf(type) !== -1;
+  if (isAi && !name) name = agent ? agent.name : 'AI';
+  return { isAi: isAi, agent: agent, name: name };
+}
+function repeatLabel(minutes) {
+  var m = Number(minutes) || 0;
+  if (!m) return 'مرة واحدة';
+  if (m === 60) return 'كل ساعة';
+  if (m === 1440) return 'كل يوم';
+  if (m === 10080) return 'كل أسبوع';
+  if (m % 1440 === 0) return 'كل ' + (m / 1440) + ' يوم';
+  if (m % 60 === 0) return 'كل ' + (m / 60) + ' ساعة';
+  return 'كل ' + m + ' دقيقة';
+}
+function relativeTime(iso) {
+  var t = new Date(iso).getTime();
+  if (isNaN(t)) return '';
+  var diff = t - Date.now(), abs = Math.abs(diff);
+  var mins = Math.round(abs / 60000);
+  var label;
+  if (mins < 1) label = 'دلوقتي';
+  else if (mins < 60) label = mins + ' دقيقة';
+  else if (mins < 1440) label = Math.round(mins / 60) + ' ساعة';
+  else label = Math.round(mins / 1440) + ' يوم';
+  if (label === 'دلوقتي') return label;
+  return diff > 0 ? 'بعد ' + label : 'من ' + label;
+}
+function scheduleEnabled(sch) {
+  return !(sch.enabled === 0 || sch.enabled === false ||
+    String(sch.status || '').toLowerCase() === 'disabled');
+}
+var _schedSeq = 0;
+function loadSchedules(silent) {
   var box = $('#scheduleList');
-  box.innerHTML = '<p class="loading-note">جارٍ التحميل…</p>';
-  api('/api/schedules').then(function (data) {
-    var items = asArray(data, ['schedules', 'items']);
-    if (!items.length) {
-      box.innerHTML = '<div class="empty-state">لا توجد مهام مجدولة بعد.<br>' +
-        'جدول رسالة تُرسل لفريقك في وقت محدد.</div>';
-      return;
-    }
+  if (!box) return Promise.resolve();
+  if (!silent && !state.schedules.length) {
+    box.innerHTML = '<p class="loading-note">جارٍ التحميل…</p>';
+  }
+  var seq = ++_schedSeq;
+  return api('/api/schedules').then(function (data) {
+    if (seq !== _schedSeq) return;
+    var items = asArray(data, ['schedules', 'items']).slice();
+    items.sort(function (a, b) {
+      return new Date(a.run_at || a.next_run || 0) - new Date(b.run_at || b.next_run || 0);
+    });
     state.schedules = items;
-    box.innerHTML = items.map(function (s) {
-      var conv = conversationById(s.conversation_id || s.conv_id);
-      var repeat = s.repeat_minutes
-        ? 'يتكرر كل ' + s.repeat_minutes + ' دقيقة' : 'مرة واحدة';
-      return '<article class="card"><div class="card-head"><div>' +
-        '<h3>' + esc(s.title || 'مهمة مجدولة') + '</h3>' +
-        '<p class="meta">' + esc(fmtDate(s.run_at)) + ' · ' + esc(repeat) +
-        (conv ? ' · محادثة: ' + esc(conv.title) : '') +
-        (s.enabled === 0 || s.enabled === false ? ' · معطّلة' : '') + '</p></div>' +
-        '<span class="row-actions">' +
-        '<button type="button" class="btn btn-soft btn-sm" data-schedule-edit="' +
-        esc(s.id) + '">✎ تعديل</button>' +
-        '<button type="button" class="btn btn-danger btn-sm" data-schedule-delete="' +
-        esc(s.id) + '">حذف</button></span></div>' +
-        (s.text ? '<div class="body-text">' + highlightMentions(s.text) + '</div>' : '') +
-        '</article>';
-    }).join('');
-    $all('[data-schedule-edit]', box).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var item = (state.schedules || []).filter(function (x) {
-          return String(x.id) === String(b.getAttribute('data-schedule-edit'));
+    renderSchedules();
+  }).catch(function (err) {
+    if (seq !== _schedSeq) return;
+    if (!state.schedules.length) {
+      box.innerHTML = '<div class="empty-state">' + esc(err.message) + '</div>';
+    } else if (!silent) toast(err.message, 'error');
+  });
+}
+function renderSchedules() {
+  var box = $('#scheduleList');
+  if (!box) return;
+  if (!box._bound) {
+    box._bound = true;
+    box.addEventListener('click', function (ev) {
+      var edit = ev.target.closest('[data-schedule-edit]');
+      if (edit) {
+        var item = state.schedules.filter(function (x) {
+          return String(x.id) === String(edit.getAttribute('data-schedule-edit'));
         })[0];
         if (item) openScheduleModal(item);
-      });
-    });
-    $all('[data-schedule-delete]', box).forEach(function (b) {
-      b.addEventListener('click', function () {
+        return;
+      }
+      var del = ev.target.closest('[data-schedule-delete]');
+      if (del) {
         confirmModal('حذف الجدولة', 'ستُلغى هذه المهمة المجدولة. متأكد؟', 'حذف')
           .then(function (ok) {
             if (!ok) return;
-            api('/api/schedules/' + encodeURIComponent(b.getAttribute('data-schedule-delete')),
-              { method: 'DELETE' }).then(function () {
-              toast('تم حذف الجدولة.', 'success');
-              loadSchedules();
-            }).catch(function (err) { toast(err.message, 'error'); });
+            api('/api/schedules/' + encodeURIComponent(
+              del.getAttribute('data-schedule-delete')), { method: 'DELETE' })
+              .then(function () {
+                toast('تم حذف الجدولة.', 'success');
+                loadSchedules(true);
+              }).catch(function (err) { toast(err.message, 'error'); });
           });
-      });
+      }
     });
-  }).catch(function (err) {
-    box.innerHTML = '<div class="empty-state">' + esc(err.message) + '</div>';
+  }
+  var items = state.schedules || [];
+  var counts = { all: items.length, ai: 0, mine: 0, active: 0, disabled: 0 };
+  items.forEach(function (sch) {
+    if (scheduleCreator(sch).isAi) counts.ai++; else counts.mine++;
+    if (scheduleEnabled(sch)) counts.active++; else counts.disabled++;
   });
+  $all('[data-schedule-filter]').forEach(function (b) {
+    var key = b.getAttribute('data-schedule-filter');
+    b.classList.toggle('active', state.scheduleFilter === key);
+    var base = b.getAttribute('data-label') || b.textContent.replace(/\s*\(\d+\)$/, '');
+    b.setAttribute('data-label', base);
+    b.textContent = base + ' (' + (counts[key] || 0) + ')';
+  });
+  var filtered = items.filter(function (sch) {
+    if (state.scheduleFilter === 'ai') return scheduleCreator(sch).isAi;
+    if (state.scheduleFilter === 'mine') return !scheduleCreator(sch).isAi;
+    if (state.scheduleFilter === 'active') return scheduleEnabled(sch);
+    if (state.scheduleFilter === 'disabled') return !scheduleEnabled(sch);
+    return true;
+  });
+  if (!items.length) {
+    box.innerHTML = '<div class="empty-state">لا توجد مهام مجدولة بعد.<br>' +
+      'جدول رسالة من هنا، أو اطلب من أي AI في الشات يجدولها لك وهتظهر هنا على طول.</div>';
+    return;
+  }
+  if (!filtered.length) {
+    box.innerHTML = '<div class="empty-state">مفيش جدولة في التصنيف ده.</div>';
+    return;
+  }
+  box.innerHTML = filtered.map(function (sch) {
+    var conv = conversationById(sch.conversation_id != null
+      ? sch.conversation_id : sch.conv_id);
+    var creator = scheduleCreator(sch);
+    var enabled = scheduleEnabled(sch);
+    var runAt = sch.run_at || sch.next_run || sch.scheduled_at;
+    var lastRun = sch.last_run || sch.last_run_at;
+    var creatorHtml = creator.isAi
+      ? '<span class="chip chip-green creator-chip">' +
+        (creator.agent ? agentAvatarHtml(creator.agent, 'avatar-mini') : '🤖') +
+        'أنشأها ' + esc(creator.name) + '</span>'
+      : '<span class="chip chip-gray creator-chip">👤 أنشأتها أنا</span>';
+    return '<article class="card schedule-card' + (creator.isAi ? ' is-ai' : '') +
+      (enabled ? '' : ' is-disabled') + '"><div class="card-head"><div>' +
+      '<h3>' + esc(sch.title || 'مهمة مجدولة') + '</h3>' +
+      '<p class="meta">🕐 ' + esc(fmtDate(runAt)) +
+      (relativeTime(runAt) ? ' (' + esc(relativeTime(runAt)) + ')' : '') +
+      ' · 🔁 ' + esc(repeatLabel(sch.repeat_minutes)) +
+      (conv ? ' · محادثة: ' + esc(conv.title) : '') +
+      (lastRun ? ' · آخر تنفيذ: ' + esc(fmtDate(lastRun)) : '') +
+      (sch.created_at ? ' · أُنشئت ' + esc(fmtDate(sch.created_at)) : '') +
+      '</p></div>' +
+      '<span class="row-actions">' +
+      '<button type="button" class="btn btn-soft btn-sm" data-schedule-edit="' +
+      esc(sch.id) + '">✎ تعديل</button>' +
+      '<button type="button" class="btn btn-danger btn-sm" data-schedule-delete="' +
+      esc(sch.id) + '">حذف</button></span></div>' +
+      '<div class="chips-row">' + creatorHtml +
+      (enabled ? '<span class="chip chip-green">مفعّلة</span>'
+               : '<span class="chip chip-red">معطّلة</span>') +
+      (sch.kind ? '<span class="chip chip-gray">' +
+        (String(sch.kind).toLowerCase() === 'reminder' ? '🔔 تذكير' : '✅ مهمة') +
+        '</span>' : '') +
+      (conv ? '<span class="chip chip-gray creator-chip">' +
+        convAvatarHtml(conv, 'avatar-mini') + esc(conv.title || 'محادثة') + '</span>' : '') +
+      '</div>' +
+      (sch.text ? '<div class="body-text">' + highlightMentions(sch.text) + '</div>' : '') +
+      '</article>';
+  }).join('');
 }
 
 function openScheduleModal(existing) {
@@ -2611,7 +2973,7 @@ function openScheduleModal(existing) {
     }).then(function () {
       closeModal();
       toast(editing ? 'تم تعديل الجدولة.' : 'تم حفظ الجدولة.', 'success');
-      if (state.currentView === 'schedule') loadSchedules();
+      if (state.currentView === 'schedule') loadSchedules(true);
     }).catch(function (err) {
       errEl.textContent = err.message;
       errEl.hidden = false;
@@ -2621,6 +2983,29 @@ function openScheduleModal(existing) {
 }
 
 /* ================= الموافقات ================= */
+
+/* بادج عدّاد على تاب الموافقات نفسه: بيظهر بس لما فيه طلبات مستنية قرارك */
+function setApprovalsPending(n) {
+  if (n == null || isNaN(Number(n))) return;
+  state.approvalsPending = Math.max(0, Number(n) || 0);
+  var badge = $('#approvalsBadge');
+  if (!badge) return;
+  badge.textContent = state.approvalsPending > 99 ? '99+' : state.approvalsPending;
+  badge.hidden = state.approvalsPending === 0;
+  badge.title = state.approvalsPending
+    ? state.approvalsPending + ' طلب موافقة بانتظار قرارك' : '';
+}
+/* مزامنة العدّاد من السيرفر (بداية الدخول / لو حدث WS فاتنا) */
+function refreshApprovalsPending() {
+  if (!state.token) return Promise.resolve();
+  return api('/api/approvals/pending-count').then(function (data) {
+    if (data && data.approvals_pending != null) {
+      setApprovalsPending(data.approvals_pending);
+    } else if (data && data.pending_count != null) {
+      setApprovalsPending(data.pending_count);
+    }
+  }).catch(function () { /* البادج هيتظبط مع hello/أقرب حدث موافقة */ });
+}
 
 function approvalStatusChip(status) {
   var s = String(status || 'pending').toLowerCase();
@@ -2637,9 +3022,7 @@ function loadApprovals(silent) {
     var pending = items.filter(function (a) {
       return String(a.status || 'pending').toLowerCase() === 'pending';
     }).length;
-    var badge = $('#approvalsBadge');
-    badge.textContent = pending;
-    badge.hidden = pending === 0;
+    setApprovalsPending(pending);
     if (silent) return;
     if (!items.length) {
       box.innerHTML = '<div class="empty-state">لا توجد طلبات موافقة.<br>' +
@@ -2671,7 +3054,10 @@ function loadApprovals(silent) {
           .then(function (ok) {
             if (!ok) return;
             api('/api/approvals/' + encodeURIComponent(b.getAttribute('data-approval-delete')),
-              { method: 'DELETE' }).then(function () {
+              { method: 'DELETE' }).then(function (data) {
+              if (data && data.approvals_pending != null) {
+                setApprovalsPending(data.approvals_pending);
+              }
               toast('تم حذف طلب الموافقة.', 'success');
               loadApprovals(false);
             }).catch(function (err) { toast(err.message, 'error'); });
@@ -2683,7 +3069,10 @@ function loadApprovals(silent) {
         b.disabled = true;
         api('/api/approvals/' + encodeURIComponent(b.getAttribute('data-id')) + '/decide', {
           method: 'POST', body: { decision: b.getAttribute('data-decide') }
-        }).then(function () {
+        }).then(function (data) {
+          if (data && data.approvals_pending != null) {
+            setApprovalsPending(data.approvals_pending);
+          }
           toast(b.getAttribute('data-decide') === 'approved' ? 'تمت الموافقة.' : 'تم الرفض.', 'success');
           loadApprovals(false);
         }).catch(function (err) {
@@ -2876,6 +3265,7 @@ function markConversationRead(id, debounce) {
     conv.unread_count = 0;
     renderConversations();
   }
+  renderNotifBadge();
   var post = function () {
     if (!state.token) return;
     api('/api/conversations/' + encodeURIComponent(id) + '/read', {
@@ -2895,11 +3285,136 @@ function markConversationRead(id, debounce) {
 function notifIsRead(n) {
   return !!(n.read || n.is_read || n.read_at);
 }
+function totalUnread() {
+  var convUnread = 0;
+  state.conversations.forEach(function (c) {
+    if (String(c.id) !== String(state.currentConversationId)) {
+      convUnread += Number(c.unread_count) || 0;
+    }
+  });
+  return (Number(state.notifUnread) || 0) + convUnread;
+}
+/* بادج عدّاد: سايدبار + جرس فوق + عنوان التبويب */
 function renderNotifBadge() {
-  var badge = $('#notificationsBadge');
-  if (!badge) return;
-  badge.textContent = state.notifUnread > 99 ? '99+' : state.notifUnread;
-  badge.hidden = !state.notifUnread;
+  var n = Number(state.notifUnread) || 0;
+  ['#notificationsBadge', '#topNotificationsBadge'].forEach(function (sel) {
+    var badge = $(sel);
+    if (!badge) return;
+    badge.textContent = n > 99 ? '99+' : n;
+    badge.hidden = !n;
+  });
+  var total = totalUnread();
+  document.title = (total ? '(' + (total > 99 ? '99+' : total) + ') ' : '') + 'AI Team';
+}
+/* صوت تنبيه خفيف من غير ملف صوت (WebAudio) */
+function notifSoundOn() {
+  try { return localStorage.getItem('ai_team_notif_sound') !== 'off'; }
+  catch (e) { return true; }
+}
+function unlockAudio() {
+  try {
+    if (!state.audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) state.audioCtx = new AC();
+    }
+    if (state.audioCtx && state.audioCtx.state === 'suspended') {
+      state.audioCtx.resume();
+    }
+  } catch (e) {}
+}
+function playNotifSound() {
+  if (!notifSoundOn()) return;
+  var nowMs = Date.now();
+  if (nowMs - state.lastSoundAt < 1500) return;
+  state.lastSoundAt = nowMs;
+  try {
+    unlockAudio();
+    var ctx = state.audioCtx;
+    if (!ctx || ctx.state !== 'running') return;
+    [880, 1318].forEach(function (freq, i) {
+      var osc = ctx.createOscillator(), gain = ctx.createGain();
+      var t = ctx.currentTime + i * 0.13;
+      osc.type = 'sine'; osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.12, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.3);
+    });
+  } catch (e) {}
+}
+/* Notification API — الإذن بيتطلب بضغطة المستخدم بس */
+function browserNotifState() {
+  if (!('Notification' in window)) return 'unsupported';
+  return Notification.permission; // granted | denied | default
+}
+function renderNotifSettings() {
+  var st = browserNotifState();
+  $all('[data-notif-perm-btn]').forEach(function (b) {
+    if (st === 'granted') { b.textContent = '✅ إشعارات المتصفح شغالة'; b.disabled = true; }
+    else if (st === 'denied') { b.textContent = '🚫 إشعارات المتصفح محظورة من المتصفح'; b.disabled = true; }
+    else if (st === 'unsupported') { b.textContent = 'إشعارات المتصفح مش مدعومة هنا'; b.disabled = true; }
+    else { b.textContent = '🔔 تفعيل إشعارات المتصفح'; b.disabled = false; }
+  });
+  var status = $('#notifPermStatus');
+  if (status) {
+    status.textContent = st === 'granted'
+      ? 'هتوصلك إشعارات من المتصفح لما تكون في تبويب تاني.'
+      : st === 'denied'
+        ? 'الإذن مرفوض — فعّله من إعدادات الموقع في المتصفح لو عايز إشعارات بره الصفحة.'
+        : st === 'unsupported' ? 'المتصفح ده مش بيدعم Notification API.'
+        : 'لسه ما فعّلتش إشعارات المتصفح.';
+  }
+  var soundBtn = $('#notifSoundBtn');
+  if (soundBtn) {
+    var on = notifSoundOn();
+    soundBtn.textContent = on ? '🔊 صوت التنبيه: شغال' : '🔇 صوت التنبيه: مقفول';
+    soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
+function requestBrowserNotifications() {
+  unlockAudio();
+  if (!('Notification' in window)) {
+    toast('المتصفح ده مش بيدعم إشعارات المتصفح.', 'error');
+    return;
+  }
+  if (Notification.permission === 'granted') { renderNotifSettings(); return; }
+  if (Notification.permission === 'denied') {
+    toast('الإذن محظور من المتصفح — فعّله من إعدادات الموقع.', 'error');
+    renderNotifSettings();
+    return;
+  }
+  Notification.requestPermission().then(function (perm) {
+    renderNotifSettings();
+    if (perm === 'granted') {
+      toast('تم تفعيل إشعارات المتصفح.', 'success');
+      showBrowserNotification('AI Team', 'كده الإشعارات شغالة ✅', null, 'welcome', true);
+    } else {
+      toast('ما اتفعّلتش الإشعارات. البادج والصوت جوه الصفحة شغالين عادي.');
+    }
+  }).catch(function () { renderNotifSettings(); });
+}
+function showBrowserNotification(title, body, convId, tag, force) {
+  if (browserNotifState() !== 'granted') return;
+  if (!force && !document.hidden && document.hasFocus()) return;
+  try {
+    var n = new Notification(title || 'AI Team', {
+      body: body || '', icon: 'logo.png', tag: tag || 'ai-team',
+      renotify: true, dir: 'auto'
+    });
+    n.onclick = function () {
+      try { window.focus(); } catch (e) {}
+      n.close();
+      if (convId != null && conversationById(convId)) openConversation(convId);
+    };
+    setTimeout(function () { try { n.close(); } catch (e) {} }, 12000);
+  } catch (e) {}
+}
+/* تنبيه موحّد: صوت + إشعار متصفح (البادج بيتحسب من العدادات) */
+function notifyUser(opts) {
+  opts = opts || {};
+  if (!opts.silent) playNotifSound();
+  showBrowserNotification(opts.title, opts.body, opts.convId, opts.tag, opts.force);
 }
 
 function loadNotifications(silent) {
@@ -2949,9 +3464,11 @@ function loadNotifications(silent) {
         var n = state.notifications[Number(el.getAttribute('data-notif'))];
         if (!n) return;
         markNotificationRead(n);
-        if (n.conversation_id && conversationById(n.conversation_id)) {
-          openConversation(n.conversation_id);
-        }
+        var cid = n.conversation_id != null ? n.conversation_id : n.conv_id;
+        if (cid != null && conversationById(cid)) openConversation(cid);
+        else if (String(n.type || '').indexOf('schedule') !== -1) switchView('schedule');
+        else if (String(n.type || '').indexOf('approval') !== -1) switchView('approvals');
+        else if (String(n.type || '').indexOf('task') !== -1) switchView('tasks');
       };
       el.addEventListener('click', open);
       el.addEventListener('keydown', function (ev) {
@@ -2995,9 +3512,16 @@ function onNotificationEvent(ev) {
   state.notifUnread += 1;
   renderNotifBadge();
   var title = (n && (n.title || n.text || n.body || n.message)) || 'إشعار جديد';
+  var body = (n && n.body && n.body !== title) ? n.body : '';
   toast(title);
-  if (state.currentView === 'notifications') loadNotifications(false);
-  else loadNotifications(true);
+  notifyUser({ title: title, body: body,
+    convId: n ? (n.conversation_id != null ? n.conversation_id : n.conv_id) : null,
+    tag: 'notif-' + ((n && n.id) || 'new') });
+  /* تجميع إعادة الجلب بدل طلب لكل إشعار */
+  clearTimeout(state.notifFetchTimer);
+  state.notifFetchTimer = setTimeout(function () {
+    loadNotifications(state.currentView !== 'notifications');
+  }, 700);
 }
 
 /* ================= الأعضاء والدعوات والانضمام ================= */
@@ -3073,6 +3597,12 @@ function openMembersModal() {
     api('/api/conversations/' + encodeURIComponent(conv.id) + '/members')
       .then(function (data) {
         var members = asArray(data, ['members', 'users', 'items']);
+        state.membersByConv[String(conv.id)] = members.map(function (mem) {
+          var u = (mem && mem.user) || mem || {};
+          return { id: mem.user_id != null ? mem.user_id : u.id,
+            name: u.name || u.email || '' };
+        }).filter(function (x) { return x.name; });
+        renderConversations(); renderChatHead();
         var found = extractInviteCode(data);
         if (found && !code) {
           code = found;
@@ -3385,53 +3915,142 @@ function fileName(f) {
   return f.name || f.filename || f.original_name || f.file_name || 'ملف';
 }
 
-function uploadFile(file) {
-  var convId = state.currentConversationId;
-  if (!convId) { toast('اختر محادثة أولًا.', 'error'); return Promise.resolve(); }
-  if (!file) return Promise.resolve();
+/* ===== رفع ملفات: طابور (2 بالتوازي) + تقدم واضح + سرعة/وقت متبقي + إعادة ===== */
+function fmtDuration(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + ' ث';
+  if (sec < 3600) return Math.floor(sec / 60) + ' د ' + (sec % 60) + ' ث';
+  return Math.floor(sec / 3600) + ' س ' + Math.floor((sec % 3600) / 60) + ' د';
+}
+function createUploadRow(name, size) {
   var list = $('#uploadList');
   var row = document.createElement('div');
-  row.className = 'upload-row';
-  row.innerHTML = '<span class="upload-name">📎 ' + esc(file.name) + '</span>' +
-    '<span class="upload-size">' + esc(fmtSize(file.size)) + '</span>' +
-    '<span class="upload-bar"><span class="upload-fill" style="width:0%"></span></span>' +
+  row.className = 'upload-row upload-queued';
+  row.innerHTML = '<span class="upload-name">📎 ' + esc(name) + '</span>' +
+    '<span class="upload-size">' + esc(fmtSize(size)) + '</span>' +
+    '<span class="upload-bar"><span class="upload-fill"></span></span>' +
     '<span class="upload-pct">0%</span>' +
+    '<span class="upload-detail"></span>' +
+    '<span class="upload-status">في الانتظار…</span>' +
     '<button type="button" class="btn btn-ghost btn-sm upload-cancel">إلغاء</button>';
   if (list) list.appendChild(row);
-  var fill = $('.upload-fill', row), pct = $('.upload-pct', row);
-  var cancelBtn = $('.upload-cancel', row);
+  return {
+    row: row,
+    fill: $('.upload-fill', row), pct: $('.upload-pct', row),
+    detail: $('.upload-detail', row), status: $('.upload-status', row),
+    cancelBtn: $('.upload-cancel', row)
+  };
+}
+function setUploadProgress(ui, loaded, total, speed) {
+  var p = total > 0 ? Math.min(100, Math.round(loaded * 100 / total)) : 0;
+  ui.fill.style.transform = 'scaleX(' + (p / 100) + ')';
+  ui.pct.textContent = p + '%';
+  var parts = [fmtSize(loaded) + (total ? ' / ' + fmtSize(total) : '')];
+  if (speed > 0) {
+    parts.push(fmtSize(speed) + '/ث');
+    if (total > loaded) parts.push('باقي ~' + fmtDuration((total - loaded) / speed));
+  }
+  ui.detail.textContent = parts.join(' · ');
+}
+function uploadFile(file) {
+  var convId = state.currentConversationId;
+  if (!convId) { toast('اختر محادثة أولًا.', 'error'); return Promise.resolve(null); }
+  if (!file) return Promise.resolve(null);
+  var ui = createUploadRow(file.name, file.size);
+  var job = { file: file, convId: convId, ui: ui, xhr: null, cancelled: false,
+    resolve: null };
+  var promise = new Promise(function (resolve) { job.resolve = resolve; });
+  ui.cancelBtn.addEventListener('click', function () {
+    job.cancelled = true;
+    if (job.xhr) job.xhr.abort();
+    else {
+      var idx = state.uploadQueue.indexOf(job);
+      if (idx !== -1) state.uploadQueue.splice(idx, 1);
+      ui.status.textContent = 'اتلغى';
+      ui.row.classList.add('upload-failed');
+      ui.row.classList.remove('upload-queued');
+      ui.cancelBtn.remove();
+      setTimeout(function () { ui.row.remove(); }, 3000);
+      job.resolve(null);
+    }
+  });
+  state.uploadQueue.push(job);
+  pumpUploads();
+  return promise;
+}
+function pumpUploads() {
+  while (state.uploadActive < 2 && state.uploadQueue.length) {
+    var job = state.uploadQueue.shift();
+    if (job.cancelled) continue;
+    state.uploadActive++;
+    startUpload(job).then(function () {
+      state.uploadActive--;
+      pumpUploads();
+    });
+  }
+}
+function startUpload(job) {
+  var file = job.file, convId = job.convId, ui = job.ui;
+  ui.row.classList.remove('upload-queued', 'upload-failed', 'upload-done');
+  ui.status.textContent = 'جارٍ الرفع…';
+  var oldRetry = $('.upload-retry', ui.row);
+  if (oldRetry) oldRetry.remove();
+  if (!ui.cancelBtn.isConnected) ui.row.appendChild(ui.cancelBtn);
   var url = apiUrl('/api/files/raw?conversation_id=' + encodeURIComponent(convId) +
     '&name=' + encodeURIComponent(file.name));
   return new Promise(function (resolve) {
     var xhr = new XMLHttpRequest();
+    job.xhr = xhr;
     xhr.open('POST', url, true);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     if (state.token) xhr.setRequestHeader('Authorization', 'Bearer ' + state.token);
     var extra = tunnelHeaders(url);
     Object.keys(extra).forEach(function (k) { xhr.setRequestHeader(k, extra[k]); });
+    var startedAt = Date.now(), lastPaint = 0;
     xhr.upload.onprogress = function (ev) {
-      if (ev.lengthComputable && ev.total > 0) {
-        var p = Math.min(100, Math.round(ev.loaded * 100 / ev.total));
-        fill.style.width = p + '%';
-        pct.textContent = p + '%';
-      } else {
-        pct.textContent = fmtSize(ev.loaded) + '…';
-      }
+      var nowMs = Date.now();
+      if (nowMs - lastPaint < 100 && ev.loaded < ev.total) return; // تهدئة الرسم
+      lastPaint = nowMs;
+      var elapsed = (nowMs - startedAt) / 1000;
+      var speed = elapsed > 0.3 ? ev.loaded / elapsed : 0;
+      setUploadProgress(ui, ev.loaded, ev.lengthComputable ? ev.total : file.size, speed);
     };
-    cancelBtn.addEventListener('click', function () { xhr.abort(); });
+    var fail = function (message) {
+      job.xhr = null;
+      ui.status.textContent = 'فشل';
+      ui.row.classList.add('upload-failed');
+      ui.cancelBtn.remove();
+      var retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn btn-soft btn-sm upload-retry';
+      retry.textContent = 'إعادة المحاولة';
+      retry.addEventListener('click', function () {
+        job.cancelled = false;
+        state.uploadQueue.unshift(job);
+        ui.status.textContent = 'في الانتظار…';
+        ui.row.classList.add('upload-queued');
+        pumpUploads();
+      });
+      ui.row.appendChild(retry);
+      if (message) toast(message, 'error');
+      resolve(null);
+      job.resolve(null);
+    };
     xhr.onload = function () {
       var data = null;
       try { data = JSON.parse(xhr.responseText || 'null'); } catch (e) {}
       if (xhr.status >= 200 && xhr.status < 300) {
-        fill.style.width = '100%';
-        pct.textContent = '100%';
-        cancelBtn.remove();
-        row.classList.add('upload-done');
+        job.xhr = null;
+        setUploadProgress(ui, file.size, file.size, 0);
+        ui.status.textContent = '✅ اكتمل';
+        ui.cancelBtn.remove();
+        ui.row.classList.add('upload-done');
         toast('تم رفع الملف «' + file.name + '».', 'success');
         var msg = data && data.message;
         var fileObj = (data && (data.file || data)) || {};
         if (msg && (msg.id != null || msg.text)) {
-          appendMessage(Object.assign({}, msg, { file_name: msg.file_name || file.name }), convId);
+          appendMessage(Object.assign({}, msg,
+            { file_name: msg.file_name || file.name }), convId);
         } else {
           appendMessage({
             id: null, client_id: makeClientId('file'), conversation_id: convId,
@@ -3443,35 +4062,165 @@ function uploadFile(file) {
           }, convId);
         }
         if ($('#filesBody')) loadFilesInto($('#filesBody'));
-        setTimeout(function () { row.remove(); }, 4000);
+        setTimeout(function () { ui.row.remove(); }, 4000);
+        resolve(data);
+        job.resolve(data);
       } else {
         var detail = data && (data.error || data.message);
-        var message = [502, 503, 504].indexOf(xhr.status) !== -1
+        fail([502, 503, 504].indexOf(xhr.status) !== -1
           ? gatewayMessage(xhr.status, detail || '')
-          : (detail || ('فشل رفع الملف (' + xhr.status + ')'));
-        pct.textContent = 'فشل';
-        row.classList.add('upload-failed');
-        toast(message, 'error');
+          : (detail || ('فشل رفع الملف (' + xhr.status + ')')));
       }
-      resolve(data);
     };
-    xhr.onerror = function () {
-      pct.textContent = 'فشل';
-      row.classList.add('upload-failed');
-      toast(networkMessage(), 'error');
-      resolve(null);
-    };
+    xhr.onerror = function () { fail(networkMessage()); };
     xhr.onabort = function () {
-      pct.textContent = 'اتلغى';
-      row.classList.add('upload-failed');
+      job.xhr = null;
+      ui.status.textContent = 'اتلغى';
+      ui.row.classList.add('upload-failed');
+      ui.cancelBtn.remove();
       toast('اتلغى رفع الملف «' + file.name + '».');
+      setTimeout(function () { ui.row.remove(); }, 3000);
       resolve(null);
+      job.resolve(null);
     };
+    setUploadProgress(ui, 0, file.size, 0);
     xhr.send(file);
   });
 }
 function uploadFiles(files) {
   Array.prototype.slice.call(files || []).forEach(function (file) { uploadFile(file); });
+}
+
+/* ===== صورة الجروب: اختيار + تصغير + POST raw ===== */
+function pickGroupPhoto(convId) {
+  var id = convId != null ? convId : state.currentConversationId;
+  if (!id) { toast('اختر محادثة أولًا.', 'error'); return; }
+  state.photoTargetConvId = id;
+  if (String(id) !== String(state.currentConversationId)) openConversation(id);
+  var input = $('#groupPhotoInput');
+  if (input) input.click();
+}
+function prepareGroupImage(file) {
+  /* صغّر لحد 512px واضغط JPEG عشان الرفع يبقى خفيف وسريع */
+  return new Promise(function (resolve) {
+    if (!window.URL || !document.createElement('canvas').getContext ||
+        file.size < 250 * 1024) { resolve(file); return; }
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var max = 512;
+        var scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        if (scale >= 1 && file.size < 600 * 1024) {
+          URL.revokeObjectURL(url); resolve(file); return;
+        }
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        if (canvas.toBlob) {
+          canvas.toBlob(function (blob) { resolve(blob || file); }, 'image/jpeg', 0.88);
+        } else resolve(file);
+      } catch (e) { URL.revokeObjectURL(url); resolve(file); }
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+function uploadGroupPhoto(convId, file) {
+  var conv = conversationById(convId);
+  if (!conv || !file) return;
+  if (file.type && file.type.indexOf('image/') !== 0) {
+    toast('اختار صورة من فضلك.', 'error');
+    return;
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    toast('الصورة كبيرة أوي (أكتر من 15MB). اختار صورة أصغر.', 'error');
+    return;
+  }
+  var prevPreview = conv._photoPreview || '';
+  var previewUrl = '';
+  try { previewUrl = URL.createObjectURL(file); } catch (e) {}
+  if (previewUrl) {
+    conv._photoPreview = previewUrl;
+    renderConversations(); renderChatHead();
+  }
+  var ui = createUploadRow('صورة الجروب — ' + (conv.title || ''), file.size);
+  ui.row.classList.remove('upload-queued');
+  ui.status.textContent = 'جارٍ رفع الصورة…';
+  prepareGroupImage(file).then(function (blob) {
+    var url = apiUrl('/api/conversations/' + encodeURIComponent(convId) + '/photo');
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.setRequestHeader('Content-Type', blob.type || file.type || 'image/jpeg');
+    if (state.token) xhr.setRequestHeader('Authorization', 'Bearer ' + state.token);
+    var extra = tunnelHeaders(url);
+    Object.keys(extra).forEach(function (k) { xhr.setRequestHeader(k, extra[k]); });
+    var startedAt = Date.now(), lastPaint = 0;
+    xhr.upload.onprogress = function (ev) {
+      var nowMs = Date.now();
+      if (nowMs - lastPaint < 100 && ev.loaded < ev.total) return;
+      lastPaint = nowMs;
+      var elapsed = (nowMs - startedAt) / 1000;
+      setUploadProgress(ui, ev.loaded, ev.lengthComputable ? ev.total : blob.size,
+        elapsed > 0.3 ? ev.loaded / elapsed : 0);
+    };
+    ui.cancelBtn.addEventListener('click', function () { xhr.abort(); });
+    var revert = function () {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      conv._photoPreview = prevPreview;
+      renderConversations(); renderChatHead();
+    };
+    xhr.onload = function () {
+      var data = null;
+      try { data = JSON.parse(xhr.responseText || 'null'); } catch (e) {}
+      if (xhr.status >= 200 && xhr.status < 300) {
+        setUploadProgress(ui, blob.size, blob.size, 0);
+        ui.status.textContent = '✅ اكتمل';
+        ui.cancelBtn.remove();
+        ui.row.classList.add('upload-done');
+        var fresh = (data && (data.conversation || data)) || {};
+        var photo = fresh.photo_url || fresh.photoUrl || fresh.image_url ||
+          fresh.avatar_url || fresh.photo || fresh.url || '';
+        if (typeof photo !== 'string') photo = '';
+        if (photo) conv.photo_url = photo;
+        if (fresh.photo_updated_at) conv.photo_updated_at = fresh.photo_updated_at;
+        delete conv._photoPreview;
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        renderConversations(); renderChatHead(); saveCache();
+        var modalPreview = $('#convEditPhotoPreview');
+        if (modalPreview) modalPreview.innerHTML = convAvatarHtml(conv, 'avatar-lg');
+        toast('تم حفظ صورة الجروب.', 'success');
+        if (!photo) loadMe(); // السيرفر ما رجّعش الرابط: هاته من القائمة
+        setTimeout(function () { ui.row.remove(); }, 3000);
+      } else {
+        revert();
+        ui.status.textContent = 'فشل';
+        ui.row.classList.add('upload-failed');
+        ui.cancelBtn.remove();
+        var detail = data && (data.error || data.message);
+        toast([404, 405, 501].indexOf(xhr.status) !== -1
+          ? 'السيرفر لسه مش بيدعم صورة الجروب (POST /api/conversations/:id/photo). الصورة ما اتحفظتش.'
+          : (detail || ('فشل رفع صورة الجروب (' + xhr.status + ')')), 'error');
+      }
+    };
+    xhr.onerror = function () {
+      revert();
+      ui.status.textContent = 'فشل';
+      ui.row.classList.add('upload-failed');
+      ui.cancelBtn.remove();
+      toast(networkMessage(), 'error');
+    };
+    xhr.onabort = function () {
+      revert();
+      ui.status.textContent = 'اتلغى';
+      ui.row.classList.add('upload-failed');
+      ui.cancelBtn.remove();
+    };
+    setUploadProgress(ui, 0, blob.size, 0);
+    xhr.send(blob);
+  });
 }
 
 function downloadFile(f) {
@@ -3605,10 +4354,11 @@ function renderTaskConvOptions() {
   var sel = $('#taskConv');
   if (!sel) return;
   var current = sel.value || state.currentConversationId || '';
-  sel.innerHTML = '<option value="">بدون محادثة</option>' +
+  var html = '<option value="">بدون محادثة</option>' +
     state.conversations.map(function (c) {
       return '<option value="' + esc(c.id) + '">' + esc(c.title || 'محادثة') + '</option>';
     }).join('');
+  if (sel._lastHtml !== html) { sel._lastHtml = html; sel.innerHTML = html; }
   sel.value = current;
   if (!sel.value && state.currentConversationId) sel.value = state.currentConversationId;
 }
@@ -3991,6 +4741,7 @@ function loadSettings() {
       ? 'الحالي: ' + getServerBase()
       : 'الحالي: نفس عنوان الصفحة (' + location.origin + ')';
   }
+  renderNotifSettings();
   var lang = uiLang();
   $all('[data-lang-pref]').forEach(function (b) {
     b.classList.toggle('active', b.getAttribute('data-lang-pref') === lang);
@@ -4088,16 +4839,75 @@ function maybeJoinFromLink() {
 
 
 /* ================= تسجيل صوتي -> نص في البوكس (من غير إرسال) ================= */
-function recordLanguage() {
-  var input = $('#composerInput');
-  var text = input ? input.value : '';
-  if (/[\u0600-\u06FF]/.test(text)) return 'ar-EG';
-  if (/[A-Za-z]/.test(text)) return 'en-US';
-  var nav = (navigator.language || '').toLowerCase();
-  if (nav.indexOf('ar') === 0) return 'ar-EG';
-  if (uiLang() === 'ar') return 'ar-EG';
-  return 'en-US';
+/* لغة الفويس = لغة كيبورد/إدخال الجهاز الحالي قدر الإمكان:
+   1) تبديل يدوي  2) آخر حروف اتكتبت فعلًا (كيبورد عربي/إنجليزي)
+   3) آخر حروف في بوكس الرسالة  4) navigator.languages  5) لغة الواجهة */
+function scriptLangOfChar(ch) {
+  if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(ch)) return 'ar';
+  if (/[A-Za-z]/.test(ch)) return 'en';
+  return '';
 }
+function lastScriptLang(text) {
+  var t = String(text || '');
+  for (var i = t.length - 1; i >= 0; i--) {
+    var lang = scriptLangOfChar(t.charAt(i));
+    if (lang) return lang;
+  }
+  return '';
+}
+function noteTypedText(text) {
+  var lang = lastScriptLang(text);
+  if (!lang) return;
+  var changed = lang !== state.lastInputLang;
+  state.lastInputLang = lang;
+  state.lastInputAt = Date.now();
+  if (state.voiceLangOverride && state.voiceLangOverride !== lang) {
+    state.voiceLangOverride = '';
+    try { localStorage.removeItem('ai_team_voice_override'); } catch (e) {}
+    changed = true;
+  }
+  if (changed) {
+    try {
+      localStorage.setItem('ai_team_voice_lang', lang);
+      localStorage.setItem('ai_team_voice_lang_at', String(state.lastInputAt));
+    } catch (e) {}
+    updateVoiceLangUi();
+  }
+}
+function detectVoiceLang() {
+  if (state.voiceLangOverride) return state.voiceLangOverride;
+  if (state.lastInputLang) return state.lastInputLang;
+  var input = $('#composerInput');
+  var fromBox = input ? lastScriptLang(input.value) : '';
+  if (fromBox) return fromBox;
+  var langs = (navigator.languages && navigator.languages.length)
+    ? navigator.languages : [navigator.language || ''];
+  for (var i = 0; i < langs.length; i++) {
+    var l = String(langs[i] || '').toLowerCase();
+    if (l.indexOf('ar') === 0) return 'ar';
+    if (l.indexOf('en') === 0) return 'en';
+  }
+  return uiLang() === 'en' ? 'en' : 'ar';
+}
+function recordLanguage() {
+  return detectVoiceLang() === 'ar' ? 'ar-EG' : 'en-US';
+}
+function updateVoiceLangUi() {
+  var lang = detectVoiceLang();
+  var btn = $('#voiceLangBtn');
+  if (btn) {
+    btn.textContent = lang === 'ar' ? 'ع' : 'EN';
+    btn.title = 'لغة التسجيل: ' + (lang === 'ar' ? 'العربية' : 'English') +
+      ' (حسب آخر كتابة على الجهاز) — دوس للتبديل';
+    btn.setAttribute('aria-label', btn.title);
+  }
+  var rec = $('#recordBtn');
+  if (rec && !state.recording) {
+    rec.title = 'تسجيل صوتي وتحويله لنص (' +
+      (lang === 'ar' ? 'بالعربية' : 'in English') + ')';
+  }
+}
+
 function setRecordUi(on, statusText) {
   var btn = $('#recordBtn');
   var status = $('#recordStatus');
@@ -4119,8 +4929,8 @@ function stopRecording() {
   state.recording = false;
   setRecordUi(false, '');
 }
-function toggleRecording() {
-  if (state.recording) { stopRecording(); return; }
+function toggleRecording(retryLang) {
+  if (state.recording && !retryLang) { stopRecording(); return; }
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Recognition) {
     toast('التسجيل الصوتي وتحويله لنص مش مدعوم في المتصفح ده. جرّب Chrome أو Edge.', 'error');
@@ -4131,12 +4941,14 @@ function toggleRecording() {
   state.recognition = rec;
   state.recordBase = input.value;
   state.recordFinal = '';
-  rec.lang = recordLanguage();
+  rec.lang = retryLang || recordLanguage();
   rec.continuous = true;
   rec.interimResults = true;
   rec.onstart = function () {
     state.recording = true;
-    setRecordUi(true, '🎙️ بسمعك… اتكلم، ودوس إيقاف لما تخلص. النص هيتحط في البوكس ومش هيتبعت لوحده.');
+    setRecordUi(true, '🎙️ بسمعك ' +
+      (rec.lang.indexOf('ar') === 0 ? 'بالعربية' : 'in English') +
+      '… اتكلم، ودوس إيقاف لما تخلص. النص هيتحط في البوكس ومش هيتبعت لوحده.');
   };
   rec.onresult = function (ev) {
     var interim = '';
@@ -4148,7 +4960,12 @@ function toggleRecording() {
     var spoken = (state.recordFinal + interim).trim();
     var base = state.recordBase;
     input.value = base + (base && !/\s$/.test(base) && spoken ? ' ' : '') + spoken;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    /* تحديث خفيف من غير ما نشغّل منشن/كاش مع كل كلمة مؤقتة */
+    requestAnimationFrame(function () { autoGrow(input); });
+    if (state.currentConversationId) {
+      if (input.value) state.drafts[String(state.currentConversationId)] = input.value;
+      saveCache();
+    }
   };
   rec.onerror = function (ev) {
     state.recording = false;
@@ -4158,6 +4975,12 @@ function toggleRecording() {
       toast('إذن الميكروفون مرفوض. اسمح بالميكروفون من إعدادات المتصفح وبعدين جرّب تاني.', 'error');
     } else if (code === 'audio-capture') {
       toast('مش لاقي ميكروفون شغال على الجهاز ده.', 'error');
+    } else if (code === 'language-not-supported' && !retryLang) {
+      state.recording = false;
+      toast('لغة التسجيل دي مش مدعومة هنا، هجرّب اللغة التانية.');
+      setTimeout(function () {
+        toggleRecording(rec.lang.indexOf('ar') === 0 ? 'en-US' : 'ar-EG');
+      }, 250);
     } else if (code === 'no-speech') {
       toast('ما سمعتش كلام. دوس تسجيل واتكلم على طول.', 'error');
     } else if (code !== 'aborted') {
@@ -4168,6 +4991,7 @@ function toggleRecording() {
     state.recording = false;
     state.recognition = null;
     setRecordUi(false, '');
+    updateVoiceLangUi();
     input.focus();
   };
   try { rec.start(); } catch (e) {
@@ -4222,7 +5046,65 @@ function init() {
   var authServerInput = $('#authServerUrl');
   if (authServerInput) authServerInput.value = getServerBase();
   var recordBtn = $('#recordBtn');
-  if (recordBtn) recordBtn.addEventListener('click', toggleRecording);
+  if (recordBtn) recordBtn.addEventListener('click', function () { toggleRecording(); });
+  var voiceLangBtn = $('#voiceLangBtn');
+  if (voiceLangBtn) voiceLangBtn.addEventListener('click', function () {
+    state.voiceLangOverride = detectVoiceLang() === 'ar' ? 'en' : 'ar';
+    try { localStorage.setItem('ai_team_voice_override', state.voiceLangOverride); }
+    catch (e) {}
+    updateVoiceLangUi();
+    toast('لغة التسجيل بقت ' +
+      (state.voiceLangOverride === 'ar' ? 'العربية' : 'English') +
+      ' — هترجع تتبع كتابتك أول ما تكتب بلغة تانية.');
+  });
+  updateVoiceLangUi();
+  /* تتبع لغة الكيبورد/الإدخال من أي حقل كتابة في الصفحة */
+  document.addEventListener('input', function (ev) {
+    var t = ev.target;
+    if (!t || !(t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
+        t.isContentEditable)) return;
+    if (t.type === 'password' || t.type === 'email') return;
+    noteTypedText(ev.data != null && ev.data !== '' ? ev.data
+      : String(t.value || '').slice(-24));
+  }, true);
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      noteTypedText(ev.key);
+    }
+  }, true);
+  /* فتح الصوت بأول تفاعل (شرط المتصفح) */
+  ['pointerdown', 'keydown'].forEach(function (evt) {
+    document.addEventListener(evt, unlockAudio, { once: true, passive: true });
+  });
+  $all('[data-notif-perm-btn]').forEach(function (b) {
+    b.addEventListener('click', requestBrowserNotifications);
+  });
+  var notifSoundBtn = $('#notifSoundBtn');
+  if (notifSoundBtn) notifSoundBtn.addEventListener('click', function () {
+    var next = notifSoundOn() ? 'off' : 'on';
+    try { localStorage.setItem('ai_team_notif_sound', next); } catch (e) {}
+    renderNotifSettings();
+    if (next === 'on') { unlockAudio(); playNotifSound(); }
+    toast(next === 'on' ? 'صوت التنبيه اشتغل.' : 'صوت التنبيه اتقفل.');
+  });
+  renderNotifSettings();
+  var chatPhotoBtn = $('#chatPhotoBtn');
+  if (chatPhotoBtn) chatPhotoBtn.addEventListener('click', function () {
+    pickGroupPhoto(state.currentConversationId);
+  });
+  var groupPhotoInput = $('#groupPhotoInput');
+  if (groupPhotoInput) groupPhotoInput.addEventListener('change', function (ev) {
+    var file = ev.target.files && ev.target.files[0];
+    var convId = state.photoTargetConvId || state.currentConversationId;
+    ev.target.value = '';
+    if (file && convId) uploadGroupPhoto(convId, file);
+  });
+  $all('[data-schedule-filter]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.scheduleFilter = b.getAttribute('data-schedule-filter');
+      renderSchedules();
+    });
+  });
   var saveServerBtn = $('#saveServerUrlBtn');
   if (saveServerBtn) saveServerBtn.addEventListener('click', function () {
     applyServerUrl($('#serverUrlInput').value);
@@ -4322,6 +5204,7 @@ function init() {
       else if (action === 'refresh-notifications') loadNotifications(false);
       else if (action === 'read-all-notifications') readAllNotifications();
       else if (action === 'refresh-tasks') loadTasks();
+      else if (action === 'refresh-schedules') loadSchedules(true);
       else if (action === 'change-password') openPasswordModal();
       else if (action === 'goto-search') switchView('search');
       else if (action === 'goto-tasks') switchView('tasks');
@@ -4332,13 +5215,50 @@ function init() {
 
   $('#composer').addEventListener('submit', sendMessage);
   var input = $('#composerInput');
+  var growRaf = null;
   input.addEventListener('input', function () {
-    autoGrow(input);
-    updateMentionMenu();
+    if (!growRaf) {
+      growRaf = requestAnimationFrame(function () {
+        growRaf = null;
+        autoGrow(input);
+      });
+    }
+    var pos = input.selectionStart || input.value.length;
+    if (input.value.slice(Math.max(0, pos - 40), pos).indexOf('@') !== -1) {
+      updateMentionMenu();
+    } else hideMentionMenu();
     if (state.currentConversationId) {
       if (input.value) state.drafts[String(state.currentConversationId)] = input.value;
       else delete state.drafts[String(state.currentConversationId)];
       saveCache();
+    }
+  });
+  /* سحب وإفلات + لصق ملفات/صور على الشات */
+  var chatPane = $('#chatPane');
+  if (chatPane) {
+    ['dragenter', 'dragover'].forEach(function (evt) {
+      chatPane.addEventListener(evt, function (ev) {
+        ev.preventDefault();
+        chatPane.classList.add('drag-over');
+      });
+    });
+    ['dragleave', 'drop'].forEach(function (evt) {
+      chatPane.addEventListener(evt, function (ev) {
+        ev.preventDefault();
+        chatPane.classList.remove('drag-over');
+      });
+    });
+    chatPane.addEventListener('drop', function (ev) {
+      var files = ev.dataTransfer && ev.dataTransfer.files;
+      if (files && files.length) uploadFiles(files);
+    });
+  }
+  document.addEventListener('paste', function (ev) {
+    if (state.currentView !== 'chat' || !state.currentConversationId) return;
+    var files = ev.clipboardData && ev.clipboardData.files;
+    if (files && files.length) {
+      ev.preventDefault();
+      uploadFiles(files);
     }
   });
   input.addEventListener('keydown', onComposerKeydown);

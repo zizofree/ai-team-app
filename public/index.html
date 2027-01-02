@@ -140,7 +140,7 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
         <button type="button" class="icon-btn" data-action="goto-search" title="بحث (Ctrl+K)" aria-label="بحث">🔎</button>
         <button type="button" class="icon-btn" data-action="goto-tasks" title="المهام" aria-label="المهام">✅</button>
         <button type="button" class="icon-btn" data-action="goto-schedule" title="الجدولة" aria-label="الجدولة">🗓️</button>
-        <button type="button" class="icon-btn" data-action="goto-notifications" title="الإشعارات" aria-label="الإشعارات">🔔</button>
+        <button type="button" class="icon-btn bell-btn" data-action="goto-notifications" title="الإشعارات" aria-label="الإشعارات">🔔<span id="topNotificationsBadge" class="badge badge-top" hidden>0</span></button>
       </div>
       <button type="button" class="icon-btn theme-toggle" title="الوضع الليلي" aria-label="الوضع الليلي">🌙</button>
       <span id="wsStatus" class="ws-status" title="حالة الاتصال المباشر"><span class="dot dot-off"></span><span class="ws-label">غير متصل</span></span>
@@ -172,9 +172,19 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
       <div id="chatPane" class="chat-pane" hidden>
         <div class="chat-head">
           <div class="chat-head-main">
-            <h2 id="chatTitle">—</h2>
-            <span id="chatTemplate" class="chip"></span>
+            <div class="chat-visual">
+              <button type="button" id="chatPhotoBtn" class="chat-photo-btn" title="صورة الجروب — دوس عشان تختار صورة" aria-label="صورة الجروب — دوس عشان تختار صورة">
+                <span id="chatPhoto" class="avatar avatar-conv avatar-lg">💬</span>
+                <span class="chat-photo-cam" aria-hidden="true">📷</span>
+              </button>
+              <div id="chatMembersMini" class="members-mini" aria-label="أعضاء الجروب"></div>
+            </div>
+            <div class="chat-head-text">
+              <h2 id="chatTitle">—</h2>
+              <span id="chatTemplate" class="chip"></span>
+            </div>
           </div>
+          <input type="file" id="groupPhotoInput" accept="image/*" hidden>
           <div id="chatAgents" class="chat-agents"></div>
           <div class="chat-actions">
             <button type="button" id="membersBtn" class="btn btn-soft btn-sm">👥 الأعضاء</button>
@@ -199,6 +209,7 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
           <input type="file" id="fileInput" multiple hidden>
           <button type="button" id="attachBtn" class="btn btn-soft" title="إرفاق أي ملف بأي مساحة" aria-label="إرفاق ملف">📎</button>
           <button type="button" id="recordBtn" class="btn btn-soft record-btn" title="تسجيل صوتي وتحويله لنص" aria-label="تسجيل صوتي وتحويله لنص" aria-pressed="false">🎙️</button>
+          <button type="button" id="voiceLangBtn" class="btn btn-soft voice-lang-btn" title="لغة التسجيل الصوتي حسب آخر كتابة — دوس للتبديل" aria-label="لغة التسجيل الصوتي حسب آخر كتابة — دوس للتبديل">ع</button>
           <button type="button" id="stopBtn" class="btn btn-danger" hidden>⏹ إيقاف</button>
           <button type="button" id="mentionBtn" class="btn btn-soft" title="مناداة مساعد">@</button>
           <button type="submit" id="sendBtn" class="btn btn-primary">إرسال</button>
@@ -211,6 +222,7 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
       <div class="view-head">
         <div><h2>الإشعارات</h2><p>تنبيهات الرسائل والدعوات والمهام والموافقات.</p></div>
         <div class="head-actions">
+          <button type="button" class="btn btn-soft" data-notif-perm-btn>🔔 تفعيل إشعارات المتصفح</button>
           <button type="button" class="btn btn-soft" data-action="read-all-notifications">تعليم الكل كمقروء</button>
           <button type="button" class="btn btn-soft" data-action="refresh-notifications">تحديث</button>
         </div>
@@ -241,8 +253,18 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
     <!-- الجدولة -->
     <section id="view-schedule" class="view">
       <div class="view-head">
-        <div><h2>الجدولة</h2><p>رسائل ومهام تُرسل تلقائيًا في وقتها، مع إمكانية التكرار.</p></div>
-        <button type="button" id="newScheduleBtn" class="btn btn-primary">+ جدولة جديدة</button>
+        <div><h2>الجدولة</h2><p>رسائل ومهام تُرسل تلقائيًا في وقتها، مع إمكانية التكرار — سواء أنشأتها أنت أو أنشأها أي AI من الشات.</p></div>
+        <div class="head-actions">
+          <button type="button" class="btn btn-soft" data-action="refresh-schedules">تحديث</button>
+          <button type="button" id="newScheduleBtn" class="btn btn-primary">+ جدولة جديدة</button>
+        </div>
+      </div>
+      <div id="scheduleFilters" class="filter-chips schedule-filters" role="group" aria-label="تصفية الجدولة">
+        <button type="button" class="filter-chip active" data-schedule-filter="all">الكل</button>
+        <button type="button" class="filter-chip" data-schedule-filter="ai">🤖 أنشأها AI</button>
+        <button type="button" class="filter-chip" data-schedule-filter="mine">👤 أنشأتها أنا</button>
+        <button type="button" class="filter-chip" data-schedule-filter="active">مفعّلة</button>
+        <button type="button" class="filter-chip" data-schedule-filter="disabled">معطّلة</button>
       </div>
       <div id="scheduleList" class="cards"></div>
     </section>
@@ -252,6 +274,9 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
       <div class="view-head">
         <div><h2>الموافقات</h2><p>إجراءات يطلب المساعدون إذنك قبل تنفيذها.</p></div>
         <button type="button" class="btn btn-soft" data-action="refresh-approvals">تحديث</button>
+      </div>
+      <div class="card">
+        <p class="meta">ليه الموافقات مفيدة؟ قبل أي خطوة مهمة أو حساسة — زي النشر أو الحذف أو الدفع أو تغيير حاجة في حساب — المساعد بيوقف ويطلب إذنك هنا الأول بدل ما ينفذ على طول. كده إنت اللي بتقرر: توافق فيكمل، أو ترفض فيقف. والرقم اللي بيظهر على تاب الموافقات هو عدد الطلبات المستنية قرارك.</p>
       </div>
       <div id="approvalList" class="cards"></div>
     </section>
@@ -327,6 +352,16 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
         </div>
 
         <div class="card">
+          <h3>الإشعارات</h3>
+          <p class="meta">بادج بعدد غير المقروء، صوت تنبيه خفيف، وإشعار من المتصفح نفسه لما تكون في تبويب تاني (بإذنك).</p>
+          <div class="actions">
+            <button type="button" class="btn btn-soft" data-notif-perm-btn>🔔 تفعيل إشعارات المتصفح</button>
+            <button type="button" class="btn btn-soft" id="notifSoundBtn" aria-pressed="true">🔊 صوت التنبيه: شغال</button>
+          </div>
+          <p class="meta" id="notifPermStatus"></p>
+        </div>
+
+        <div class="card">
           <h3>بياناتك</h3>
           <p class="meta">نزّل نسخة JSON من محادثاتك ومهامك وملاحظاتك (من غير أي أسرار).</p>
           <div class="actions">
@@ -366,5 +401,6 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
 
 <script src="i18n.js"></script>
 <script src="app.js"></script>
+<script src="logos.js"></script>
 </body>
 </html>
