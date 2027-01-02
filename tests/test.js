@@ -2,7 +2,7 @@ const {spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=re
 const PORT=8799,B='http://localhost:'+PORT;
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'aiteam-'));
 const srv=spawn('node',['server.js'],{cwd:path.join(__dirname,'..'),
- env:{...process.env,PORT,DATA_DIR:data},stdio:'pipe'});
+ env:{...process.env,PORT,DATA_DIR:data,NODE_ENV:'test'},stdio:'pipe'});
 let pass=0,fail=0;const ok=(n,c)=>{c?pass++:fail++;console.log((c?'✔ ':'✘ ')+n);};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
@@ -266,7 +266,7 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
   &&grokAgent.j.name==='Grok / xAI'&&grokAgent.j.provider==='custom'
   &&grokAgent.j.base_url==='https://api.x.ai/v1'&&!!grokAgent.j.model&&!!grokAgent.j.secret_id);
  ok('api_key never returned',!JSON.stringify(grokAgent.j).includes('xai-secret-999'));
- ok('connection_state connected for key agent',grokAgent.j.connection_state==='connected');
+ ok('v7 connection_state key_saved before test (no false Online)',grokAgent.j.connection_state==='key_saved');
  const vaultAfter=await api('/api/vault','GET',null,T);
  ok('vault secret auto-created masked',vaultAfter.j.some(v=>v.id===grokAgent.j.secret_id)
   &&!JSON.stringify(vaultAfter.j).includes('xai-secret-999'));
@@ -332,7 +332,7 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
  oldDb.exec(`CREATE TABLE agents(id INTEGER PRIMARY KEY,owner_id INTEGER,name TEXT,role TEXT,type TEXT,provider TEXT,model TEXT,visibility TEXT DEFAULT 'private',secret_id INTEGER,wake_url TEXT,link_code TEXT,enabled INTEGER DEFAULT 1,status TEXT DEFAULT 'offline',last_seen TEXT,created_at TEXT);`);
  oldDb.close();
  const srv2=spawn('node',['server.js'],{cwd:path.join(__dirname,'..'),
-  env:{...process.env,PORT:8801,DATA_DIR:oldData},stdio:'pipe'});
+  env:{...process.env,PORT:8801,DATA_DIR:oldData,NODE_ENV:'test'},stdio:'pipe'});
  await sleep(800);
  const regOld=await fetch('http://localhost:8801/api/auth/register',{method:'POST',
   headers:{'content-type':'application/json'},
@@ -637,8 +637,75 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
  const dartMain=fs.readFileSync(path.join(__dirname,'..','flutter','lib','main.dart'),'utf8');
  ok('v6 flutter real logos + enter/shift-enter + approved icon',
   dartMain.includes('kServiceLogoPaths')&&dartMain.includes('BrandLogo')
-  &&dartMain.includes('isShiftPressed')&&dartMain.includes("assets/icon.png")
+  &&dartMain.includes('isShiftPressed')&&dartMain.includes("assets/logo.png")
   &&dartMain.includes('مفيش رصيد'));
+
+
+ // ===== v7: every catalog linking path (mock providers, fake keys only) =====
+ let geminiSeen=null;
+ const mockAll=http.createServer((req,res)=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{
+  if(req.headers['x-goog-api-key'])geminiSeen={url:req.url,header:req.headers['x-goog-api-key']};
+  if(req.url.endsWith('/models')){res.writeHead(200,{'content-type':'application/json'});
+   return res.end(JSON.stringify({data:[],models:[]}));}
+  if(req.url.includes(':generateContent')){res.writeHead(200,{'content-type':'application/json'});
+   return res.end(JSON.stringify({candidates:[{content:{parts:[{text:'ok'}]}}]}));}
+  if(req.url.endsWith('/messages')){res.writeHead(200,{'content-type':'application/json'});
+   return res.end(JSON.stringify({content:[{type:'text',text:'ok'}]}));}
+  res.writeHead(200,{'content-type':'application/json'});
+  res.end(JSON.stringify({choices:[{message:{content:'ok'}}]}));});});
+ await new Promise(r=>mockAll.listen(0,'127.0.0.1',r));
+ const mockAllBase='http://127.0.0.1:'+mockAll.address().port+'/v1';
+ let apiOk=0,apiTotal=0,bridgeOk=0,bridgeTotal=0;
+ for(const svc of catalog){
+  if(svc.method==='api'||svc.method==='both'){
+   apiTotal++;
+   const created=await api('/api/agents','POST',{service:svc.id,type:'api',
+    name:'v7-'+svc.id,api_key:'fake-key-'+svc.id,base_url:mockAllBase,
+    model:svc.default_model||'mock-model'},T);
+   if(created.status!==201){console.log('v7 create failed',svc.id,created.status,created.j);continue;}
+   const tested=await api('/api/agents/'+created.j.id+'/test','POST',{},T);
+   if(tested.j.ok===true&&tested.j.connection_state==='connected')apiOk++;
+   else console.log('v7 test failed',svc.id,tested.j);
+  }
+  if(svc.method==='bridge'||svc.method==='both'){
+   bridgeTotal++;
+   const created=await api('/api/agents','POST',{service:svc.id,type:'bridge',name:'v7b-'+svc.id},T);
+   if(created.status===201&&created.j.connect_message
+    &&created.j.connect_message.includes('/api/bridge/poll'))bridgeOk++;
+   else console.log('v7 bridge failed',svc.id,created.status,created.j);
+  }
+ }
+ ok('v7 all API catalog services link+test via mock ('+apiOk+'/'+apiTotal+')',apiOk===apiTotal&&apiTotal>50);
+ ok('v7 all bridge catalog services connect message ('+bridgeOk+'/'+bridgeTotal+')',bridgeOk===bridgeTotal&&bridgeTotal>30);
+ ok('v7 Gemini key sent in x-goog-api-key header, not URL',!!geminiSeen
+  &&geminiSeen.header==='fake-key-gemini'&&!geminiSeen.url.includes('fake-key'));
+ mockAll.close();
+ // idempotency: retry after a gateway 502 must not duplicate agent/message
+ const idemHeaders={'content-type':'application/json',Authorization:'Bearer '+T,'Idempotency-Key':'v7-agent-retry-1'};
+ const idem1=await fetch(B+'/api/agents',{method:'POST',headers:idemHeaders,
+  body:JSON.stringify({service:'gemini',type:'api',name:'Gemini retry',api_key:'AIza-fake'})}).then(r=>r.json());
+ const idem2=await fetch(B+'/api/agents',{method:'POST',headers:idemHeaders,
+  body:JSON.stringify({service:'gemini',type:'api',name:'Gemini retry',api_key:'AIza-fake'})}).then(r=>r.json());
+ ok('v7 agent create idempotent on retry',idem1.id===idem2.id&&idem2.deduped===true);
+ const msg1=await api('/api/conversations/'+conv.j.id+'/messages','POST',
+  {text:'رسالة retry',client_id:'v7-msg-retry-1'},T);
+ const msg2=await api('/api/conversations/'+conv.j.id+'/messages','POST',
+  {text:'رسالة retry',client_id:'v7-msg-retry-1'},T);
+ ok('v7 message send idempotent on retry',msg1.j.id===msg2.j.id&&msg2.j.deduped===true);
+ // raw streaming upload (any type/size, no base64) + range download
+ const big=Buffer.alloc(5*1024*1024,7);
+ const rawUp=await fetch(B+'/api/files/raw?conversation_id='+conv.j.id+'&name='+encodeURIComponent('كبير.bin'),
+  {method:'POST',headers:{Authorization:'Bearer '+T,'content-type':'application/octet-stream'},body:big});
+ const rawJson=await rawUp.json();
+ ok('v7 raw streaming upload 5MB + sha256',rawUp.status===201&&rawJson.size===big.length&&!!rawJson.sha256);
+ const rangeDl=await fetch(B+'/api/files/'+rawJson.id+'/download',
+  {headers:{Authorization:'Bearer '+T,Range:'bytes=0-9'}});
+ ok('v7 download range 206',rangeDl.status===206&&(await rangeDl.arrayBuffer()).byteLength===10);
+ const outsiderUp=await fetch(B+'/api/files/raw?conversation_id='+conv.j.id+'&name=x.bin',
+  {method:'POST',headers:{Authorization:'Bearer '+outsider},body:Buffer.from('x')});
+ ok('v7 raw upload outsider blocked',outsiderUp.status===403);
+ const health7=await (await fetch(B+'/api/health')).json();
+ ok('v7 health version',health7.version==='1.6.0');
 
  console.log('\n'+pass+' passed, '+fail+' failed');
  srv.kill();process.exit(fail?1:0);})();
