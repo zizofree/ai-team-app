@@ -2,12 +2,15 @@
 // بيكلم نفس الـbackend: REST + WebSocket (/ws?token=...)
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 final langNotifier = ValueNotifier<String>('ar');
@@ -19,6 +22,9 @@ Future<void> setLang(String v) async {
 }
 
 final themeNotifier = ValueNotifier<ThemeMode>(ThemeMode.light);
+
+/// بيزيد لما عنوان السيرفر يتغير عشان الـWebSocket يعيد الاتصال فورًا
+final serverEpochNotifier = ValueNotifier<int>(0);
 Future<void> setDark(bool dark) async {
   themeNotifier.value = dark ? ThemeMode.dark : ThemeMode.light;
   final p = await SharedPreferences.getInstance();
@@ -380,6 +386,44 @@ const _en = <String, String>{
       'Cannot reach the server. Check: is the IP address correct? Is the server running on the computer? Are the phone and computer on the same Wi-Fi network?',
   'سجل بنفس الحساب على نفس السيرفر وهتلاقي نفس بياناتك على كل أجهزتك':
       'Log in with the same account on the same server and you will see the same data on all your devices',
+  'النفق/البوابة رجّع خطأ والسيرفر نفسه مش واصل دلوقتي. جرّب تاني بعد شوية، أو استخدم عنوان localhost على نفس الجهاز أو العنوان المنشور الصحيح من الإعدادات':
+      'The tunnel/gateway returned an error and the server itself is not reachable right now. Try again in a bit, or use the localhost address on the same device or the correct published address in Settings',
+  'عنوان السيرفر اختياري: سيبه فاضي وهنستخدم الافتراضي اللي ظاهر، أو حط IP الكمبيوتر أو العنوان المنشور (النفق). على الموبايل localhost معناه الموبايل نفسه':
+      'Server address is optional: leave it empty to use the default shown, or enter the computer IP or the published (tunnel) address. On a phone, localhost means the phone itself',
+  'بيتبعت…': 'Sending…',
+  'ما اتبعتش': 'Not sent',
+  'إعادة المحاولة': 'Retry',
+  'رفع ملف': 'Upload file',
+  'ارفع أي ملف بأي حجم': 'Upload any file, any size',
+  'بيترفع…': 'Uploading…',
+  'اترفع الملف': 'File uploaded',
+  'إلغاء الرفع': 'Cancel upload',
+  'اتلغى الرفع': 'Upload cancelled',
+  'تسجيل صوتي': 'Voice dictation',
+  'وقف التسجيل': 'Stop recording',
+  'بيسمع… اتكلم، وبعدين وقّف ودوس إرسال بنفسك':
+      'Listening… speak, then stop and press Send yourself',
+  'المايك/التعرف على الكلام مش متاح أو الإذن مرفوض. فعّل إذن المايك والتعرف على الكلام من إعدادات الجهاز وحاول تاني':
+      'Microphone/speech recognition is unavailable or permission was denied. Enable microphone and speech recognition permission in device settings and try again',
+  'حصل خطأ في التعرف على الكلام، حاول تاني':
+      'Speech recognition hit an error, please try again',
+  'المفتاح محفوظ — لسه ما اتختبرش': 'Key saved — not tested yet',
+  'آخر اختبار': 'Last test',
+  'اتضاف بنجاح، وبيختبر الاتصال دلوقتي…':
+      'Added successfully, testing the connection now…',
+  'نتيجة اختبار الاتصال': 'Connection test result',
+  'الإنشاء نجح ومش هيتكرر، ودي نتيجة الاختبار:':
+      'Creation succeeded and will not be duplicated. Test result:',
+  'متصل — الاختبار نجح': 'Connected — test passed',
+  'بيختبر الاتصال…': 'Testing connection…',
+  'الاختبار ما نجحش': 'The test did not pass',
+  'تمام، كمّل': 'OK, continue',
+  'لو النفق وقع وقت الإنشاء، دوس إضافة تاني بنفس البيانات — هنستخدم نفس مفتاح منع التكرار فمش هيتعمل مرتين':
+      'If the tunnel dropped during creation, press Add again with the same data — we reuse the same idempotency key so it will not be created twice',
+  'من غير اتصال — بنعرض آخر نسخة محفوظة وبنحاول نتصل تاني':
+      'Offline — showing the last saved copy and reconnecting',
+  'اتحفظ وبيتصل بالعنوان الجديد دلوقتي':
+      'Saved — connecting to the new address now',
 };
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -504,15 +548,20 @@ ThemeData appTheme(Brightness brightness) {
   );
 }
 
-/// لوجو مرسوم بالكود: فقاعتين شات (برتقالي + أخضر مزرق) ونقط
+/// لوجو التطبيق الداخلي: assets/logo.png شفاف، من غير الحتة البيضاء
+/// أو إطار أو قصّ أبيض حوالينه، في الليلي والنهاري.
 class AiTeamLogo extends StatelessWidget {
   final double size;
   const AiTeamLogo({super.key, this.size = 64});
   @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.24),
-        child: Image.asset('assets/icon.png',
-            width: size, height: size, fit: BoxFit.cover),
+  Widget build(BuildContext context) => Image.asset(
+        'assets/logo.png',
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+        errorBuilder: (_, __, ___) => Icon(Icons.forum_outlined,
+            size: size * 0.8, color: kOrange),
       );
 }
 
@@ -555,6 +604,54 @@ bool get isMobilePlatform =>
 const kDefaultServerPort = 8790;
 const kMobileServerExample = 'http://192.168.1.10:8790';
 const kDesktopServerDefault = 'http://localhost:8790';
+
+/// الافتراضي الواضح القابل للتعديل لما العنوان فاضي: الديسكتوب على نفس
+/// الجهاز localhost، والموبايل مثال IP على نفس الشبكة (يغيّره المستخدم
+/// لـIP كمبيوتره أو للعنوان المنشور/النفق). العنوان اختياري ومش بيمنع
+/// الاتصال أبدًا، وأي عنوان منشور (https/نفق) مقبول زي ما هو.
+String get defaultServerUrl =>
+    isMobilePlatform ? kMobileServerExample : kDesktopServerDefault;
+
+String effectiveServerUrl(String input) {
+  final normalized = normalizeServerUrl(input);
+  return normalized.isEmpty ? defaultServerUrl : normalized;
+}
+
+/// عناوين النفق loca.lt محتاجة الهيدر ده عشان ما ترجعش صفحة تذكير/502
+bool isTunnelUrl(String url) {
+  final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+  return host == 'loca.lt' || host.endsWith('.loca.lt');
+}
+
+Map<String, String> tunnelHeadersFor(String url) =>
+    isTunnelUrl(url) ? const {'bypass-tunnel-reminder': 'true'} : const {};
+
+int lastGatewayStatus = 502;
+
+bool isGatewayStatus(int status) =>
+    status == 502 || status == 503 || status == 504;
+
+/// رسالة واضحة لخطأ النفق/البوابة بدل رسالة عامة
+String gatewayMessage(int status) =>
+    '${t('النفق/البوابة رجّع خطأ والسيرفر نفسه مش واصل دلوقتي. جرّب تاني بعد شوية، أو استخدم عنوان localhost على نفس الجهاز أو العنوان المنشور الصحيح من الإعدادات')} ($status)';
+
+/// معرّف فريد للعميل: client_id للرسائل وIdempotency-Key للإنشاء،
+/// عشان إعادة المحاولة بعد 502 ما تكررش الرسالة/الـAI.
+String newClientId() {
+  final r = Random.secure();
+  final hex = List.generate(
+      4, (_) => r.nextInt(0x100000000).toRadixString(16).padLeft(8, '0')).join();
+  return '${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}-$hex';
+}
+
+String formatBytes(num bytes) {
+  if (bytes < 1024) return '${bytes.round()} B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+}
 
 bool _isLocalOrPrivateHost(String host) {
   final h = host.toLowerCase();
@@ -618,29 +715,51 @@ bool isValidServerUrl(String url) {
 String serverUnreachableMessage() => t(
     'مش قادر أوصل للسيرفر. راجع: عنوان الـIP صح؟ السيرفر شغال على الكمبيوتر؟ الموبايل والكمبيوتر على نفس شبكة الواي فاي؟');
 
-enum ServerCheck { ok, unreachable, unconfirmed, invalid, localhostOnMobile }
+enum ServerCheck {
+  ok,
+  unreachable,
+  unconfirmed,
+  invalid,
+  localhostOnMobile,
+  gateway
+}
 
 /// فحص اتصال قبل الدخول عن طريق /api/health من غير ما نحتاج تسجيل دخول.
-/// unconfirmed معناها العنوان رد بس مش متأكد إنه سيرفرنا (بنكمّل الدخول
-/// وساعتها الخطأ الحقيقي هيظهر)، وunreachable معناها مفيش وصول خالص.
+/// العنوان الفاضي بيستخدم الافتراضي الواضح، وأي عنوان منشور/نفق مقبول
+/// (مع bypass-tunnel-reminder لعناوين loca.lt) وإعادة محاولة عند 502.
+/// unconfirmed معناها العنوان رد بس مش متأكد إنه سيرفرنا، وgateway معناها
+/// النفق/البوابة رد 502/503/504 والسيرفر نفسه مش واصل.
 Future<ServerCheck> checkServer(String rawAddress) async {
-  final url = normalizeServerUrl(rawAddress);
-  if (url.isEmpty || !isValidServerUrl(url)) return ServerCheck.invalid;
-  if (isMobilePlatform && isLocalhostUrl(url)) {
-    return ServerCheck.localhostOnMobile;
+  final url = effectiveServerUrl(rawAddress);
+  if (!isValidServerUrl(url)) return ServerCheck.invalid;
+  for (var attempt = 0; attempt < 2; attempt++) {
+    try {
+      final r = await http
+          .get(Uri.parse('$url/api/health'), headers: tunnelHeadersFor(url))
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode == 200) return ServerCheck.ok;
+      if (isGatewayStatus(r.statusCode)) {
+        lastGatewayStatus = r.statusCode;
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          continue;
+        }
+        return ServerCheck.gateway;
+      }
+      return ServerCheck.unconfirmed;
+    } catch (_) {
+      if (attempt == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        continue;
+      }
+      return ServerCheck.unreachable;
+    }
   }
-  try {
-    final r = await http
-        .get(Uri.parse('$url/api/health'))
-        .timeout(const Duration(seconds: 8));
-    return r.statusCode == 200 ? ServerCheck.ok : ServerCheck.unconfirmed;
-  } catch (_) {
-    return ServerCheck.unreachable;
-  }
+  return ServerCheck.unreachable;
 }
 
 /// خطأ API برسالة مفهومة وكود حالة (لو السيرفر رد) عشان نفرّق بين
-/// "بيانات دخول غلط" و"السيرفر مش واصل"
+/// "بيانات دخول غلط" و"السيرفر مش واصل" و"النفق رجّع 502"
 class ApiException implements Exception {
   final String message;
   final int? status;
@@ -649,32 +768,29 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// عميل الـAPI: عنوان السيرفر والتوكن محفوظين على الجهاز
+/// عميل الـAPI: عنوان السيرفر والتوكن محفوظين على الجهاز.
+/// إعادة محاولة آمنة عند 502/503/504 لطلبات GET وللإنشاء اللي معاه
+/// Idempotency-Key/client_id، فالتكرار ما يعملش نسخة تانية.
 class Api {
-  // الديسكتوب: السيرفر على نفس الجهاز. الموبايل: فاضي لحد ما المستخدم
-  // يكتب IP الكمبيوتر، عشان localhost على الموبايل غلط ومضلّل.
-  String baseUrl = isMobilePlatform ? '' : kDesktopServerDefault;
+  String baseUrl = defaultServerUrl;
   String? token;
   Map<String, dynamic>? user;
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    final saved = p.getString('baseUrl');
-    if (saved != null && saved.trim().isNotEmpty) {
-      final normalized = normalizeServerUrl(saved);
-      // عنوان localhost قديم محفوظ على موبايل = الافتراضي الغلط، نفضّيه
-      // عشان خانة العنوان تطلب IP الكمبيوتر بوضوح بدل ما تفشل بصمت.
-      baseUrl =
-          (isMobilePlatform && isLocalhostUrl(normalized)) ? '' : normalized;
-    }
+    // فاضي = الافتراضي الواضح القابل للتعديل، وأي عنوان محفوظ (IP أو
+    // منشور/نفق أو حتى localhost على موبايل باختيار المستخدم) يفضل زي ما هو.
+    baseUrl = effectiveServerUrl(p.getString('baseUrl') ?? '');
     token = p.getString('token');
   }
 
   /// حفظ عنوان السيرفر بس، من غير ما نلمس التوكن
   Future<void> saveBaseUrl() async {
-    baseUrl = normalizeServerUrl(baseUrl);
+    final before = baseUrl;
+    baseUrl = effectiveServerUrl(baseUrl);
     final p = await SharedPreferences.getInstance();
     await p.setString('baseUrl', baseUrl);
+    if (before != baseUrl) serverEpochNotifier.value++;
   }
 
   Future<void> save() async {
@@ -687,63 +803,320 @@ class Api {
     }
   }
 
-  Map<String, String> get _h => {
-        'content-type': 'application/json',
+  Map<String, String> _headers({bool json = true, String? idempotencyKey}) => {
+        if (json) 'content-type': 'application/json',
         if (token != null) 'Authorization': 'Bearer $token',
+        if (idempotencyKey != null) 'Idempotency-Key': idempotencyKey,
+        ...tunnelHeadersFor(baseUrl),
       };
 
-  Future<dynamic> _call(Future<http.Response> Function() send) async {
-    if (!isValidServerUrl(baseUrl) ||
-        (isMobilePlatform && isLocalhostUrl(baseUrl))) {
+  Future<dynamic> _call(
+    Future<http.Response> Function() send, {
+    bool retryable = false,
+    int attempts = 3,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    baseUrl = effectiveServerUrl(baseUrl);
+    if (!isValidServerUrl(baseUrl)) {
       throw ApiException(serverUnreachableMessage());
     }
-    http.Response r;
-    try {
-      r = await send().timeout(const Duration(seconds: 30));
-    } catch (_) {
-      // أي فشل شبكة (ClientException/SocketException/timeout) بيتحول
-      // لرسالة مفهومة، عمره ما يظهر خام للمستخدم.
-      throw ApiException(serverUnreachableMessage());
+    final maxAttempts = retryable ? attempts : 1;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      http.Response r;
+      try {
+        r = await send().timeout(timeout);
+      } catch (_) {
+        // فشل شبكة: إعادة واحدة بس للطلبات الآمنة، وبعدين رسالة مفهومة
+        if (retryable && attempt == 1 && maxAttempts > 1) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          continue;
+        }
+        throw ApiException(serverUnreachableMessage());
+      }
+      dynamic data;
+      try {
+        data = r.body.isEmpty ? null : jsonDecode(r.body);
+      } catch (_) {
+        data = null;
+      }
+      if (r.statusCode >= 400) {
+        if (isGatewayStatus(r.statusCode) && attempt < maxAttempts) {
+          await Future<void>.delayed(Duration(milliseconds: 700 * attempt));
+          continue;
+        }
+        throw ApiException(friendlyApiError(r.statusCode, data), r.statusCode);
+      }
+      return data;
     }
-    dynamic data;
-    try {
-      data = r.body.isEmpty ? null : jsonDecode(r.body);
-    } catch (_) {
-      data = null;
-    }
-    if (r.statusCode >= 400) {
-      throw ApiException(friendlyApiError(r.statusCode, data), r.statusCode);
-    }
-    return data;
+    throw ApiException(serverUnreachableMessage());
   }
 
-  Future<dynamic> get(String path) =>
-      _call(() => http.get(Uri.parse('$baseUrl$path'), headers: _h));
-  Future<dynamic> post(String path, Map<String, dynamic> body) =>
-      _call(() => http.post(Uri.parse('$baseUrl$path'),
-          headers: _h, body: jsonEncode(body)));
-  Future<dynamic> patch(String path, Map<String, dynamic> body) =>
-      _call(() => http.patch(Uri.parse('$baseUrl$path'),
-          headers: _h, body: jsonEncode(body)));
-  Future<dynamic> put(String path, Map<String, dynamic> body) =>
-      _call(() => http.put(Uri.parse('$baseUrl$path'),
-          headers: _h, body: jsonEncode(body)));
-  Future<dynamic> delete(String path) =>
-      _call(() => http.delete(Uri.parse('$baseUrl$path'), headers: _h));
+  Future<dynamic> get(String path, {bool retryable = true}) => _call(
+      () => http.get(Uri.parse('$baseUrl$path'), headers: _headers()),
+      retryable: retryable);
+  Future<dynamic> post(String path, Map<String, dynamic> body,
+          {bool retryable = false,
+          String? idempotencyKey,
+          Duration timeout = const Duration(seconds: 30)}) =>
+      _call(
+          () => http.post(Uri.parse('$baseUrl$path'),
+              headers: _headers(idempotencyKey: idempotencyKey),
+              body: jsonEncode(body)),
+          retryable: retryable,
+          timeout: timeout);
+  Future<dynamic> patch(String path, Map<String, dynamic> body,
+          {bool retryable = false}) =>
+      _call(
+          () => http.patch(Uri.parse('$baseUrl$path'),
+              headers: _headers(), body: jsonEncode(body)),
+          retryable: retryable);
+  Future<dynamic> put(String path, Map<String, dynamic> body,
+          {bool retryable = false}) =>
+      _call(
+          () => http.put(Uri.parse('$baseUrl$path'),
+              headers: _headers(), body: jsonEncode(body)),
+          retryable: retryable);
+  Future<dynamic> delete(String path, {bool retryable = false}) => _call(
+      () => http.delete(Uri.parse('$baseUrl$path'), headers: _headers()),
+      retryable: retryable);
 
-  /// تنزيل خام (ملفات) بنفس التوكن، من غير مكتبات إضافية
-  Future<http.Response> rawGetUrl(String url) =>
-      http.get(Uri.parse(url), headers: _h);
+  /// تنزيل خام (ملفات) بنفس التوكن وهيدر النفق
+  Future<http.Response> rawGetUrl(String url) => http.get(Uri.parse(url),
+      headers: {..._headers(json: false), ...tunnelHeadersFor(url)});
+
+  /// رفع ملف خام بأي حجم: POST /api/files/raw?conversation_id=&name=
+  /// جسم octet-stream بيتبعت stream من الملف نفسه (مش بيتحمل في الذاكرة)
+  /// مع تقدم حقيقي بالبايتات اللي اتبعتت فعلًا.
+  Future<dynamic> uploadRaw({
+    required int conversationId,
+    required PlatformFile file,
+    void Function(int sent, int? total)? onProgress,
+    http.Client? client,
+  }) async {
+    baseUrl = effectiveServerUrl(baseUrl);
+    final total = file.lengthSync() ?? await file.length();
+    final uri = Uri.parse('$baseUrl/api/files/raw'
+        '?conversation_id=$conversationId'
+        '&name=${Uri.encodeQueryComponent(file.name)}');
+    final req = http.StreamedRequest('POST', uri)
+      ..headers.addAll({
+        'content-type': 'application/octet-stream',
+        if (token != null) 'Authorization': 'Bearer $token',
+        ...tunnelHeadersFor(baseUrl),
+      });
+    if (total != null) req.contentLength = total;
+    Stream<List<int>> counted() async* {
+      var sent = 0;
+      await for (final chunk in file.readAsByteStream()) {
+        sent += chunk.length;
+        onProgress?.call(sent, total);
+        yield chunk;
+      }
+    }
+
+    unawaited(() async {
+      try {
+        await req.sink.addStream(counted());
+        await req.sink.close();
+      } catch (e) {
+        req.sink.addError(e);
+      }
+    }());
+    final ownClient = client == null;
+    final c = client ?? http.Client();
+    try {
+      final streamed = await c.send(req);
+      final r = await http.Response.fromStream(streamed)
+          .timeout(const Duration(minutes: 3));
+      dynamic data;
+      try {
+        data = r.body.isEmpty ? null : jsonDecode(r.body);
+      } catch (_) {
+        data = null;
+      }
+      if (r.statusCode >= 400) {
+        throw ApiException(friendlyApiError(r.statusCode, data), r.statusCode);
+      }
+      onProgress?.call(total ?? 0, total);
+      return data;
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException(serverUnreachableMessage());
+    } finally {
+      if (ownClient) c.close();
+    }
+  }
 
   String absoluteUrl(String pathOrUrl) => pathOrUrl.startsWith('http')
       ? pathOrUrl
       : '$baseUrl${pathOrUrl.startsWith('/') ? '' : '/'}$pathOrUrl';
 
   String get wsUrl =>
-      '${baseUrl.replaceFirst('http', 'ws')}/ws?token=${Uri.encodeQueryComponent(token ?? '')}';
+      '${effectiveServerUrl(baseUrl).replaceFirst('http', 'ws')}/ws?token=${Uri.encodeQueryComponent(token ?? '')}';
 }
 
 final api = Api();
+
+/// كاش الشات على الجهاز (SharedPreferences) عشان الشات يفضل موجود بعد
+/// الخروج/قفل التطبيق ويرجع يتصل لوحده. من غير أي أسرار: قوائم بيضاء
+/// بس (لا مفاتيح ولا توكنات ولا أكواد دعوة ولا secret_id).
+class ChatCache {
+  static const _prefix = 'v7_cache_';
+  static const _draftPrefix = 'v7_draft_';
+
+  static Map<String, dynamic> _pick(Map<dynamic, dynamic> m, List<String> keys) =>
+      {for (final k in keys) if (m.containsKey(k)) k: m[k]};
+
+  static List<Map<String, dynamic>> _pickList(
+          List<dynamic> items, List<String> keys, int cap) =>
+      [
+        for (final it in items.take(cap))
+          if (it is Map) _pick(it, keys),
+      ];
+
+  static Future<void> saveHome({
+    required List<dynamic> conversations,
+    required List<dynamic> agents,
+    Map<String, dynamic>? user,
+  }) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(
+          '${_prefix}conversations',
+          jsonEncode(_pickList(
+              conversations,
+              ['id', 'title', 'template', 'agent_ids', 'unread_count'],
+              100)));
+      await p.setString(
+          '${_prefix}agents',
+          jsonEncode(_pickList(agents, [
+            'id',
+            'name',
+            'role',
+            'service',
+            'provider',
+            'type',
+            'model',
+            'visibility',
+            'enabled',
+            'status',
+            'health',
+            'connection_state',
+            'last_test_at',
+            'permission',
+          ], 200)));
+      if (user != null) {
+        await p.setString('${_prefix}user',
+            jsonEncode(_pick(user, ['id', 'name', 'email'])));
+      }
+    } catch (_) {}
+  }
+
+  static Future<(List<dynamic>, List<dynamic>, Map<String, dynamic>?)>
+      loadHome() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      List<dynamic> decodeList(String key) {
+        final raw = p.getString(key);
+        if (raw == null || raw.isEmpty) return [];
+        final v = jsonDecode(raw);
+        return v is List ? v : [];
+      }
+
+      Map<String, dynamic>? user;
+      final rawUser = p.getString('${_prefix}user');
+      if (rawUser != null && rawUser.isNotEmpty) {
+        final v = jsonDecode(rawUser);
+        if (v is Map) user = Map<String, dynamic>.from(v);
+      }
+      return (
+        decodeList('${_prefix}conversations'),
+        decodeList('${_prefix}agents'),
+        user
+      );
+    } catch (_) {
+      return (<dynamic>[], <dynamic>[], null);
+    }
+  }
+
+  static Future<void> saveMessages(int convId, List<dynamic> messages) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final tail =
+          messages.length > 200 ? messages.sublist(messages.length - 200) : messages;
+      await p.setString(
+          '${_prefix}messages_$convId',
+          jsonEncode(_pickList(tail, [
+            'id',
+            'conversation_id',
+            'sender_type',
+            'sender_name',
+            'agent_id',
+            'sender_id',
+            'text',
+            'created_at',
+            'client_id',
+            '_pending',
+            '_failed',
+            'file_id',
+            'file_name',
+          ], 200)));
+    } catch (_) {}
+  }
+
+  static Future<List<dynamic>> loadMessages(int convId) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString('${_prefix}messages_$convId');
+      if (raw == null || raw.isEmpty) return [];
+      final v = jsonDecode(raw);
+      return v is List ? v : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveUser(Map<String, dynamic>? user) async {
+    if (user == null) return;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(
+          '${_prefix}user', jsonEncode(_pick(user, ['id', 'name', 'email'])));
+    } catch (_) {}
+  }
+
+  static Future<void> saveDraft(int convId, String text) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (text.trim().isEmpty) {
+        await p.remove('$_draftPrefix$convId');
+      } else {
+        await p.setString('$_draftPrefix$convId', text);
+      }
+    } catch (_) {}
+  }
+
+  static Future<String> loadDraft(int convId) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      return p.getString('$_draftPrefix$convId') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static Future<void> clear() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      for (final key in p.getKeys().toList()) {
+        if (key.startsWith(_prefix) || key.startsWith(_draftPrefix)) {
+          await p.remove(key);
+        }
+      }
+    } catch (_) {}
+  }
+}
 
 void snack(BuildContext c, String msg) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(msg)));
@@ -812,6 +1185,7 @@ Future<void> copyText(BuildContext c, String value) async {
 
 /// رسالة خطأ مفهومة: بنفضل رسالة السيرفر الواضحة، وبنترجم الحالات المعروفة
 String friendlyApiError(int status, dynamic data) {
+  if (isGatewayStatus(status)) return gatewayMessage(status);
   final raw = data is Map
       ? '${data['error'] ?? data['message'] ?? data['detail'] ?? ''}'.trim()
       : '';
@@ -961,21 +1335,37 @@ class _BootPageState extends State<BootPage> {
   Future<void> _boot() async {
     await api.load();
     if (!mounted) return;
-    if (api.token != null && isValidServerUrl(api.baseUrl)) {
+    if (api.token != null) {
       try {
         final me = await api.get('/api/me');
         api.user = me['user'];
+        await ChatCache.saveHome(
+          conversations: me['conversations'] ?? [],
+          agents: me['agents'] ?? [],
+          user: api.user,
+        );
         if (!mounted) return;
         Navigator.pushReplacement(
             context, MaterialPageRoute(builder: (_) => const HomePage()));
         return;
       } catch (e) {
-        // نمسح التوكن بس لو السيرفر قال إنه مش صالح؛ لو السيرفر مش
-        // واصل دلوقتي (واي فاي مقطوع مثلًا) نسيبه عشان الدخول الجاي
-        // يرجع لنفس الحساب وبياناته من غير تسجيل دخول من الأول.
         if (e is ApiException && (e.status == 401 || e.status == 403)) {
           api.token = null;
+          api.user = null;
           await api.save();
+          await ChatCache.clear();
+        } else {
+          // السيرفر/النفق مش واصل دلوقتي: لو فيه شات محفوظ على الجهاز
+          // ندخل عليه زي ما هو ونعيد الاتصال في الخلفية، بدل ما نرمي
+          // المستخدم لصفحة الدخول ونضيّع الشات.
+          final (conversations, agents, user) = await ChatCache.loadHome();
+          if (user != null || conversations.isNotEmpty || agents.isNotEmpty) {
+            api.user = user;
+            if (!mounted) return;
+            Navigator.pushReplacement(
+                context, MaterialPageRoute(builder: (_) => const HomePage()));
+            return;
+          }
         }
       }
     }
@@ -1002,7 +1392,6 @@ Widget serverAddressField({
   required TextEditingController controller,
   VoidCallback? onChanged,
 }) {
-  final mobile = isMobilePlatform;
   return TextField(
     controller: controller,
     keyboardType: TextInputType.url,
@@ -1011,12 +1400,10 @@ Widget serverAddressField({
     textDirection: TextDirection.ltr,
     onChanged: (_) => onChanged?.call(),
     decoration: InputDecoration(
-      labelText:
-          mobile ? t('عنوان السيرفر (IP الكمبيوتر)') : t('عنوان السيرفر'),
-      hintText: mobile ? kMobileServerExample : kDesktopServerDefault,
-      helperText: mobile
-          ? t('حط IP الكمبيوتر اللي شغال عليه السيرفر، ولازم الموبايل والكمبيوتر يكونوا على نفس شبكة الواي فاي')
-          : t('على نفس الجهاز: http://localhost:8790 — على الموبايل حط IP الكمبيوتر'),
+      labelText: t('عنوان السيرفر'),
+      hintText: defaultServerUrl,
+      helperText: t(
+          'عنوان السيرفر اختياري: سيبه فاضي وهنستخدم الافتراضي اللي ظاهر، أو حط IP الكمبيوتر أو العنوان المنشور (النفق). على الموبايل localhost معناه الموبايل نفسه'),
       helperMaxLines: 3,
       prefixIcon: const Icon(Icons.dns_outlined),
     ),
@@ -1048,6 +1435,15 @@ Widget serverCheckStatus(ServerCheck? result) {
       Flexible(
           child: Text(t('الاتصال تمام، السيرفر واصل'),
               style: const TextStyle(color: Colors.green, fontSize: 13))),
+    ]);
+  }
+  if (result == ServerCheck.gateway) {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.cloud_off_outlined, size: 18, color: Color(0xFFC75146)),
+      const SizedBox(width: 6),
+      Flexible(
+          child: Text(gatewayMessage(lastGatewayStatus),
+              style: const TextStyle(color: Color(0xFFC75146), fontSize: 13))),
     ]);
   }
   if (result == ServerCheck.unconfirmed) {
@@ -1096,18 +1492,10 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  /// تطبيع + تحقق من العنوان قبل أي اتصال؛ بيرجع رسالة الخطأ أو null
+  /// العنوان اختياري: الفاضي بيبقى الافتراضي الواضح، وأي عنوان منشور/
+  /// نفق/IP مقبول. بنرفض الشكل الغلط بس.
   String? _validateServer() {
-    final normalized = normalizeServerUrl(server.text);
-    if (normalized.isEmpty) {
-      return isMobilePlatform
-          ? t('اكتب عنوان السيرفر الأول، مثال: http://192.168.1.10:8790')
-          : t('اكتب عنوان السيرفر الأول، مثال: http://localhost:8790');
-    }
-    if (isMobilePlatform && isLocalhostUrl(normalized)) {
-      return t(
-          'localhost مش هيشتغل على الموبايل، حط IP الكمبيوتر على نفس الواي فاي، مثال: http://192.168.1.10:8790');
-    }
+    final normalized = effectiveServerUrl(server.text);
     if (!isValidServerUrl(normalized)) {
       return t(
           'عنوان السيرفر شكله غلط، اكتبه زي المثال: http://192.168.1.10:8790');
@@ -1139,6 +1527,8 @@ class _LoginPageState extends State<LoginPage> {
       checkResult = result;
       if (result == ServerCheck.unreachable) {
         error = serverUnreachableMessage();
+      } else if (result == ServerCheck.gateway) {
+        error = gatewayMessage(lastGatewayStatus);
       }
     });
   }
@@ -1165,6 +1555,10 @@ class _LoginPageState extends State<LoginPage> {
         setState(() => error = serverUnreachableMessage());
         return;
       }
+      if (check == ServerCheck.gateway) {
+        setState(() => error = gatewayMessage(lastGatewayStatus));
+        return;
+      }
       final data =
           await api.post(register ? '/api/auth/register' : '/api/auth/login', {
         if (register) 'name': name.text.trim(),
@@ -1174,6 +1568,7 @@ class _LoginPageState extends State<LoginPage> {
       api.token = data['token'];
       api.user = data['user'];
       await api.save();
+      await ChatCache.saveUser(api.user);
       if (!mounted) return;
       Navigator.pushReplacement(
           context, MaterialPageRoute(builder: (_) => const HomePage()));
@@ -1278,7 +1673,7 @@ class _LoginPageState extends State<LoginPage> {
                                   style: const TextStyle(fontSize: 14)),
                               subtitle: Text(
                                   server.text.trim().isEmpty
-                                      ? kDesktopServerDefault
+                                      ? defaultServerUrl
                                       : server.text.trim(),
                                   style: const TextStyle(fontSize: 12)),
                               children: [
@@ -1375,44 +1770,107 @@ class _HomePageState extends State<HomePage> {
   List<dynamic> conversations = [];
   List<dynamic> agents = [];
   int notifUnread = 0;
+  bool offline = false;
   WebSocketChannel? channel;
+  StreamSubscription? _wsSub;
+  Timer? _wsTimer;
+  Timer? _loadTimer;
+  Completer<void>? _loadCompleter;
+  int _wsBackoffSeconds = 1;
   final _events = StreamController<Map<String, dynamic>>.broadcast();
 
   void _langChanged() {
     if (mounted) setState(() {});
   }
 
+  void _serverChanged() {
+    _wsBackoffSeconds = 1;
+    _connectWs();
+    load(immediate: true);
+  }
+
   @override
   void initState() {
     super.initState();
     langNotifier.addListener(_langChanged);
-    load();
+    serverEpochNotifier.addListener(_serverChanged);
+    _loadCacheThenNetwork();
     _connectWs();
   }
 
+  Future<void> _loadCacheThenNetwork() async {
+    final (cachedConversations, cachedAgents, cachedUser) =
+        await ChatCache.loadHome();
+    if (!mounted) return;
+    if (cachedConversations.isNotEmpty ||
+        cachedAgents.isNotEmpty ||
+        cachedUser != null) {
+      setState(() {
+        if (conversations.isEmpty) conversations = cachedConversations;
+        if (agents.isEmpty) agents = cachedAgents;
+        api.user ??= cachedUser;
+      });
+    }
+    await load(immediate: true);
+  }
+
   void _connectWs() {
+    _wsTimer?.cancel();
+    _wsSub?.cancel();
+    channel?.sink.close();
+    if (api.token == null) return;
     try {
       channel = WebSocketChannel.connect(Uri.parse(api.wsUrl));
-      channel!.stream.listen((raw) {
+      channel!.ready.then((_) {
+        _wsBackoffSeconds = 1;
+        if (mounted && offline) load(immediate: true);
+      }).catchError((_) {});
+      _wsSub = channel!.stream.listen((raw) {
         try {
           final e = jsonDecode(raw as String) as Map<String, dynamic>;
           _events.add(e);
           if (e['type'] == 'presence' ||
               e['type'] == 'message' ||
               e['type'] == 'notification') {
-            load();
+            load(); // مجمّعة/throttled، مش طلب لكل حدث
           }
         } catch (_) {}
-      }, onDone: () {
-        // إعادة اتصال بعد 5 ثواني
-        Future.delayed(const Duration(seconds: 5), () {
-          if (mounted && api.token != null) _connectWs();
-        });
-      }, onError: (_) {});
-    } catch (_) {}
+      }, onDone: _scheduleWsReconnect, onError: (_) => _scheduleWsReconnect());
+    } catch (_) {
+      _scheduleWsReconnect();
+    }
   }
 
-  Future<void> load() async {
+  void _scheduleWsReconnect() {
+    if (!mounted || api.token == null) return;
+    _wsTimer?.cancel();
+    final delay = _wsBackoffSeconds;
+    _wsBackoffSeconds = (_wsBackoffSeconds * 2).clamp(1, 30);
+    _wsTimer = Timer(Duration(seconds: delay), () {
+      if (mounted && api.token != null) _connectWs();
+    });
+  }
+
+  /// تحميل مجمّع: طلبات كتير ورا بعض (WS/أحداث) بتتلخص في طلب واحد
+  Future<void> load({bool immediate = false}) {
+    if (immediate) {
+      _loadTimer?.cancel();
+      _loadTimer = null;
+      final completer = _loadCompleter;
+      _loadCompleter = null;
+      return _loadNow().whenComplete(() => completer?.complete());
+    }
+    _loadCompleter ??= Completer<void>();
+    _loadTimer ??= Timer(const Duration(milliseconds: 450), () {
+      _loadTimer = null;
+      final completer = _loadCompleter;
+      _loadCompleter = null;
+      _loadNow().whenComplete(() => completer?.complete());
+    });
+    return _loadCompleter!.future;
+  }
+
+  Future<void> _loadNow() async {
     try {
       final me = await api.get('/api/me');
       if (!mounted) return;
@@ -1420,9 +1878,14 @@ class _HomePageState extends State<HomePage> {
         api.user = me['user'];
         conversations = me['conversations'] ?? [];
         agents = me['agents'] ?? [];
+        offline = false;
       });
-    } catch (_) {}
-    // عدّاد الإشعارات غير المقروءة (لو السيرفر لسه ما دعموش، يفضل صفر)
+      await ChatCache.saveHome(
+          conversations: conversations, agents: agents, user: api.user);
+    } catch (_) {
+      if (mounted) setState(() => offline = true);
+      return;
+    }
     try {
       final data = await api.get('/api/notifications');
       if (!mounted) return;
@@ -1434,6 +1897,10 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     langNotifier.removeListener(_langChanged);
+    serverEpochNotifier.removeListener(_serverChanged);
+    _wsTimer?.cancel();
+    _loadTimer?.cancel();
+    _wsSub?.cancel();
     channel?.sink.close();
     _events.close();
     super.dispose();
@@ -1447,6 +1914,7 @@ class _HomePageState extends State<HomePage> {
     api.token = null;
     api.user = null;
     await api.save();
+    await ChatCache.clear();
     if (!mounted) return;
     navigator
         .pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
@@ -1540,7 +2008,19 @@ class _HomePageState extends State<HomePage> {
             langButton()
           ],
         ),
-        body: sections[tab].$4,
+        body: Column(children: [
+          if (offline)
+            MaterialBanner(
+              content: Text(t(
+                  'من غير اتصال — بنعرض آخر نسخة محفوظة وبنحاول نتصل تاني')),
+              actions: [
+                TextButton(
+                    onPressed: () => load(immediate: true),
+                    child: Text(t('إعادة المحاولة'))),
+              ],
+            ),
+          Expanded(child: sections[tab].$4),
+        ]),
         bottomNavigationBar: NavigationBar(
           selectedIndex: tab,
           onDestinationSelected: (i) => setState(() => tab = i),
@@ -1685,6 +2165,16 @@ class _HomePageState extends State<HomePage> {
                 langButton(),
               ],
             ),
+            if (offline)
+              MaterialBanner(
+                content: Text(t(
+                    'من غير اتصال — بنعرض آخر نسخة محفوظة وبنحاول نتصل تاني')),
+                actions: [
+                  TextButton(
+                      onPressed: () => load(immediate: true),
+                      child: Text(t('إعادة المحاولة'))),
+                ],
+              ),
             Expanded(child: sections[tab].$4),
           ]),
         ),
@@ -1782,6 +2272,7 @@ class _ChatsPageState extends State<ChatsPage> {
               for (final a in widget.agents)
                 CheckboxListTile(
                   dense: true,
+                  secondary: agentAvatar(a as Map, radius: 16),
                   title: Text('${a['name']} — ${a['role'] ?? ''}'),
                   value: selected.contains(a['id']),
                   onChanged: (v) => setS(() => v == true
@@ -2015,21 +2506,53 @@ class _ChatsPageState extends State<ChatsPage> {
                         itemBuilder: (_, i) {
                           final cv = shown[i];
                           final unread = asInt(cv['unread_count']);
+                          final convAgents = [
+                            for (final a in widget.agents)
+                              if (a is Map &&
+                                  (cv['agent_ids'] as List? ?? [])
+                                      .map(asInt)
+                                      .contains(asInt(a['id'])))
+                                a,
+                          ];
                           return Card(
                             child: ListTile(
                               contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 16, vertical: 6),
-                              leading: CircleAvatar(
-                                backgroundColor: kTeal.withValues(alpha: 0.13),
-                                child: const Icon(Icons.forum_outlined,
-                                    color: kTeal),
-                              ),
+                              leading: convAgents.isEmpty
+                                  ? CircleAvatar(
+                                      backgroundColor:
+                                          kTeal.withValues(alpha: 0.13),
+                                      child: const Icon(Icons.forum_outlined,
+                                          color: kTeal),
+                                    )
+                                  : SizedBox(
+                                      width: 44 + (convAgents.length - 1).clamp(0, 2) * 16,
+                                      child: Stack(children: [
+                                        for (var j = 0;
+                                            j < convAgents.length && j < 3;
+                                            j++)
+                                          PositionedDirectional(
+                                            start: j * 16.0,
+                                            child: agentAvatar(convAgents[j],
+                                                radius: 17),
+                                          ),
+                                      ]),
+                                    ),
                               title: Text(cv['title'] ?? t('محادثة'),
                                   style: TextStyle(
                                       fontWeight: unread > 0
                                           ? FontWeight.bold
                                           : FontWeight.w600)),
-                              subtitle: Text(templateAr(cv['template'])),
+                              subtitle: Text([
+                                templateAr(cv['template']),
+                                if (convAgents.isNotEmpty)
+                                  convAgents
+                                      .take(3)
+                                      .map((a) => '${a['name'] ?? ''}')
+                                      .join(t('، ')),
+                              ].join(' • '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -2079,6 +2602,19 @@ class _ChatsPageState extends State<ChatsPage> {
   }
 }
 
+class _UploadTask {
+  final String name;
+  int sent = 0;
+  int? total;
+  bool done = false;
+  bool cancelled = false;
+  String? error;
+  final http.Client client = http.Client();
+  _UploadTask(this.name, this.total);
+  double? get fraction =>
+      total == null || total == 0 ? null : (sent / total!).clamp(0, 1);
+}
+
 class ChatPage extends StatefulWidget {
   final Map<String, dynamic> conversation;
   final List<dynamic> agents;
@@ -2098,9 +2634,28 @@ class _ChatPageState extends State<ChatPage> {
   final scroll = ScrollController();
   String typing = '';
   String streaming = '';
+  String streamingName = '';
   StreamSubscription? sub;
+  Timer? _deltaTimer;
+  Timer? _typingTimer;
+  Timer? _draftTimer;
+  Timer? _loadTimer;
+  Timer? _uploadUiTimer;
+  Completer<void>? _loadCompleter;
+  String? _mentionQuery;
+  bool _nearBottom = true;
+  bool _firstLoad = true;
+  final List<_UploadTask> _uploads = [];
 
-  int get convId => widget.conversation['id'];
+  // تسجيل صوتي -> نص في البوكس، والإرسال يدوي دايمًا
+  final _speech = stt.SpeechToText();
+  bool _listening = false;
+  bool _speechBusy = false;
+  String _speechBase = '';
+  String _speechLocaleLabel = '';
+  bool _ignoreSpeechResults = false;
+
+  int get convId => asInt(widget.conversation['id']);
 
   void _langChanged() {
     if (mounted) setState(() {});
@@ -2110,33 +2665,190 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     langNotifier.addListener(_langChanged);
-    load();
-    _markRead();
-    sub = widget.events.listen((e) {
-      if (e['conversation_id'] != convId) return;
-      if (e['type'] == 'message') {
-        _markRead();
-        setState(() {
-          typing = '';
-          streaming = '';
-        });
-        load();
-      } else if (e['type'] == 'typing') {
-        setState(() => typing = '${e['agent_name']} ${t('بيكتب…')}');
-      } else if (e['type'] == 'delta') {
-        setState(() => streaming += e['text'] ?? '');
-        _toBottom();
-      }
+    input.addListener(_onInputChanged);
+    scroll.addListener(() {
+      if (!scroll.hasClients) return;
+      _nearBottom =
+          scroll.position.maxScrollExtent - scroll.position.pixels < 160;
     });
+    _restore();
+    sub = widget.events.listen(_onEvent);
   }
 
-  Future<void> load() async {
+  /// الشات يرجع زي ما كان: مسودة + رسائل محفوظة فورًا، وبعدين تحديث
+  /// من السيرفر وإعادة إرسال اللي ما وصلش (بنفس client_id فمش هيتكرر)
+  Future<void> _restore() async {
+    final draft = await ChatCache.loadDraft(convId);
+    final cached = await ChatCache.loadMessages(convId);
+    if (!mounted) return;
+    setState(() {
+      if (draft.isNotEmpty && input.text.isEmpty) input.text = draft;
+      if (messages.isEmpty) messages = cached;
+    });
+    _toBottom();
+    await load(immediate: true);
+    _markRead();
+    if (!mounted) return;
+    for (final m in messages.toList()) {
+      if (m is Map && (m['_pending'] == true || m['_failed'] == true)) {
+        unawaited(_deliver(Map<dynamic, dynamic>.from(m), fromRestore: true));
+      }
+    }
+  }
+
+  void _onInputChanged() {
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 350),
+        () => ChatCache.saveDraft(convId, input.text));
+    final q = _computeMentionQuery();
+    if (q != _mentionQuery) {
+      _mentionQuery = q;
+      if (mounted) setState(() {});
+    }
+  }
+
+  String? _computeMentionQuery() {
+    final text = input.text;
+    final i = text.lastIndexOf('@');
+    if (i < 0 || text.substring(i).contains(' ')) return null;
+    return text.substring(i + 1);
+  }
+
+  void _onEvent(Map<String, dynamic> e) {
+    if (asInt(e['conversation_id']) != convId) return;
+    switch (e['type']) {
+      case 'message':
+        _markRead();
+        final payload = e['message'];
+        if (payload is Map && '${payload['text'] ?? ''}'.isNotEmpty) {
+          // الرسالة جت مع الحدث: نضيفها فورًا من غير طلب كامل
+          _insertMessage(Map<dynamic, dynamic>.from(payload));
+          if (mounted) {
+            setState(() {
+              typing = '';
+              streaming = '';
+              streamingName = '';
+            });
+          }
+        } else {
+          if (mounted) {
+            setState(() {
+              typing = '';
+              streaming = '';
+              streamingName = '';
+            });
+          }
+          load();
+        }
+        break;
+      case 'typing':
+        final label = '${e['agent_name'] ?? ''} ${t('بيكتب…')}';
+        if (label != typing && mounted) setState(() => typing = label);
+        _typingTimer?.cancel();
+        _typingTimer = Timer(const Duration(seconds: 7), () {
+          if (mounted) setState(() => typing = '');
+        });
+        break;
+      case 'delta':
+        streaming += '${e['text'] ?? ''}';
+        final name = '${e['agent_name'] ?? e['sender_name'] ?? ''}';
+        if (name.isNotEmpty) streamingName = name;
+        // throttle: مش إعادة بناء لكل delta
+        _deltaTimer ??= Timer(const Duration(milliseconds: 80), () {
+          _deltaTimer = null;
+          if (mounted) {
+            setState(() {});
+            if (_nearBottom) _toBottom();
+          }
+        });
+        break;
+    }
+  }
+
+  String _messageKey(Map<dynamic, dynamic> m) {
+    if (m['id'] != null) return 'id:${m['id']}';
+    if (m['client_id'] != null) return 'client:${m['client_id']}';
+    return 'text:${m['sender_name']}|${m['text']}|${m['created_at']}';
+  }
+
+  void _insertMessage(Map<dynamic, dynamic> incoming) {
+    final key = _messageKey(incoming);
+    final clientKey =
+        incoming['client_id'] != null ? 'client:${incoming['client_id']}' : null;
+    var replaced = false;
+    final next = <dynamic>[];
+    for (final m in messages) {
+      if (m is Map &&
+          (_messageKey(m) == key ||
+              (clientKey != null && _messageKey(m) == clientKey) ||
+              (incoming['id'] != null && m['id'] == incoming['id']))) {
+        if (!replaced) {
+          next.add({...m, ...incoming, '_pending': false, '_failed': false});
+          replaced = true;
+        }
+        continue; // dedupe
+      }
+      next.add(m);
+    }
+    if (!replaced) next.add(incoming);
+    if (!mounted) return;
+    setState(() => messages = next);
+    ChatCache.saveMessages(convId, messages);
+    if (_nearBottom) _toBottom();
+  }
+
+  Future<void> load({bool immediate = false}) {
+    if (immediate) {
+      _loadTimer?.cancel();
+      _loadTimer = null;
+      final completer = _loadCompleter;
+      _loadCompleter = null;
+      return _loadNow().whenComplete(() => completer?.complete());
+    }
+    _loadCompleter ??= Completer<void>();
+    _loadTimer ??= Timer(const Duration(milliseconds: 400), () {
+      _loadTimer = null;
+      final completer = _loadCompleter;
+      _loadCompleter = null;
+      _loadNow().whenComplete(() => completer?.complete());
+    });
+    return _loadCompleter!.future;
+  }
+
+  Future<void> _loadNow() async {
     try {
       final data = await api.get('/api/conversations/$convId/messages');
       if (!mounted) return;
-      setState(() => messages = data);
-      _toBottom();
-    } catch (_) {}
+      final server = asList(data, ['messages']);
+      final seen = <String>{};
+      final merged = <dynamic>[];
+      for (final m in server) {
+        if (m is! Map) continue;
+        final key = _messageKey(m);
+        final clientKey =
+            m['client_id'] != null ? 'client:${m['client_id']}' : null;
+        if (seen.contains(key) ||
+            (clientKey != null && seen.contains(clientKey))) {
+          continue;
+        }
+        seen.add(key);
+        if (clientKey != null) seen.add(clientKey);
+        merged.add(m);
+      }
+      // اللي لسه بيتبعت/ما اتبعتش يفضل ظاهر لحد ما يوصل فعلًا
+      for (final m in messages) {
+        if (m is Map && (m['_pending'] == true || m['_failed'] == true)) {
+          final key = _messageKey(m);
+          if (!seen.contains(key)) merged.add(m);
+        }
+      }
+      setState(() => messages = merged);
+      await ChatCache.saveMessages(convId, messages);
+      if (_firstLoad || _nearBottom) _toBottom();
+      _firstLoad = false;
+    } catch (_) {
+      // من غير اتصال: الشات المحفوظ يفضل ظاهر زي ما هو
+    }
   }
 
   void _toBottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2145,16 +2857,85 @@ class _ChatPageState extends State<ChatPage> {
         }
       });
 
+  /// إرسال متفائل: الرسالة تظهر فورًا، وبعدين توصل في الخلفية.
+  /// لو فشلت بتفضل ظاهرة بعلامة "ما اتبعتش" وزر إعادة محاولة.
   Future<void> send() async {
+    if (_listening) {
+      _ignoreSpeechResults = true;
+      try {
+        await _speech.cancel();
+      } catch (_) {}
+      if (mounted) setState(() => _listening = false);
+    }
     final text = input.text.trim();
     if (text.isEmpty) return;
+    final msg = <dynamic, dynamic>{
+      'client_id': newClientId(),
+      'conversation_id': convId,
+      'sender_type': 'user',
+      'sender_name': '${api.user?['name'] ?? ''}',
+      'text': text,
+      'created_at': DateTime.now().toIso8601String(),
+      '_pending': true,
+    };
     input.clear();
-    try {
-      await api.post('/api/conversations/$convId/messages', {'text': text});
-      load();
-    } catch (e) {
-      if (mounted) snack(context, errText(e));
+    ChatCache.saveDraft(convId, '');
+    setState(() => messages = [...messages, msg]);
+    ChatCache.saveMessages(convId, messages);
+    _nearBottom = true;
+    _toBottom();
+    unawaited(_deliver(msg));
+  }
+
+  Future<void> _deliver(Map<dynamic, dynamic> msg,
+      {bool fromRestore = false}) async {
+    // نشتغل على نفس النسخة اللي في القائمة
+    Map<dynamic, dynamic>? target;
+    for (final m in messages) {
+      if (m is Map && m['client_id'] == msg['client_id']) target = m;
     }
+    target ??= msg;
+    target['_pending'] = true;
+    target['_failed'] = false;
+    if (mounted) setState(() {});
+    try {
+      final data = await api.post(
+        '/api/conversations/$convId/messages',
+        {'text': '${target['text']}', 'client_id': target['client_id']},
+        retryable: true, // نفس client_id، فإعادة 502 مش هتكرر الرسالة
+        timeout: const Duration(seconds: 20),
+      );
+      target['_pending'] = false;
+      target['_failed'] = false;
+      final returned = data is Map
+          ? (data['message'] is Map ? data['message'] as Map : data)
+          : null;
+      if (returned != null && returned['id'] != null) {
+        target['id'] = returned['id'];
+        if (returned['created_at'] != null) {
+          target['created_at'] = returned['created_at'];
+        }
+      }
+      if (mounted) setState(() {});
+      await ChatCache.saveMessages(convId, messages);
+      load(); // رد الـAI لو الـWS واقع
+    } catch (e) {
+      target['_pending'] = false;
+      target['_failed'] = true;
+      if (mounted) {
+        setState(() {});
+        if (!fromRestore) snack(context, errText(e));
+      }
+      await ChatCache.saveMessages(convId, messages);
+    }
+  }
+
+  void _deleteLocalMessage(Map<dynamic, dynamic> msg) {
+    setState(() => messages = [
+          for (final m in messages)
+            if (!(m is Map && m['client_id'] == msg['client_id'])) m,
+        ]);
+    ChatCache.saveMessages(convId, messages);
   }
 
   Future<void> _markRead() async {
@@ -2170,11 +2951,166 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         typing = '';
         streaming = '';
+        streamingName = '';
       });
       snack(context, t('اتوقف الرد'));
     } catch (e) {
       if (mounted) snack(context, errText(e));
     }
+  }
+
+  // ---------- رفع ملفات بأي حجم مع تقدم ----------
+  Future<void> _pickAndUpload() async {
+    List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles();
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
+      return;
+    }
+    for (final file in files) {
+      await _uploadOne(file);
+    }
+    if (files.isNotEmpty) load(immediate: true);
+  }
+
+  Future<void> _uploadOne(PlatformFile file) async {
+    final task = _UploadTask(file.name, file.lengthSync());
+    if (mounted) setState(() => _uploads.add(task));
+    try {
+      await api.uploadRaw(
+        conversationId: convId,
+        file: file,
+        client: task.client,
+        onProgress: (sent, total) {
+          task.sent = sent;
+          task.total = total;
+          _uploadUiTimer ??= Timer(const Duration(milliseconds: 120), () {
+            _uploadUiTimer = null;
+            if (mounted) setState(() {});
+          });
+        },
+      );
+      task.done = true;
+      task.sent = task.total ?? task.sent;
+      if (mounted) snack(context, '${t('اترفع الملف')}: ${file.name}');
+    } catch (e) {
+      task.error = task.cancelled ? t('اتلغى الرفع') : errText(e);
+      if (mounted && !task.cancelled) snack(context, task.error!);
+    } finally {
+      task.client.close();
+      if (mounted) setState(() {});
+      Future<void>.delayed(const Duration(seconds: 5), () {
+        if (mounted && task.done) setState(() => _uploads.remove(task));
+      });
+    }
+  }
+
+  // ---------- تسجيل صوتي: كلام -> نص في البوكس، وقف ثم Send يدوي ----------
+  Future<String> _pickSpeechLocale() async {
+    List<stt.LocaleName> locales = [];
+    try {
+      locales = await _speech.locales();
+    } catch (_) {}
+    // لغة كيبورد الجهاز مش مكشوفة للتطبيقات؛ أقرب حاجة موثوقة هي لغة
+    // الجهاز الحالية، وبعدها لغة التطبيق. عربي -> ar_EG، إنجليزي -> en_US.
+    final device = WidgetsBinding.instance.platformDispatcher.locale;
+    final wantArabic =
+        device.languageCode == 'ar' || langNotifier.value == 'ar';
+    final preferred =
+        wantArabic ? const ['ar_EG', 'ar-EG'] : const ['en_US', 'en-US'];
+    for (final pref in preferred) {
+      for (final l in locales) {
+        if (l.localeId == pref) {
+          _speechLocaleLabel = l.name;
+          return l.localeId;
+        }
+      }
+    }
+    final lang = wantArabic ? 'ar' : 'en';
+    for (final l in locales) {
+      if (l.localeId.toLowerCase().startsWith(lang)) {
+        _speechLocaleLabel = l.name;
+        return l.localeId;
+      }
+    }
+    _speechLocaleLabel = wantArabic ? 'العربية (مصر)' : 'English (US)';
+    return wantArabic ? 'ar_EG' : 'en_US';
+  }
+
+  Future<void> _toggleSpeech() async {
+    if (_listening) {
+      await _stopSpeech();
+      return;
+    }
+    if (_speechBusy) return;
+    setState(() => _speechBusy = true);
+    try {
+      final available = await _speech.initialize(
+        onError: (error) {
+          if (!mounted) return;
+          setState(() => _listening = false);
+          if (error.permanent) {
+            snack(context, t('حصل خطأ في التعرف على الكلام، حاول تاني'));
+          }
+        },
+        onStatus: (status) {
+          if ((status == 'done' || status == 'notListening') && mounted) {
+            setState(() => _listening = false);
+          }
+        },
+      );
+      if (!available) {
+        if (mounted) {
+          snack(
+              context,
+              t('المايك/التعرف على الكلام مش متاح أو الإذن مرفوض. فعّل إذن المايك والتعرف على الكلام من إعدادات الجهاز وحاول تاني'));
+        }
+        return;
+      }
+      final localeId = await _pickSpeechLocale();
+      _ignoreSpeechResults = false;
+      final existing = input.text.trim();
+      _speechBase = existing.isEmpty ? '' : '$existing ';
+      await _speech.listen(
+        onResult: (result) {
+          if (_ignoreSpeechResults) return;
+          final words = result.recognizedWords.trim();
+          if (words.isEmpty || !mounted) return;
+          final text = '$_speechBase$words';
+          input.value = TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+          setState(() {});
+        },
+        listenOptions: stt.SpeechListenOptions(
+          partialResults: true, // interim بيظهر في البوكس على طول
+          localeId: localeId,
+          listenMode: stt.ListenMode.dictation,
+          cancelOnError: true,
+          pauseFor: const Duration(seconds: 6),
+          listenFor: const Duration(minutes: 3),
+        ),
+      );
+      if (mounted) setState(() => _listening = true);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _listening = false);
+        snack(
+            context,
+            t('المايك/التعرف على الكلام مش متاح أو الإذن مرفوض. فعّل إذن المايك والتعرف على الكلام من إعدادات الجهاز وحاول تاني'));
+      }
+    } finally {
+      if (mounted) setState(() => _speechBusy = false);
+    }
+  }
+
+  Future<void> _stopSpeech() async {
+    try {
+      await _speech.stop(); // النتيجة النهائية بتتكتب في البوكس، من غير إرسال
+    } catch (_) {}
+    if (mounted) setState(() => _listening = false);
   }
 
   String roleLabel(String? r) => switch (r) {
@@ -2708,6 +3644,14 @@ class _ChatPageState extends State<ChatPage> {
                   ),
           ),
           actions: [
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(c);
+                _pickAndUpload();
+              },
+              icon: const Icon(Icons.upload_file_outlined),
+              label: Text(t('رفع ملف')),
+            ),
             FilledButton(
                 onPressed: () => Navigator.pop(c), child: Text(t('تمام'))),
           ],
@@ -2793,25 +3737,67 @@ class _ChatPageState extends State<ChatPage> {
   void dispose() {
     langNotifier.removeListener(_langChanged);
     sub?.cancel();
+    _deltaTimer?.cancel();
+    _typingTimer?.cancel();
+    _draftTimer?.cancel();
+    _loadTimer?.cancel();
+    _uploadUiTimer?.cancel();
+    ChatCache.saveDraft(convId, input.text);
+    if (_listening) _speech.cancel();
+    input.dispose();
+    scroll.dispose();
     super.dispose();
+  }
+
+  Map<dynamic, dynamic>? _agentForMessage(Map<dynamic, dynamic> m) {
+    for (final a in widget.agents) {
+      if (a is Map &&
+          (a['id'] == m['agent_id'] ||
+              a['id'] == m['sender_id'] ||
+              a['name'] == m['sender_name'])) {
+        return a;
+      }
+    }
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final mentionQuery = () {
-      final text = input.text;
-      final i = text.lastIndexOf('@');
-      if (i < 0 || text.substring(i).contains(' ')) return null;
-      return text.substring(i + 1);
-    }();
+    final mentionQuery = _mentionQuery;
     final suggestions = mentionQuery == null
         ? <dynamic>[]
         : widget.agents
-            .where((a) => (a['name'] as String).contains(mentionQuery))
+            .where((a) => '${a['name']}'.contains(mentionQuery))
             .toList();
+    final convAgents = [
+      for (final a in widget.agents)
+        if (a is Map &&
+            (widget.conversation['agent_ids'] as List? ?? [])
+                .map(asInt)
+                .contains(asInt(a['id'])))
+          a,
+    ];
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.conversation['title'] ?? t('محادثة')),
+        title: Row(children: [
+          if (convAgents.isNotEmpty) ...[
+            SizedBox(
+              width: 34 + (convAgents.length - 1).clamp(0, 2) * 14,
+              child: Stack(children: [
+                for (var j = 0; j < convAgents.length && j < 3; j++)
+                  PositionedDirectional(
+                    start: j * 14.0,
+                    child: agentAvatar(convAgents[j], radius: 15),
+                  ),
+              ]),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Text(widget.conversation['title'] ?? t('محادثة'),
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ]),
         actions: [
           IconButton(
               tooltip: t('مشاركة المحادثة'),
@@ -2843,25 +3829,32 @@ class _ChatPageState extends State<ChatPage> {
             itemCount: messages.length + (streaming.isNotEmpty ? 1 : 0),
             itemBuilder: (_, i) {
               if (i == messages.length) {
-                return _bubble(context, t('بيرد دلوقتي…'), streaming, false);
+                return _bubble(
+                  context,
+                  streamingName.isEmpty ? t('بيرد دلوقتي…') : streamingName,
+                  streaming,
+                  false,
+                  agent: streamingName.isEmpty
+                      ? null
+                      : _agentForMessage({'sender_name': streamingName}),
+                );
               }
-              final m = messages[i];
+              final m = messages[i] as Map<dynamic, dynamic>;
               final mine = m['sender_type'] == 'user';
-              Map<dynamic, dynamic>? senderAgent;
-              for (final a in widget.agents) {
-                if (a is Map &&
-                    (a['id'] == m['agent_id'] ||
-                        a['id'] == m['sender_id'] ||
-                        a['name'] == m['sender_name'])) {
-                  senderAgent = a;
-                  break;
-                }
-              }
               return _bubble(
-                  context, m['sender_name'] ?? '', m['text'] ?? '', mine,
-                  system: m['sender_type'] == 'system',
-                  agent: senderAgent,
-                  time: firstText(m, ['created_at', 'time']));
+                context,
+                '${m['sender_name'] ?? ''}',
+                '${m['text'] ?? ''}',
+                mine,
+                system: m['sender_type'] == 'system',
+                agent: mine ? null : _agentForMessage(m),
+                time: firstText(m, ['created_at', 'time']),
+                pending: m['_pending'] == true,
+                failed: m['_failed'] == true,
+                fileName: firstText(m, ['file_name', 'attachment_name']),
+                onRetry: () => _deliver(m),
+                onDeleteLocal: () => _deleteLocalMessage(m),
+              );
             },
           ),
         ),
@@ -2884,6 +3877,102 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
           ),
+        if (_uploads.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: Column(children: [
+              for (final task in _uploads)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                    child: Row(children: [
+                      Icon(
+                          task.done
+                              ? Icons.check_circle_outline
+                              : task.error != null
+                                  ? Icons.error_outline
+                                  : Icons.upload_file_outlined,
+                          color: task.done
+                              ? Colors.green
+                              : task.error != null
+                                  ? const Color(0xFFC75146)
+                                  : kOrange),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(task.name,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            const SizedBox(height: 4),
+                            LinearProgressIndicator(
+                                value: task.done ? 1 : task.fraction),
+                            const SizedBox(height: 3),
+                            Text(
+                              task.error ??
+                                  (task.done
+                                      ? t('اترفع الملف')
+                                      : '${t('بيترفع…')} ${formatBytes(task.sent)}'
+                                          '${task.total != null ? ' / ${formatBytes(task.total!)}' : ''}'
+                                          '${task.fraction != null ? ' • ${(task.fraction! * 100).round()}%' : ''}'),
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: task.error != null
+                                      ? const Color(0xFFC75146)
+                                      : null),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!task.done && task.error == null)
+                        IconButton(
+                          tooltip: t('إلغاء الرفع'),
+                          icon: const Icon(Icons.close),
+                          onPressed: () {
+                            task.cancelled = true;
+                            task.client.close();
+                          },
+                        )
+                      else
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () =>
+                              setState(() => _uploads.remove(task)),
+                        ),
+                    ]),
+                  ),
+                ),
+            ]),
+          ),
+        if (_listening)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFC75146).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                    color: const Color(0xFFC75146).withValues(alpha: 0.4)),
+              ),
+              child: Row(children: [
+                const Icon(Icons.mic, color: Color(0xFFC75146), size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                      '${t('بيسمع… اتكلم، وبعدين وقّف ودوس إرسال بنفسك')}'
+                      '${_speechLocaleLabel.isEmpty ? '' : ' • $_speechLocaleLabel'}',
+                      style: const TextStyle(fontSize: 13)),
+                ),
+                TextButton.icon(
+                  onPressed: _stopSpeech,
+                  icon: const Icon(Icons.stop, size: 16),
+                  label: Text(t('وقف التسجيل')),
+                ),
+              ]),
+            ),
+          ),
         if (suggestions.isNotEmpty)
           SizedBox(
             height: 44,
@@ -2894,6 +3983,7 @@ class _ChatPageState extends State<ChatPage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: ActionChip(
+                      avatar: agentAvatar(a as Map, radius: 11),
                       label: Text('@${a['name']}'),
                       onPressed: () {
                         final text = input.text;
@@ -2910,8 +4000,24 @@ class _ChatPageState extends State<ChatPage> {
           ),
         SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+            padding: const EdgeInsets.fromLTRB(8, 6, 12, 12),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              IconButton(
+                tooltip: '${t('رفع ملف')} — ${t('ارفع أي ملف بأي حجم')}',
+                icon: const Icon(Icons.attach_file),
+                onPressed: _pickAndUpload,
+              ),
+              IconButton(
+                tooltip: _listening ? t('وقف التسجيل') : t('تسجيل صوتي'),
+                icon: _speechBusy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : Icon(_listening ? Icons.stop_circle : Icons.mic_none,
+                        color: _listening ? const Color(0xFFC75146) : null),
+                onPressed: _speechBusy ? null : _toggleSpeech,
+              ),
               Expanded(
                 child: Focus(
                   onKeyEvent: (node, event) {
@@ -2920,7 +4026,6 @@ class _ChatPageState extends State<ChatPage> {
                             event.logicalKey ==
                                 LogicalKeyboardKey.numpadEnter)) {
                       if (HardwareKeyboard.instance.isShiftPressed) {
-                        // Shift+Enter: سطر جديد
                         final sel = input.selection;
                         final text = input.text;
                         final start = sel.start < 0 ? text.length : sel.start;
@@ -2939,27 +4044,28 @@ class _ChatPageState extends State<ChatPage> {
                     return KeyEventResult.ignored;
                   },
                   child: TextField(
-                  controller: input,
-                  minLines: 1,
-                  maxLines: 5,
-                  textInputAction: TextInputAction.newline,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: t('اكتب رسالة… @ لمنشن AI — Enter للإرسال، Shift+Enter لسطر جديد'),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(26)),
-                    enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(26),
-                        borderSide: BorderSide(
-                            color:
-                                Theme.of(context).colorScheme.outlineVariant)),
-                    focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(26),
-                        borderSide:
-                            const BorderSide(color: kOrange, width: 1.6)),
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 18, vertical: 14),
-                  ),
+                    controller: input,
+                    minLines: 1,
+                    maxLines: 5,
+                    textInputAction: TextInputAction.newline,
+                    decoration: InputDecoration(
+                      hintText: t(
+                          'اكتب رسالة… @ لمنشن AI — Enter للإرسال، Shift+Enter لسطر جديد'),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(26)),
+                      enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(26),
+                          borderSide: BorderSide(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .outlineVariant)),
+                      focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(26),
+                          borderSide:
+                              const BorderSide(color: kOrange, width: 1.6)),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 14),
+                    ),
                   ),
                 ),
               ),
@@ -2969,11 +4075,7 @@ class _ChatPageState extends State<ChatPage> {
                     const BoxDecoration(color: kOrange, shape: BoxShape.circle),
                 child: IconButton(
                   tooltip: t('إرسال'),
-                  icon: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.send
-                          : Icons.send,
-                      color: Colors.white),
+                  icon: const Icon(Icons.send, color: Colors.white),
                   onPressed: send,
                 ),
               ),
@@ -2985,7 +4087,14 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _bubble(BuildContext context, String name, String text, bool mine,
-      {bool system = false, Map<dynamic, dynamic>? agent, String time = ''}) {
+      {bool system = false,
+      Map<dynamic, dynamic>? agent,
+      String time = '',
+      bool pending = false,
+      bool failed = false,
+      String fileName = '',
+      VoidCallback? onRetry,
+      VoidCallback? onDeleteLocal}) {
     final cs = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final width = MediaQuery.of(context).size.width;
@@ -3003,13 +4112,20 @@ class _ChatPageState extends State<ChatPage> {
         ),
       );
     }
+    final timeLabel = time.length > 16 && (time.contains('T') || time.contains(' '))
+        ? time.substring(11, 16)
+        : time;
     final bubble = Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       constraints:
           BoxConstraints(maxWidth: width * (width > 860 ? 0.62 : 0.78)),
       decoration: BoxDecoration(
         color: mine ? kOrange : (dark ? const Color(0xFF211B15) : Colors.white),
-        border: mine ? null : Border.all(color: cs.outlineVariant),
+        border: failed
+            ? Border.all(color: const Color(0xFFC75146), width: 1.4)
+            : mine
+                ? null
+                : Border.all(color: cs.outlineVariant),
         borderRadius: BorderRadiusDirectional.only(
           topStart: const Radius.circular(20),
           topEnd: const Radius.circular(20),
@@ -3030,20 +4146,77 @@ class _ChatPageState extends State<ChatPage> {
                   fontWeight: FontWeight.bold, fontSize: 12.5, color: kTeal)),
           const SizedBox(height: 3),
         ],
-        SelectableText(text,
-            style: TextStyle(
-                fontSize: 15,
-                height: 1.45,
-                color: mine ? Colors.white : cs.onSurface)),
-        if (time.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(time.length > 16 ? time.substring(11, 16) : time,
-              style: TextStyle(
-                  fontSize: 10.5,
-                  color: mine
-                      ? Colors.white.withValues(alpha: 0.75)
-                      : cs.onSurfaceVariant)),
+        if (fileName.isNotEmpty) ...[
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.insert_drive_file_outlined,
+                size: 16, color: mine ? Colors.white : kTeal),
+            const SizedBox(width: 6),
+            Flexible(
+                child: Text(fileName,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: mine ? Colors.white : cs.onSurface))),
+          ]),
+          if (text.isNotEmpty) const SizedBox(height: 4),
         ],
+        if (text.isNotEmpty)
+          SelectableText(text,
+              style: TextStyle(
+                  fontSize: 15,
+                  height: 1.45,
+                  color: mine ? Colors.white : cs.onSurface)),
+        const SizedBox(height: 4),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          if (timeLabel.isNotEmpty)
+            Text(timeLabel,
+                style: TextStyle(
+                    fontSize: 10.5,
+                    color: mine
+                        ? Colors.white.withValues(alpha: 0.75)
+                        : cs.onSurfaceVariant)),
+          if (pending) ...[
+            const SizedBox(width: 6),
+            Icon(Icons.schedule,
+                size: 12,
+                color: mine
+                    ? Colors.white.withValues(alpha: 0.85)
+                    : cs.onSurfaceVariant),
+            const SizedBox(width: 3),
+            Text(t('بيتبعت…'),
+                style: TextStyle(
+                    fontSize: 10.5,
+                    color: mine
+                        ? Colors.white.withValues(alpha: 0.85)
+                        : cs.onSurfaceVariant)),
+          ],
+          if (failed) ...[
+            const SizedBox(width: 6),
+            const Icon(Icons.error_outline,
+                size: 13, color: Color(0xFFC75146)),
+            const SizedBox(width: 3),
+            Text(t('ما اتبعتش'),
+                style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFFC75146))),
+            TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh, size: 14),
+              label: Text(t('إعادة المحاولة')),
+              style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor:
+                      mine ? Colors.white : const Color(0xFFC75146)),
+            ),
+            IconButton(
+              tooltip: t('حذف'),
+              icon: Icon(Icons.delete_outline,
+                  size: 16, color: mine ? Colors.white : null),
+              visualDensity: VisualDensity.compact,
+              onPressed: onDeleteLocal,
+            ),
+          ],
+        ]),
       ]),
     );
     return Padding(
@@ -3056,14 +4229,7 @@ class _ChatPageState extends State<ChatPage> {
           if (!mine) ...[
             agent != null
                 ? agentAvatar(agent, radius: 16)
-                : CircleAvatar(
-                    radius: 16,
-                    backgroundColor: kTeal.withValues(alpha: 0.14),
-                    child: Text(name.isEmpty ? '?' : name[0].toUpperCase(),
-                        style: const TextStyle(
-                            color: kTeal,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12))),
+                : agentAvatar({'name': name}, radius: 16),
             const SizedBox(width: 8),
           ],
           Flexible(child: bubble),
@@ -3256,13 +4422,6 @@ class AiService {
       this.id, this.name, this.mode, this.category, this.aliases, this.color);
   String get displayName => t(name);
   String get provider => id == 'chatgpt' ? 'openai' : id;
-  String get letter {
-    final parts = displayName.split(' ').where((p) => p.isNotEmpty).toList();
-    if (parts.isEmpty) return '?';
-    if (parts.length == 1) return parts[0][0].toUpperCase();
-    return (parts[0][0] + parts[1][0]).toUpperCase();
-  }
-
   String get modeLabel => switch (mode) {
         'api' => t('مفتاح API'),
         'bridge' => t('رسالة ربط'),
@@ -3381,6 +4540,114 @@ const _brandColors = <String, Color>{
   'demo': Color(0xFF0E7C86),
   'custom_api': Color(0xFFE86A17),
   'bridge': Color(0xFF2E9E5B),
+  'instinct': Color(0xFF111827),
+  'manus': Color(0xFF1F2937),
+  'openclaw': Color(0xFFE5484D),
+  'cohere': Color(0xFFFF7759),
+  'together': Color(0xFF0F6FFF),
+  'fireworks': Color(0xFF5019C5),
+  'replicate': Color(0xFF111111),
+  'cerebras': Color(0xFFF15A29),
+  'sambanova': Color(0xFFEE7623),
+  'siliconflow': Color(0xFF6C5CE7),
+  'novita': Color(0xFF7C3AED),
+  'hyperbolic': Color(0xFF0EA5A4),
+  'ai21': Color(0xFFE63E6D),
+  'reka': Color(0xFF2563EB),
+  'writer': Color(0xFF111111),
+  'azure_openai': Color(0xFF0078D4),
+  'bedrock': Color(0xFFFF9900),
+  'watsonx': Color(0xFF0F62FE),
+  'cloudflare_workers_ai': Color(0xFFF6821F),
+  'nvidia_nim': Color(0xFF76B900),
+  'glm': Color(0xFF3859FF),
+  'minimax': Color(0xFFE73562),
+  'yi': Color(0xFF003425),
+  'doubao': Color(0xFF4E6EF2),
+  'hunyuan': Color(0xFF0052D9),
+  'ernie': Color(0xFF2932E1),
+  'spark': Color(0xFF1D6FEB),
+  'stepfun': Color(0xFF111111),
+  'baichuan': Color(0xFFFF6A00),
+  'sensenova': Color(0xFF00A3FF),
+  'internlm': Color(0xFF2F54EB),
+  'skywork': Color(0xFF6D28D9),
+  'aleph_alpha': Color(0xFF111111),
+  'voyage': Color(0xFF0F766E),
+  'jina': Color(0xFF009999),
+  'baseten': Color(0xFF22C55E),
+  'modal': Color(0xFF7FEE64),
+  'fal': Color(0xFF111111),
+  'poe': Color(0xFF5D5CDE),
+  'character_ai': Color(0xFF111111),
+  'pi': Color(0xFF111111),
+  'openhands': Color(0xFFF59E0B),
+  'devin': Color(0xFF111111),
+  'windsurf': Color(0xFF09B6A2),
+  'continue': Color(0xFF111111),
+  'aider': Color(0xFF14B8A6),
+  'cline': Color(0xFF111111),
+  'roo_code': Color(0xFF7C3AED),
+  'trae': Color(0xFF00B578),
+  'kiro': Color(0xFF9046FF),
+  'antigravity': Color(0xFF4285F4),
+  'hermes': Color(0xFFB7791F),
+  'opencode': Color(0xFF111111),
+  'lovable': Color(0xFFFF5C8A),
+  'bolt': Color(0xFFF59E0B),
+  'v0': Color(0xFF111111),
+  'jules': Color(0xFF4285F4),
+  'cody': Color(0xFFFF5543),
+  'tabnine': Color(0xFF111111),
+  'amazon_q': Color(0xFFFF9900),
+  'browser_use': Color(0xFF111111),
+  'crewai': Color(0xFFFF5A50),
+  'autogen': Color(0xFF0078D4),
+  'langgraph': Color(0xFF1C3C3C),
+  'letta': Color(0xFF111111),
+  'stability': Color(0xFFA855F7),
+  'runway': Color(0xFF111111),
+  'elevenlabs': Color(0xFF111111),
+  'deepgram': Color(0xFF00B37E),
+  'assemblyai': Color(0xFF2545D3),
+  'midjourney': Color(0xFF111111),
+  'ideogram': Color(0xFF111111),
+  'leonardo': Color(0xFFB24BF3),
+  'black_forest': Color(0xFF1F5130),
+  'luma': Color(0xFF111111),
+  'pika': Color(0xFFFF5C8A),
+  'kling': Color(0xFF111111),
+  'hailuo': Color(0xFFE73562),
+  'heygen': Color(0xFF7559FF),
+  'synthesia': Color(0xFF4B32C3),
+  'suno': Color(0xFF111111),
+  'udio': Color(0xFFFF6B35),
+  'cartesia': Color(0xFF111111),
+  'playht': Color(0xFF6D28D9),
+  'murf': Color(0xFF2563EB),
+  'descript': Color(0xFF2B6CB0),
+  'genspark': Color(0xFF111111),
+  'lindy': Color(0xFF6C47FF),
+  'dify': Color(0xFF0033FF),
+  'flowise': Color(0xFFE5484D),
+  'botpress': Color(0xFF1E1E1E),
+  'voiceflow': Color(0xFF5D5FEF),
+  'landbot': Color(0xFF00A3FF),
+  'manychat': Color(0xFF0084FF),
+  'fin': Color(0xFF111111),
+  'ada': Color(0xFFFF6B9D),
+  'sierra': Color(0xFF111111),
+  'decagon': Color(0xFFFF4D00),
+  'relevance_ai': Color(0xFF6D28D9),
+  'stack_ai': Color(0xFF111111),
+  'wordware': Color(0xFF111111),
+  'agentgpt': Color(0xFF111111),
+  'lm_studio': Color(0xFF4A90D9),
+  'jan': Color(0xFF111111),
+  'llama_cpp': Color(0xFF333333),
+  'vllm': Color(0xFF30A2FF),
+  'localai': Color(0xFF0E7C86),
+  'gpt4all': Color(0xFF111111),
 };
 
 IconData serviceIcon(AiService s) => switch (s.id) {
@@ -3429,7 +4696,72 @@ const Map<String,String> kServiceLogoPaths = {
   'zapier_agents': 'M4.157 0A4.151 4.151 0 0 0 0 4.161v15.678A4.151 4.151 0 0 0 4.157 24h15.682A4.152 4.152 0 0 0 24 19.839V4.161A4.152 4.152 0 0 0 19.839 0H4.157Zm10.61 8.761h.03a.577.577 0 0 1 .23.038.585.585 0 0 1 .201.124.63.63 0 0 1 .162.431.612.612 0 0 1-.162.435.58.58 0 0 1-.201.128.58.58 0 0 1-.23.042.529.529 0 0 1-.235-.042.585.585 0 0 1-.332-.328.559.559 0 0 1-.038-.235.613.613 0 0 1 .17-.431.59.59 0 0 1 .405-.162Zm2.853 1.572c.03.004.061.004.095.004.325-.011.646.064.937.219.238.144.431.355.552.609.128.279.189.582.185.888v.193a2 2 0 0 1 0 .219h-2.498c.003.227.075.45.204.642a.78.78 0 0 0 .646.265.714.714 0 0 0 .484-.136.642.642 0 0 0 .23-.318l.915.257a1.398 1.398 0 0 1-.28.537c-.14.159-.321.284-.521.355a2.234 2.234 0 0 1-.836.136 1.923 1.923 0 0 1-1.001-.245 1.618 1.618 0 0 1-.665-.703 2.221 2.221 0 0 1-.227-1.036 1.95 1.95 0 0 1 .48-1.398 1.9 1.9 0 0 1 1.3-.488Zm-9.607.023c.162.004.325.026.48.079.207.065.4.174.563.314.26.302.393.692.366 1.088v2.276H8.53l-.109-.711h-.065c-.064.163-.155.31-.272.439a1.122 1.122 0 0 1-.374.264 1.023 1.023 0 0 1-.453.083 1.334 1.334 0 0 1-.866-.264.965.965 0 0 1-.329-.801.993.993 0 0 1 .076-.431 1.02 1.02 0 0 1 .242-.363 1.478 1.478 0 0 1 1.043-.303h.952v-.181a.696.696 0 0 0-.136-.454.553.553 0 0 0-.438-.154.695.695 0 0 0-.378.086.48.48 0 0 0-.193.254l-.99-.144a1.26 1.26 0 0 1 .257-.563c.14-.174.321-.302.533-.378.261-.091.54-.136.82-.129.053-.003.106-.007.163-.007Zm4.384.007c.174 0 .347.038.506.114.182.083.34.211.458.374.257.423.377.911.351 1.406a2.53 2.53 0 0 1-.355 1.448 1.148 1.148 0 0 1-1.009.517c-.204 0-.401-.045-.582-.136a1.052 1.052 0 0 1-.48-.457 1.298 1.298 0 0 1-.114-.234h-.045l.004 1.784h-1.059v-4.713h.904l.117.805h.057c.068-.208.177-.401.328-.56a1.129 1.129 0 0 1 .843-.344h.076v-.004Zm7.559.084h.903l.113.805h.053a1.37 1.37 0 0 1 .235-.484.813.813 0 0 1 .313-.242.82.82 0 0 1 .39-.076h.234v1.051h-.401a.662.662 0 0 0-.313.008.623.623 0 0 0-.272.155.663.663 0 0 0-.174.26.683.683 0 0 0-.027.314v1.875h-1.054v-3.666Zm-17.515.003h3.262v.896L3.73 13.104l.034.113h1.973l.042.9H2.4v-.9l1.931-1.754-.045-.117H2.441v-.896Zm11.815 0h1.055v3.659h-1.055V10.45Zm3.443.684.019.016a.69.69 0 0 0-.351.045.756.756 0 0 0-.287.204c-.11.155-.174.336-.189.522h1.545c-.034-.526-.257-.787-.74-.787h.003Zm-5.718.163c-.026 0-.057 0-.083.004a.78.78 0 0 0-.31.053.746.746 0 0 0-.257.189 1.016 1.016 0 0 0-.204.695v.064c-.015.257.057.507.204.711a.634.634 0 0 0 .253.196.638.638 0 0 0 .314.061.644.644 0 0 0 .578-.265c.14-.223.204-.48.189-.74a1.216 1.216 0 0 0-.181-.711.677.677 0 0 0-.503-.257Zm-4.509 1.266a.464.464 0 0 0-.268.102.373.373 0 0 0-.114.276c0 .053.008.106.027.155a.375.375 0 0 0 .087.132.576.576 0 0 0 .397.11v.004a.863.863 0 0 0 .563-.182.573.573 0 0 0 .211-.457v-.14h-.903Z',
   'make': 'M13.38 3.498c-.27 0-.511.19-.566.465L9.85 18.986a.578.578 0 0 0 .453.678l4.095.826a.58.58 0 0 0 .682-.455l2.963-15.021a.578.578 0 0 0-.453-.678l-4.096-.826a.589.589 0 0 0-.113-.012zm-5.876.098a.576.576 0 0 0-.516.318L.062 17.697a.575.575 0 0 0 .256.774l3.733 1.877a.578.578 0 0 0 .775-.258l6.926-13.781a.577.577 0 0 0-.256-.776L7.762 3.658a.571.571 0 0 0-.258-.062zm11.74.115a.576.576 0 0 0-.576.576v15.426c0 .318.258.578.576.578h4.178a.58.58 0 0 0 .578-.578V4.287a.578.578 0 0 0-.578-.576Z',
   'langchain': 'M13.796 0a6.93 6.93 0 0 0-4.91 2.019L5.451 5.455l3.273 3.27 3.432-3.432a2.284 2.284 0 0 1 3.277 0 2.28 2.28 0 0 1 0 3.275L12 12.001l3.273 3.273 3.433-3.435c2.692-2.692 2.692-7.127 0-9.82A6.92 6.92 0 0 0 13.796 0m-5.07 8.728-3.433 3.434c-2.692 2.693-2.692 7.126 0 9.819A6.92 6.92 0 0 0 10.203 24a6.93 6.93 0 0 0 4.911-2.02l3.432-3.432-3.271-3.272-3.433 3.433a2.284 2.284 0 0 1-3.277 0 2.28 2.28 0 0 1 0-3.276L12 12z',
+  'muse': 'M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z',
+  'instinct': 'M13 2L4.5 13.5H11L9.5 22 19 10h-6.5z',
+  'copilot': 'M12 3a9 9 0 1 0 9 9h-4.2a4.8 4.8 0 1 1-4.8-4.8z',
+  'openclaw': 'M6.5 2.5C5.4 8.6 6.2 14.8 9.5 21 5.2 16.8 3.4 9.6 6.5 2.5zM12.5 1.8c-1.1 6.8-.2 13.8 3.2 20.4-4.5-4.6-6.4-12.6-3.2-20.4zM18.5 2.5C17.4 8.6 18.2 14.8 21.5 21c-4.3-4.2-6.1-11.4-3-18.5z',
+  'custom_api': 'M15.5 3a6.5 6.5 0 1 0 3.4 11.7L21.5 17v-4h-4v-4h-3.2A6.5 6.5 0 0 0 15.5 3z',
+  'bridge': 'M10.6 13.4a4 4 0 0 0 5.7 0l3-3a4 4 0 1 0-5.7-5.7l-1.5 1.5 1.4 1.4 1.5-1.5a2 2 0 1 1 2.9 2.9l-3 3a2 2 0 0 1-2.9 0zM13.4 10.6a4 4 0 0 0-5.7 0l-3 3a4 4 0 1 0 5.7 5.7l1.5-1.5-1.4-1.4-1.5 1.5a2 2 0 1 1-2.9-2.9l3-3a2 2 0 0 1 2.9 0z',
+  'demo': 'M10 2.5h4V5h-1v4.6l5.2 9.2A2.2 2.2 0 0 1 16.3 22H7.7a2.2 2.2 0 0 1-1.9-3.2L11 9.6V5h-1z',
+  'cohere': 'M12.5 3a9 9 0 1 0 8.5 12h-4.6a4.4 4.4 0 1 1-3.9-7.4z',
+  'replicate': 'M12 2.8l9.2 5L12 12.8 2.8 7.8zM3.6 12.4l8.4 4.6 8.4-4.6 1.8 1.8L12 19.8 1.8 14.2zM3.6 17.2l8.4 4.6 8.4-4.6 1.8 1.8L12 24.6 1.8 19z',
+  'azure_openai': 'M13.8 2.8L22 21h-4.8l-2.1-4.4H9.4L7.4 21H2.8l7.7-18.2zM12.3 8.4l-1.7 5h3.3z',
+  'bedrock': 'M3.2 14.6c4.9 4.2 12.8 4.2 17.6-.6l-1.9-1.1 4.1-1.2-1.1 4.2-1.2-2c-5 5.1-13 5.2-17.5.7zM15.8 3.5l1.2 3.4 3.4 1.2-3.4 1.2-1.2 3.4-1.2-3.4-3.4-1.2 3.4-1.2z',
+  'watsonx': 'M4 3.5h16v2.4H4zM4 7.8h16v2.4H4zM4 12.1h16v2.4H4zM4 16.4h16v2.4H4zM4 20.7h10v1.8H4z',
+  'cloudflare_workers_ai': 'M7.2 19a4.8 4.8 0 0 1-.7-9.5A6.4 6.4 0 0 1 18.9 11 4 4 0 0 1 18 19z',
+  'pi': 'M3.5 4.5h17v3.2h-3.2v11.8h-3.6V7.7h-3.4v11.8H6.7V7.7H3.5z',
+  'windsurf': 'M2.2 15.8C6 7.6 10.2 7.4 12.4 12.2c1.7 3.8 5.2 4.6 9.4-2.4-1.8 8.2-6.8 11.4-11.2 8.4-3.4-2.3-6.2-.6-8.4-2.4z',
+  'kiro': 'M12 2.8a7.2 7.2 0 0 1 7.2 7.2v9.2l-3.6-2.6-3.6 2.6-3.6-2.6L4.8 19.2V10A7.2 7.2 0 0 1 12 2.8z',
+  'lovable': 'M12 21.2S3.6 15.6 3.6 9.6A4.6 4.6 0 0 1 12 6.4a4.6 4.6 0 0 1 8.4 3.2c0 6-8.4 11.6-8.4 11.6z',
+  'bolt': 'M13.2 1.8L4.2 14h5.9l-1.1 8.2L18.4 10h-6z',
+  'stability': 'M12 2.5a9.5 9.5 0 1 0 9.5 9.5h-4.2a5.3 5.3 0 1 1-5.3-5.3z',
+  'elevenlabs': 'M7 3h3.2v18H7zM13.8 3H17v18h-3.2z',
+  'deepgram': 'M3.5 10h2.4v4H3.5zM7.8 7h2.4v10H7.8zM12.1 4h2.4v16h-2.4zM16.4 8h2.4v8h-2.4zM20.7 10.8h1.8v2.4h-1.8z',
+  'assemblyai': 'M4 9h2.6v6H4zM8.4 6h2.6v12H8.4zM12.8 3.5h2.6v17h-2.6zM17.2 7.5h2.6v9h-2.6z',
+  'midjourney': 'M13.2 2.8L19.6 15h-6.4zM10.8 5.6L5.2 15h5.6zM3.5 17.8h17l-2.2 3.4H5.7z',
+  'black_forest': 'M12 1.8l5.2 7h-3.1l4.3 6.2H5.6l4.3-6.2H6.8zM10.9 15h2.2v7.2h-2.2z',
+  'cartesia': 'M4.5 11h2.2v2H4.5zM8.2 8h2.2v8H8.2zM11.9 5h2.2v14h-2.2zM15.6 8.8h2.2v6.4h-2.2zM19.3 11h2.2v2h-2.2z',
+  'playht': 'M6 4.5v15l13-7.5zM3 8h2v8H3z',
+  'genspark': 'M12 1.8l2.4 8 8 2.2-8 2.2-2.4 8-2.4-8-8-2.2 8-2.2z',
+  'botpress': 'M10.8 1.8h2.4v3h-2.4zM6 6.5h12A3.5 3.5 0 0 1 21.5 10v6A3.5 3.5 0 0 1 18 19.5H6A3.5 3.5 0 0 1 2.5 16v-6A3.5 3.5 0 0 1 6 6.5zM8 21h8v1.8H8z',
+  'manychat': 'M5.5 3h13A3.5 3.5 0 0 1 22 6.5v7A3.5 3.5 0 0 1 18.5 17H11l-6.2 4.6V17A3.5 3.5 0 0 1 2 13.5v-7A3.5 3.5 0 0 1 5.5 3z',
+  'landbot': 'M5.5 3h13A3.5 3.5 0 0 1 22 6.5v7A3.5 3.5 0 0 1 18.5 17H11l-6.2 4.6V17A3.5 3.5 0 0 1 2 13.5v-7A3.5 3.5 0 0 1 5.5 3z',
+  'voiceflow': 'M4 10.5h2.4v3H4zM8 7h2.4v10H8zM12 4h2.4v16H12zM16 8.5h2.4v7H16zM20 11h1.8v2H20z',
+  'hermes': 'M2.8 19.2c6.2-.8 12.6-5.6 18.4-15.4-.8 8.6-5.8 14.8-14.2 16.8l3.8-5.2c-2.8 2-5.6 3.2-8 3.8z',
+  'langgraph': 'M13.796 0a6.93 6.93 0 0 0-4.91 2.019L5.451 5.455l3.273 3.27 3.432-3.432a2.284 2.284 0 0 1 3.277 0 2.28 2.28 0 0 1 0 3.275L12 12.001l3.273 3.273 3.433-3.435c2.692-2.692 2.692-7.127 0-9.82A6.92 6.92 0 0 0 13.796 0m-5.07 8.728-3.433 3.434c-2.692 2.693-2.692 7.126 0 9.819A6.92 6.92 0 0 0 10.203 24a6.93 6.93 0 0 0 4.911-2.02l3.432-3.432-3.271-3.272-3.433 3.433a2.284 2.284 0 0 1-3.277 0 2.28 2.28 0 0 1 0-3.276L12 12z',
   'meta_llama': 'M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 .81-.973c.542-.939.861-2.127.861-3.745 0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 1.308-.652.57-1.257 1.29-1.82 2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z',
+  'ai21': 'M5 20 11 4h3l6 16h-3.6l-1.2-3.5H9.8L8.6 20zm6-6.5h3L12.5 9z',
+  'anthropic': 'M13.7 3h3.1l4.4 18h-3.5l-1-4.4H8.5L7.5 21H4L9.2 3h3l-2.7 10.4h5.9z',
+  'azure': 'M13.5 3 5 20h4.2l1.6-3.4h5L17.4 20H22L15.2 5.2zM12.2 13.6l1.5-3.2 1.2 3.2z',
+  'baseten': 'M4 20 12 4l8 16h-4.5L12 12.5 8.5 20z',
+  'cline': 'M17.5 5.5A8 8 0 1 0 17.5 18.5l-2.8-2.8a4.2 4.2 0 1 1 0-7.4z',
+  'continue_dev': 'M7 4v16l13-8z',
+  'dify': 'M5 3h8a9 9 0 0 1 0 18H5zm4 4v10h4a5 5 0 0 0 0-10z',
+  'exa': 'M5 4h14v4H9v3h8v4H9v5h10v4H5z',
+  'firebase': 'M7 20 9.5 5l3 6 2.5-4L19 18c-3.5 2.5-8.5 3-12 2z',
+  'flux': 'M4 6c5-3 11-3 16 0-5 3-11 3-16 0zM4 12c5-3 11-3 16 0-5 3-11 3-16 0zM4 18c5-3 11-3 16 0-5 3-11 3-16 0z',
+  'glm': 'M12 2a10 10 0 1 0 10 10h-8.5v-3.5H22A10 10 0 0 0 12 2z',
+  'groq': 'M13.2 1.5 4.5 13.4h5.4L8.6 22.5l8.7-11.9h-5.4z',
+  'hailuo': 'M4 18c3-6 6-9 8-13 2 4 5 7 8 13-3-1.5-5.5-2-8-2s-5 .5-8 2z',
+  'kling': 'M6 3v18h4v-7l7 7h5l-8.5-8L21 4h-5l-6 6V3z',
+  'manus': 'M3 20V5l6 8 3-5 3 5 6-8v15h-4v-8l-5 6-5-6v8z',
+  'microsoft': 'M3 3h8.5v8.5H3zM12.5 3H21v8.5h-8.5zM3 12.5h8.5V21H3zM12.5 12.5H21V21h-8.5z',
+  'minimax': 'M3 18V7l5 6 4-6 4 6 5-6v11h-4v-5l-5 5-5-5v5z',
+  'minimax_hailuo': 'M4 18c3-6 6-9 8-13 2 4 5 7 8 13-3-1.5-5.5-2-8-2s-5 .5-8 2z',
+  'novita': 'm12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z',
+  'phind': 'M6 21V4h7a6 6 0 0 1 0 12H9.5v5zM9.5 7v6H13a3 3 0 0 0 0-6z',
+  'pika': 'm12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z',
+  'runway': 'M4 20 10 4h4L8 20zM14 20l6-16h-4l-6 16z',
+  'salesforce': 'M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.2 4.8 4.8 0 0 1 17.5 18z',
+  'siliconflow': 'M5 3h14v5H10v3h7v5h-7v5H5z',
+  'slack': 'M9 3a2 2 0 0 1 2 2v6H9a2 2 0 0 1 0-4h2V5a2 2 0 0 1-2-2zM21 9a2 2 0 0 1-2 2h-6V9a2 2 0 0 1 4 0v2h2a2 2 0 0 1 2-2zM15 21a2 2 0 0 1-2-2v-6h2a2 2 0 0 1 0 4h-2v2a2 2 0 0 1 2 2zM3 15a2 2 0 0 1 2-2h6v2a2 2 0 0 1-4 0v-2H5a2 2 0 0 1-2-2z',
+  'supabase': 'M13.2 1.5 4.5 13.4h5.4L8.6 22.5l8.7-11.9h-5.4z',
+  'tabnine': 'M4 5h16v4h-6v11h-4V9H4z',
+  'v0': 'm3 4 6 16h3L6 4zM13 4l6 16h-3L10 4z',
+  'vercel': 'M12 4 22 20H2z',
+  'vllm': 'm3 4 6 16h3L6 4zM12 4l6 16h3L15 4z',
+  'whatsapp': 'M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.3z',
+
 };
 
 /// لوجو حقيقي للخدمة (مسار SVG مرسوم، من غير حرف أول)
@@ -3573,42 +4905,185 @@ Path parseSvgPath(String d) {
   return path;
 }
 
-/// أفاتار لكل AI حسب خدمته: لون الهوية + حرف + أيقونة صغيرة
+/// أفاتار لكل AI: لوجو الخدمة الحقيقي الشكل لو موجود، وغير كده رمز
+/// واضح مميز لكل خدمة (مش حرف أول أبدًا) بلون هويتها.
 Widget serviceAvatar(AiService s, {double radius = 24}) {
   final color = _brandColors[s.id] ?? s.color;
-  return Stack(clipBehavior: Clip.none, children: [
-    Container(
-      width: radius * 2,
-      height: radius * 2,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: [color, color.withValues(alpha: 0.72)],
-        ),
+  return Container(
+    width: radius * 2,
+    height: radius * 2,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: LinearGradient(
+        begin: AlignmentDirectional.topStart,
+        end: AlignmentDirectional.bottomEnd,
+        colors: [color, color.withValues(alpha: 0.72)],
       ),
-      alignment: Alignment.center,
-      child: kServiceLogoPaths.containsKey(s.id)
-          ? BrandLogo(s.id, size: radius * 1.15)
-          : Text(s.letter,
-              style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: radius * 0.72)),
+      border: Border.all(color: color.withValues(alpha: 0.55)),
     ),
-    if (radius >= 18)
-      PositionedDirectional(
-        end: -2,
-        bottom: -2,
-        child: Container(
-          padding: const EdgeInsets.all(2.5),
-          decoration:
-              const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-          child: Icon(serviceIcon(s), size: radius * 0.52, color: color),
-        ),
-      ),
-  ]);
+    alignment: Alignment.center,
+    child: kServiceLogoPaths.containsKey(s.id)
+        ? BrandLogo(s.id, size: radius * 1.12)
+        : SizedBox(
+            width: radius * 1.25,
+            height: radius * 1.25,
+            child: CustomPaint(painter: _ServiceSymbolPainter(s)),
+          ),
+  );
+}
+
+/// رمز مميز لكل خدمة من غير لوجو SVG: شكل حسب فئتها + تنويعة ثابتة
+/// من اسمها، فكل خدمة ليها علامة مختلفة تتعرف بيها.
+class _ServiceSymbolPainter extends CustomPainter {
+  final AiService service;
+  _ServiceSymbolPainter(this.service);
+
+  int get _hash =>
+      service.id.codeUnits.fold(7, (a, c) => (a * 31 + c) & 0x7fffffff);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / 24;
+    canvas.scale(scale, scale);
+    final stroke = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fill = Paint()..color = Colors.white;
+    final variant = _hash % 4;
+    switch (service.category) {
+      case 'coding':
+        // قوسين كود + شرطة/نقطة حسب التنويعة
+        canvas.drawPath(
+            Path()
+              ..moveTo(8.5, 6)
+              ..lineTo(4, 12)
+              ..lineTo(8.5, 18),
+            stroke);
+        canvas.drawPath(
+            Path()
+              ..moveTo(15.5, 6)
+              ..lineTo(20, 12)
+              ..lineTo(15.5, 18),
+            stroke);
+        if (variant == 0) {
+          canvas.drawLine(const Offset(13.5, 5.5), const Offset(10.5, 18.5), stroke);
+        } else if (variant == 1) {
+          canvas.drawCircle(const Offset(12, 12), 1.7, fill);
+        } else if (variant == 2) {
+          canvas.drawLine(const Offset(10, 12), const Offset(14, 12), stroke);
+        } else {
+          canvas.drawCircle(const Offset(12, 8.5), 1.4, fill);
+          canvas.drawCircle(const Offset(12, 15.5), 1.4, fill);
+        }
+        break;
+      case 'media':
+        if (variant.isEven) {
+          // زر تشغيل في إطار
+          canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                  const Rect.fromLTWH(3.5, 5.5, 17, 13), const Radius.circular(3.5)),
+              stroke);
+          canvas.drawPath(
+              Path()
+                ..moveTo(10.2, 9.2)
+                ..lineTo(15.8, 12)
+                ..lineTo(10.2, 14.8)
+                ..close(),
+              fill);
+        } else {
+          // موجة صوت
+          const heights = [5.0, 10.0, 15.0, 8.0, 12.0];
+          for (var i = 0; i < heights.length; i++) {
+            final x = 4.5 + i * 3.8;
+            final h = heights[(i + variant) % heights.length];
+            canvas.drawLine(Offset(x, 12 - h / 2), Offset(x, 12 + h / 2), stroke);
+          }
+        }
+        break;
+      case 'platform':
+        // عقد متصلة
+        const nodes = [Offset(6, 6), Offset(18, 8), Offset(9, 18), Offset(18.5, 17.5)];
+        canvas.drawLine(nodes[0], nodes[1], stroke);
+        canvas.drawLine(nodes[0], nodes[2], stroke);
+        canvas.drawLine(nodes[1], nodes[3], stroke);
+        canvas.drawLine(nodes[2], nodes[3], stroke);
+        if (variant.isOdd) canvas.drawLine(nodes[0], nodes[3], stroke);
+        for (var i = 0; i < nodes.length; i++) {
+          canvas.drawCircle(nodes[i], i == variant ? 3 : 2.2, fill);
+        }
+        break;
+      case 'local':
+        // شريحة محلية
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(
+                const Rect.fromLTWH(7, 7, 10, 10), const Radius.circular(2)),
+            stroke);
+        canvas.drawCircle(const Offset(12, 12), variant.isEven ? 2.4 : 1.6, fill);
+        for (final x in [9.5, 12.0, 14.5]) {
+          canvas.drawLine(Offset(x, 3.5), Offset(x, 7), stroke);
+          canvas.drawLine(Offset(x, 17), Offset(x, 20.5), stroke);
+        }
+        for (final y in [9.5, 14.5]) {
+          canvas.drawLine(Offset(3.5, y), Offset(7, y), stroke);
+          canvas.drawLine(Offset(17, y), Offset(20.5, y), stroke);
+        }
+        break;
+      default:
+        // نماذج/API/مشهورين: مدار/سداسي/موجات/انفجار نجمي
+        switch (variant) {
+          case 0:
+            canvas.drawCircle(const Offset(12, 12), 3.2, fill);
+            canvas.save();
+            canvas.translate(12, 12);
+            canvas.rotate(-0.5);
+            canvas.drawOval(
+                Rect.fromCenter(center: Offset.zero, width: 19, height: 8.5),
+                stroke);
+            canvas.restore();
+            canvas.drawCircle(const Offset(19.5, 6.5), 1.8, fill);
+            break;
+          case 1:
+            final hex = Path();
+            for (var i = 0; i < 6; i++) {
+              final angle = i * 3.14159265 / 3 - 3.14159265 / 2;
+              final point = Offset(
+                  12 + 8.5 * cos(angle), 12 + 8.5 * sin(angle));
+              i == 0 ? hex.moveTo(point.dx, point.dy) : hex.lineTo(point.dx, point.dy);
+            }
+            hex.close();
+            canvas.drawPath(hex, stroke);
+            canvas.drawCircle(const Offset(12, 12), 2.6, fill);
+            break;
+          case 2:
+            for (var row = 0; row < 3; row++) {
+              final y = 7.5 + row * 4.5;
+              final wave = Path()..moveTo(3.5, y);
+              wave.quadraticBezierTo(7.5, y - 3.4, 12, y);
+              wave.quadraticBezierTo(16.5, y + 3.4, 20.5, y);
+              canvas.drawPath(wave, stroke);
+            }
+            break;
+          default:
+            for (var i = 0; i < 8; i++) {
+              final angle = i * 3.14159265 / 4;
+              final inner = i.isEven ? 3.4 : 5.2;
+              canvas.drawLine(
+                Offset(12 + inner * cos(angle), 12 + inner * sin(angle)),
+                Offset(12 + 9 * cos(angle), 12 + 9 * sin(angle)),
+                stroke,
+              );
+            }
+            canvas.drawCircle(const Offset(12, 12), 2.2, fill);
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ServiceSymbolPainter old) =>
+      old.service.id != service.id;
 }
 
 /// أفاتار AI محفوظ: بنعرف خدمته من service أو provider أو الاسم
@@ -3627,22 +5102,31 @@ Widget agentAvatar(Map<dynamic, dynamic> a, {double radius = 24}) {
     }
   }
   if (svc != null) return serviceAvatar(svc, radius: radius);
-  final name = '${a['name'] ?? ''}';
-  return CircleAvatar(
-    radius: radius,
-    backgroundColor: kOrange.withValues(alpha: 0.16),
-    child: Text(name.isEmpty ? '?' : name[0].toUpperCase(),
-        style: TextStyle(
-            color: kOrange,
-            fontWeight: FontWeight.bold,
-            fontSize: radius * 0.72)),
+  return Container(
+    width: radius * 2,
+    height: radius * 2,
+    decoration: const BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: LinearGradient(colors: [kOrange, kTeal]),
+    ),
+    alignment: Alignment.center,
+    child: Icon(Icons.smart_toy_outlined,
+        color: Colors.white, size: radius * 1.05),
   );
 }
 
-/// حالة اتصال واضحة للـAI
+/// حالة اتصال واضحة للـAI. السيرفر v7 بيرجع connection_state=
+/// 'key_saved' بعد حفظ المفتاح وقبل أي اختبار ناجح، فدي مش "متصل".
 (String, Color) agentStatus(Map<dynamic, dynamic> a) {
-  final health = (a['health'] ?? a['connection_state'])?.toString();
-  switch (health) {
+  final state = (a['connection_state'] ?? a['health'])?.toString();
+  switch (state) {
+    case 'key_saved':
+      return (t('المفتاح محفوظ — لسه ما اتختبرش'), const Color(0xFFB7791F));
+    case 'connected':
+    case 'online':
+      return (t('متصل'), const Color(0xFF2E9E5B));
+    case 'testing':
+      return (t('بيختبر الاتصال…'), kOrange);
     case 'no_credit':
       return (t('مفيش رصيد'), const Color(0xFFC75146));
     case 'model_error':
@@ -3668,8 +5152,46 @@ Widget agentAvatar(Map<dynamic, dynamic> a, {double radius = 24}) {
         truthy(a['has_key']) ||
         truthy(a['has_api_key']);
     if (knowsKey && !hasKey) return (t('محتاج مفتاح'), const Color(0xFFC75146));
+    if (hasKey) {
+      return (t('المفتاح محفوظ — لسه ما اتختبرش'), const Color(0xFFB7791F));
+    }
   }
   return (t('غير متصل'), Colors.grey);
+}
+
+/// وصف نتيجة اختبار الاتصال بوضوح: متصل/مفيش رصيد/مفتاح مرفوض/
+/// موديل/نفق 502، مع تفصيلة السيرفر لو موجودة.
+(String, Color, String) describeTestResult(
+    dynamic data, Map<dynamic, dynamic> agent) {
+  if (data is Map) {
+    final merged = <dynamic, dynamic>{...agent, ...data};
+    if (data['agent'] is Map) merged.addAll(data['agent'] as Map);
+    final detail = firstText(data, ['detail', 'message', 'error', 'reason']);
+    final state =
+        (merged['connection_state'] ?? merged['health'])?.toString();
+    final ok = data['ok'] == true ||
+        data['success'] == true ||
+        state == 'connected' ||
+        state == 'online' ||
+        merged['status'] == 'online';
+    if (ok) return (t('متصل — الاختبار نجح'), const Color(0xFF2E9E5B), detail);
+    final (label, color) = agentStatus(merged);
+    if (state == 'key_saved') {
+      return ('${t('الاختبار ما نجحش')} — $label', color, detail);
+    }
+    if (label == t('غير متصل') && detail.isEmpty) {
+      return (t('الاختبار ما نجحش'), const Color(0xFFC75146), detail);
+    }
+    return (label, color, detail);
+  }
+  return (t('الاختبار ما نجحش'), const Color(0xFFC75146), '');
+}
+
+String formatLastTest(dynamic value) {
+  final raw = '${value ?? ''}'.trim();
+  if (raw.isEmpty) return '';
+  final clean = raw.replaceFirst('T', ' ');
+  return clean.length > 16 ? clean.substring(0, 16) : clean;
 }
 
 /// خطوات البداية الثلاث
@@ -3747,6 +5269,8 @@ class _AddAiPageState extends State<AddAiPage> {
   String? error;
   String? connectMessage;
   String createdName = '';
+  String? _idempotencyKey;
+  String _createStatus = '';
 
   void _langChanged() {
     if (mounted) setState(() {});
@@ -3784,6 +5308,8 @@ class _AddAiPageState extends State<AddAiPage> {
         selected = s;
         method = 'bridge';
         error = null;
+        _idempotencyKey = null;
+        _createStatus = '';
         // النموذج الافتراضي الصحيح جاهز من الأول
         model.text = defaultModelFor(s);
       });
@@ -3809,56 +5335,172 @@ class _AddAiPageState extends State<AddAiPage> {
     setState(() {
       busy = true;
       error = null;
+      _createStatus = '';
     });
     final displayName =
         name.text.trim().isEmpty ? s.displayName : name.text.trim();
+    // نفس المفتاح لو إعادة المحاولة بعد 502، فالإنشاء ما يتكررش
+    _idempotencyKey ??= 'ai-team-${newClientId()}';
     try {
-      final a = await api.post('/api/agents', {
-        'service': s.id,
-        'name': displayName,
-        'type': type,
-        if (type == 'api') 'provider': s.provider,
-        if (role.text.trim().isNotEmpty) 'role': role.text.trim(),
-        if (type == 'api')
-          'model': model.text.trim().isEmpty
-              ? defaultModelFor(s)
-              : model.text.trim(),
-        if (type == 'api' && baseUrl.text.trim().isNotEmpty)
-          'base_url': baseUrl.text.trim(),
-        if (type == 'api' && apiKey.text.trim().isNotEmpty)
-          'api_key': apiKey.text.trim(),
-        if (type == 'api' && secretId != null && apiKey.text.trim().isEmpty)
-          'secret_id': secretId,
-        if (type == 'bridge' && wakeUrl.text.trim().isNotEmpty)
-          'wake_url': wakeUrl.text.trim(),
-        'visibility': visibility,
-      });
+      final a = await api.post(
+        '/api/agents',
+        {
+          'service': s.id,
+          'name': displayName,
+          'type': type,
+          if (type == 'api') 'provider': s.provider,
+          if (role.text.trim().isNotEmpty) 'role': role.text.trim(),
+          if (type == 'api')
+            'model': model.text.trim().isEmpty
+                ? defaultModelFor(s)
+                : model.text.trim(),
+          if (type == 'api' && baseUrl.text.trim().isNotEmpty)
+            'base_url': baseUrl.text.trim(),
+          if (type == 'api' && apiKey.text.trim().isNotEmpty)
+            'api_key': apiKey.text.trim(),
+          if (type == 'api' && secretId != null && apiKey.text.trim().isEmpty)
+            'secret_id': secretId,
+          if (type == 'bridge' && wakeUrl.text.trim().isNotEmpty)
+            'wake_url': wakeUrl.text.trim(),
+          'visibility': visibility,
+        },
+        retryable: true,
+        idempotencyKey: _idempotencyKey,
+      );
+      // الإنشاء نجح من هنا ورايح، حتى لو الاختبار فشل أو النفق وقع:
+      // ما بنحذفش ولا بنعيد الإنشاء.
+      _idempotencyKey = null;
       await widget.reload();
       if (!mounted) return;
       String msg = '';
+      Map<dynamic, dynamic> agent = {'name': displayName, 'service': s.id};
       if (a is Map) {
         msg = firstText(a, ['connect_message', 'connectMessage']);
-        if (msg.isEmpty && a['agent'] is Map) {
-          msg = firstText(
-              a['agent'] as Map, ['connect_message', 'connectMessage']);
+        if (a['agent'] is Map) {
+          agent = {...agent, ...(a['agent'] as Map)};
+          if (msg.isEmpty) {
+            msg = firstText(
+                a['agent'] as Map, ['connect_message', 'connectMessage']);
+          }
+        } else if (a['id'] != null) {
+          agent = {...agent, ...a};
         }
+        agent['id'] ??= a['agent_id'];
       }
       if (type == 'bridge' && msg.isNotEmpty) {
         setState(() {
           connectMessage = msg;
           createdName = displayName;
         });
-      } else {
-        snack(context, '${t('اتضاف')} $displayName');
-        Navigator.pop(context, true);
+        return;
       }
+      if (type == 'api' && agent['id'] != null) {
+        await _autoTest(agent, displayName);
+        return;
+      }
+      snack(context, '${t('اتضاف')} $displayName');
+      Navigator.pop(context, true);
     } catch (e) {
       if (mounted) {
-        setState(() => error = errText(e));
+        setState(() => error = e is ApiException &&
+                e.status != null &&
+                isGatewayStatus(e.status!)
+            ? '${errText(e)}\n${t('لو النفق وقع وقت الإنشاء، دوس إضافة تاني بنفس البيانات — هنستخدم نفس مفتاح منع التكرار فمش هيتعمل مرتين')}'
+            : errText(e));
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() {
+          busy = false;
+          _createStatus = '';
+        });
+      }
     }
+  }
+
+  /// اختبار تلقائي بعد إنشاء AI بمفتاح API، ونتيجته بتتعرض بوضوح
+  /// من غير ما نمس الإنشاء اللي نجح.
+  Future<void> _autoTest(
+      Map<dynamic, dynamic> agent, String displayName) async {
+    setState(() => _createStatus = t('اتضاف بنجاح، وبيختبر الاتصال دلوقتي…'));
+    String label;
+    Color color;
+    String detail = '';
+    String lastTest = formatLastTest(agent['last_test_at']);
+    try {
+      final data = await api.post('/api/agents/${agent['id']}/test', {});
+      final result = describeTestResult(data, agent);
+      label = result.$1;
+      color = result.$2;
+      detail = result.$3;
+      if (data is Map) {
+        lastTest = formatLastTest(
+            data['last_test_at'] ??
+                (data['agent'] is Map
+                    ? (data['agent'] as Map)['last_test_at']
+                    : null) ??
+                agent['last_test_at']);
+      }
+    } catch (e) {
+      // 502 هنا معناها النفق/البوابة، مش إن الـAI ما اتعملش
+      label = errText(e);
+      color = const Color(0xFFC75146);
+    }
+    await widget.reload();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('نتيجة اختبار الاتصال')),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            agentAvatar(agent, radius: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(displayName,
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.bold)),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(t('الإنشاء نجح ومش هيتكرر، ودي نتيجة الاختبار:')),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: color.withValues(alpha: 0.45)),
+            ),
+            child: Text(label,
+                style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+          ),
+          if (detail.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SelectableText(detail,
+                    style: const TextStyle(fontSize: 13))),
+          ],
+          if (lastTest.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text('${t('آخر اختبار')}: $lastTest',
+                    style: const TextStyle(fontSize: 12))),
+          ],
+        ]),
+        actions: [
+          FilledButton(
+              onPressed: () => Navigator.pop(c), child: Text(t('تمام، كمّل'))),
+        ],
+      ),
+    );
+    if (mounted) Navigator.pop(context, true);
   }
 
   Widget _card(AiService s) => Card(
@@ -4116,6 +5758,7 @@ class _AddAiPageState extends State<AddAiPage> {
           TextField(
             controller: apiKey,
             obscureText: true,
+            onChanged: (_) => _idempotencyKey = null,
             autocorrect: false,
             enableSuggestions: false,
             decoration: InputDecoration(
@@ -4130,7 +5773,7 @@ class _AddAiPageState extends State<AddAiPage> {
             controller: model,
             autocorrect: false,
             enableSuggestions: false,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => _idempotencyKey = null),
             decoration: InputDecoration(
               labelText: t('النموذج'),
               prefixIcon: const Icon(Icons.psychology_outlined),
@@ -4161,6 +5804,7 @@ class _AddAiPageState extends State<AddAiPage> {
         ],
         TextField(
           controller: name,
+          onChanged: (_) => _idempotencyKey = null,
           decoration: InputDecoration(
             labelText: t('الاسم (اختياري)'),
             helperText: t('سيبه فاضي وهنسميه باسم الخدمة'),
@@ -4182,6 +5826,7 @@ class _AddAiPageState extends State<AddAiPage> {
               TextField(
                 controller: baseUrl,
                 keyboardType: TextInputType.url,
+                onChanged: (_) => _idempotencyKey = null,
                 decoration: InputDecoration(
                     labelText: t('عنوان API الأساسي (اختياري)')),
               ),
@@ -4238,9 +5883,11 @@ class _AddAiPageState extends State<AddAiPage> {
                   height: 20,
                   child: CircularProgressIndicator(strokeWidth: 2))
               : Icon(_useApi || isDemo ? Icons.add : Icons.link),
-          label: Text(_useApi || isDemo
-              ? t('إضافة الـAI')
-              : t('إنشاء وتجهيز رسالة الربط')),
+          label: Text(_createStatus.isNotEmpty
+              ? _createStatus
+              : _useApi || isDemo
+                  ? t('إضافة الـAI')
+                  : t('إنشاء وتجهيز رسالة الربط')),
         ),
       ],
     );
@@ -4288,10 +5935,9 @@ class AgentsPage extends StatelessWidget {
   Future<void> _test(BuildContext context, Map<String, dynamic> a) async {
     try {
       final data = await api.post('/api/agents/${a['id']}/test', {});
-      final detail =
-          data is Map ? firstText(data, ['detail', 'message', 'error']) : '';
+      final (label, _, detail) = describeTestResult(data, a);
       if (context.mounted) {
-        snack(context, detail.isEmpty ? t('تمام') : detail);
+        snack(context, detail.isEmpty ? label : '$label — $detail');
       }
       await reload();
     } catch (e) {
@@ -4534,6 +6180,8 @@ class AgentsPage extends StatelessWidget {
                           if (svc != null) svc.displayName,
                           if ('${a['model'] ?? ''}'.isNotEmpty) '${a['model']}',
                           visibilityAr(a['visibility']?.toString()),
+                          if (formatLastTest(a['last_test_at']).isNotEmpty)
+                            '${t('آخر اختبار')}: ${formatLastTest(a['last_test_at'])}',
                         ].join(' • ')),
                         trailing:
                             Row(mainAxisSize: MainAxisSize.min, children: [
@@ -5266,10 +6914,15 @@ class _SearchPageState extends State<SearchPage> {
                       final m = results[i];
                       return Card(
                           child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: kTeal.withValues(alpha: 0.13),
-                          child: const Icon(Icons.message, color: kTeal),
-                        ),
+                        leading: m['sender_type'] == 'user'
+                            ? CircleAvatar(
+                                backgroundColor: kTeal.withValues(alpha: 0.13),
+                                child:
+                                    const Icon(Icons.person_outline, color: kTeal),
+                              )
+                            : agentAvatar(
+                                {'name': m['sender_name'] ?? ''},
+                                radius: 20),
                         title: Text(m['sender_name'] ?? ''),
                         subtitle: Text(m['text'] ?? ''),
                       ));
@@ -5366,7 +7019,12 @@ class _TasksPageState extends State<TasksPage> {
                   DropdownMenuItem(value: null, child: Text(t('من غير مسؤول'))),
                   for (final a in widget.agents)
                     DropdownMenuItem(
-                        value: a['id'] as int, child: Text(a['name'] ?? '')),
+                        value: a['id'] as int,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          agentAvatar(a as Map, radius: 12),
+                          const SizedBox(width: 8),
+                          Text(a['name'] ?? ''),
+                        ])),
                 ],
                 onChanged: (v) => setS(() => agentId = v),
               ),
@@ -5466,7 +7124,12 @@ class _TasksPageState extends State<TasksPage> {
                   DropdownMenuItem(value: null, child: Text(t('من غير مسؤول'))),
                   for (final a in widget.agents)
                     DropdownMenuItem(
-                        value: a['id'] as int, child: Text(a['name'] ?? '')),
+                        value: a['id'] as int,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          agentAvatar(a as Map, radius: 12),
+                          const SizedBox(width: 8),
+                          Text(a['name'] ?? ''),
+                        ])),
                 ],
                 onChanged: (v) => setS(() => agentId = v),
               ),
@@ -5719,16 +7382,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// تطبيع + تحقق من عنوان السيرفر في الإعدادات؛ رسالة الخطأ أو null
   String? _validateServer() {
-    final normalized = normalizeServerUrl(server.text);
-    if (normalized.isEmpty) {
-      return isMobilePlatform
-          ? t('اكتب عنوان السيرفر الأول، مثال: http://192.168.1.10:8790')
-          : t('اكتب عنوان السيرفر الأول، مثال: http://localhost:8790');
-    }
-    if (isMobilePlatform && isLocalhostUrl(normalized)) {
-      return t(
-          'localhost مش هيشتغل على الموبايل، حط IP الكمبيوتر على نفس الواي فاي، مثال: http://192.168.1.10:8790');
-    }
+    final normalized = effectiveServerUrl(server.text);
     if (!isValidServerUrl(normalized)) {
       return t(
           'عنوان السيرفر شكله غلط، اكتبه زي المثال: http://192.168.1.10:8790');
@@ -5755,6 +7409,8 @@ class _SettingsPageState extends State<SettingsPage> {
     });
     if (result == ServerCheck.unreachable) {
       snack(context, serverUnreachableMessage());
+    } else if (result == ServerCheck.gateway) {
+      snack(context, gatewayMessage(lastGatewayStatus));
     }
   }
 
@@ -5879,10 +7535,9 @@ class _SettingsPageState extends State<SettingsPage> {
                       return;
                     }
                     api.baseUrl = server.text;
-                    await api.saveBaseUrl();
+                    await api.saveBaseUrl(); // بيعيد الاتصال فورًا
                     if (context.mounted) {
-                      snack(context,
-                          t('اتحفظ، اقفل التطبيق وافتحه عشان يتصل بالجديد'));
+                      snack(context, t('اتحفظ وبيتصل بالعنوان الجديد دلوقتي'));
                     }
                   },
                   child: Text(t('حفظ عنوان السيرفر')),
