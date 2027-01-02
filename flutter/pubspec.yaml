@@ -1,7 +1,7 @@
 name: ai_team_app
 description: "فريق الـAI — كل مساعدينك في شات واحد على macOS وWindows وAndroid وiOS"
 publish_to: 'none'
-version: 1.8.0+9
+version: 1.9.0+10
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
