@@ -749,3 +749,86 @@ details.advanced,.connect-message{background:var(--surface-2)}
 .avatar .brand-svg,.service-avatar .brand-svg{margin:auto}
 .topbar-actions{display:flex;gap:6px;align-items:center}
 @media(max-width:760px){.topbar-actions .btn{display:none}}
+
+/* ===== v7: logo transparent, refined orange/teal, record/upload/optimistic ===== */
+:root{
+  --bg:#f8f3ea; --surface:#fffefa; --surface-2:#f1e8d8; --border:#e3d5bd;
+  --text:#251a10; --muted:#77644f; --primary:#ea6a12; --primary-dark:#b94e06;
+  --primary-soft:#fdebd7; --teal:#0f766e; --teal-soft:#dff2ee;
+  --chat-bg:radial-gradient(820px 460px at 88% -12%,#fdebd7 0%,transparent 56%),
+    radial-gradient(640px 400px at 0% 112%,#dff2ee 0%,transparent 56%),#faf5ec;
+}
+html[data-theme="dark"]{
+  --bg:#131110; --surface:#1e1a17; --surface-2:#2a241f; --border:#3b332b;
+  --text:#f6efe6; --muted:#bdaa94; --primary:#f47a20; --primary-dark:#fdba74;
+  --primary-soft:#3a2513; --teal:#2dd4bf; --teal-soft:#11332f;
+  --chat-bg:radial-gradient(820px 460px at 88% -12%,#38220f 0%,transparent 56%),
+    radial-gradient(640px 400px at 0% 112%,#0f2d2a 0%,transparent 56%),#171310;
+}
+/* اللوجو الشفاف: بلا حتة بيضاء ولا إطار ولا خلفية */
+.brand-mark,
+html[data-theme="dark"] .brand-mark{
+  background:transparent !important; border:0 !important; box-shadow:none !important;
+  overflow:visible; border-radius:0;
+}
+.brand-logo{
+  width:100%; height:100%; object-fit:contain; display:block;
+  background:transparent; border:0; border-radius:0;
+  filter:drop-shadow(0 6px 14px rgba(234,106,18,.22));
+}
+.brand-sm .brand-mark{width:42px;height:42px}
+.auth-card{border-radius:24px}
+.sidebar-head .brand-sm strong{letter-spacing:.2px}
+.avatar,.service-avatar{color:#fff}
+.avatar .brand-svg,.service-avatar .brand-svg{width:64%;height:64%}
+.avatar-sm .brand-svg{width:68%;height:68%}
+.service-card{border-radius:18px}
+.service-card:hover{transform:translateY(-2px)}
+.msg-pending{opacity:.82}
+.msg-failed .msg-body{outline:1.5px solid var(--red); outline-offset:1px}
+.msg-status-row{display:flex;align-items:center;gap:8px;margin-top:5px;font-size:12px}
+.msg-status{color:#ffe9d6;font-weight:700}
+.msg-status-failed{color:#fff}
+.msg-retry{
+  border:1px solid rgba(255,255,255,.65);background:rgba(255,255,255,.16);color:#fff;
+  border-radius:999px;padding:2px 10px;cursor:pointer;font-weight:800;font-size:12px;
+}
+.msg-retry:hover{background:rgba(255,255,255,.28)}
+.msg-file{margin-top:5px;font-weight:700;word-break:break-all}
+.upload-list{display:flex;flex-direction:column;gap:7px;padding:0 20px}
+.upload-list:not(:empty){padding-top:10px}
+.upload-row{
+  display:flex;align-items:center;gap:10px;max-width:860px;width:100%;margin:0 auto;
+  background:var(--surface);border:1px solid var(--border);border-radius:13px;
+  padding:8px 12px;font-size:13px;box-shadow:var(--shadow-sm);
+}
+.upload-name{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.upload-size,.upload-pct{color:var(--muted);flex:none;font-variant-numeric:tabular-nums}
+.upload-bar{flex:1;height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden;min-width:70px}
+.upload-fill{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--teal),var(--primary));transition:width .18s}
+.upload-done{border-color:var(--teal)}
+.upload-failed{border-color:var(--red)}
+.record-status{
+  margin:0;padding:7px 20px;color:var(--primary-dark);font-size:13px;font-weight:700;
+  max-width:900px;width:100%;margin-inline:auto;
+}
+.record-btn.recording{
+  background:var(--red) !important;color:#fff !important;border-color:var(--red);
+  animation:recordPulse 1.15s ease-in-out infinite;
+}
+@keyframes recordPulse{50%{box-shadow:0 0 0 7px rgba(220,38,38,.16)}}
+.server-optional{margin:0 0 14px;border:1px dashed var(--border);border-radius:12px;padding:9px 12px}
+.server-optional summary{cursor:pointer;color:var(--muted);font-weight:700;font-size:13.5px}
+.server-optional .field{margin:10px 0 2px}
+.composer{gap:8px}
+@media(max-width:860px){
+  .upload-list{padding-inline:12px}
+  .upload-size{display:none}
+  .composer .btn{padding-inline:10px}
+}
+@media(prefers-reduced-motion:reduce){
+  .record-btn.recording{animation:none}
+  .upload-fill{transition:none}
+}
+.conn-key_saved{background:var(--amber-bg);color:var(--amber)}
+.conn-no_credit,.conn-model_error,.conn-key_error,.conn-rate_limit,.conn-provider_error{background:var(--danger-bg);color:var(--red)}

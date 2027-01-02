@@ -268,8 +268,24 @@
     'سيُحذف هذا الطلب نهائيًا': 'This request will be deleted permanently',
     'تم حذف طلب الموافقة': 'Approval request deleted',
     'حذف الإشعار': 'Delete notification', 'تم حذف الإشعار': 'Notification deleted',
-    'مشاركة': 'Share', 'تم نسخ رسالة الربط': 'Connect message copied'
-  
+    'مشاركة': 'Share', 'تم نسخ رسالة الربط': 'Connect message copied',
+    'عنوان السيرفر (اختياري)': 'Server URL (optional)',
+    'سيبه فاضي للاتصال بنفس عنوان الصفحة': 'Leave empty to use this page origin',
+    'مش هيمنع الدخول': 'It will not block sign-in',
+    'حفظ العنوان وإعادة الاتصال': 'Save URL and reconnect',
+    'استخدام نفس العنوان': 'Use this page origin',
+    'تسجيل صوتي وتحويله لنص': 'Record voice to text',
+    'إيقاف التسجيل': 'Stop recording',
+    'جارٍ الإرسال…': 'Sending…',
+    'فشل الإرسال': 'Send failed',
+    'إعادة المحاولة': 'Retry',
+    'المفتاح محفوظ — لم يُختبر بعد': 'Key saved — not tested yet',
+    'تم إنشاء الـAI': 'AI created',
+    'تم إنشاء الـAI وحفظ المفتاح بنجاح': 'AI created and key saved',
+    'جارٍ اختبار الاتصال تلقائيًا…': 'Testing connection automatically…',
+    'إعادة اختبار الاتصال': 'Retry connection test',
+    'آخر اختبار': 'Last test',
+    'إرفاق أي ملف بأي مساحة': 'Attach any file, any size',
   };
   var keys = Object.keys(EN).sort(function (a, b) { return b.length - a.length; });
 
@@ -298,7 +314,7 @@
   function apply() {
     document.documentElement.lang = lang === 'en' ? 'en' : 'ar';
     document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
-    document.title = lang === 'en' ? 'AI Team' : 'فريق AI';
+    document.title = 'AI Team';
     if (lang === 'en') translateNode(document.body);
   }
   function addButtons() {

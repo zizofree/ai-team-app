@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#ea6a12">
-<title>فريق AI</title>
+<title>AI Team</title>
 <script>
 /* apply saved theme before first paint (no flash) */
 try{var t=localStorage.getItem('ai_team_theme')||'system';
@@ -25,7 +25,7 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
     </div>
     <div class="brand">
       <div class="brand-mark" aria-hidden="true"><img src="logo.png" alt="" class="brand-logo"></div>
-      <h1>فريق AI</h1>
+      <h1>AI Team</h1>
       <p>كل مساعديك في شات واحد. اختر الخدمة، الصق المفتاح أو رسالة الربط، وخلاص.</p>
     </div>
 
@@ -47,6 +47,14 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
         <label for="authPassword">كلمة المرور</label>
         <input id="authPassword" type="password" autocomplete="current-password" placeholder="••••••••" required>
       </div>
+      <details class="server-optional">
+        <summary>عنوان السيرفر (اختياري)</summary>
+        <div class="field">
+          <label for="authServerUrl">Server URL</label>
+          <input id="authServerUrl" type="url" dir="ltr" autocomplete="url" placeholder="https://example.loca.lt">
+          <p class="hint">سيبه فاضي للاتصال بنفس عنوان الصفحة. مش هيمنع الدخول.</p>
+        </div>
+      </details>
       <p id="authError" class="form-error" hidden></p>
       <button type="submit" id="authSubmit" class="btn btn-primary btn-block">دخول</button>
     </form>
@@ -61,7 +69,7 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
     <div class="sidebar-head">
       <div class="brand brand-sm">
         <div class="brand-mark" aria-hidden="true"><img src="logo.png" alt="" class="brand-logo"></div>
-        <strong>فريق AI</strong>
+        <strong>AI Team</strong>
       </div>
       <button type="button" id="closeSidebar" class="icon-btn only-mobile" aria-label="إغلاق القائمة">✕</button>
     </div>
@@ -180,14 +188,17 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
 
         <div id="messageList" class="message-list" aria-live="polite"></div>
         <div id="typingBar" class="typing-bar" hidden></div>
+        <div id="uploadList" class="upload-list" aria-live="polite"></div>
+        <p id="recordStatus" class="record-status" hidden></p>
 
         <form id="composer" class="composer">
           <div class="composer-box">
             <div id="mentionMenu" class="mention-menu" hidden></div>
             <textarea id="composerInput" rows="1" placeholder="اكتب رسالتك… @ لمناداة مساعد — Enter للإرسال، Shift+Enter لسطر جديد"></textarea>
           </div>
-          <input type="file" id="fileInput" hidden>
-          <button type="button" id="attachBtn" class="btn btn-soft" title="إرفاق ملف" aria-label="إرفاق ملف">📎</button>
+          <input type="file" id="fileInput" multiple hidden>
+          <button type="button" id="attachBtn" class="btn btn-soft" title="إرفاق أي ملف بأي مساحة" aria-label="إرفاق ملف">📎</button>
+          <button type="button" id="recordBtn" class="btn btn-soft record-btn" title="تسجيل صوتي وتحويله لنص" aria-label="تسجيل صوتي وتحويله لنص" aria-pressed="false">🎙️</button>
           <button type="button" id="stopBtn" class="btn btn-danger" hidden>⏹ إيقاف</button>
           <button type="button" id="mentionBtn" class="btn btn-soft" title="مناداة مساعد">@</button>
           <button type="submit" id="sendBtn" class="btn btn-primary">إرسال</button>
@@ -321,6 +332,20 @@ try{var t=localStorage.getItem('ai_team_theme')||'system';
           <div class="actions">
             <button type="button" id="exportBtn" class="btn btn-soft">⬇️ تصدير البيانات</button>
             <button type="button" id="settingsLogoutBtn" class="btn btn-ghost">خروج</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>عنوان السيرفر (اختياري)</h3>
+          <p class="meta">سيبه فاضي للاتصال بنفس عنوان الصفحة. ينفع عنوان نفق زي loca.lt.</p>
+          <div class="field" style="margin-top:12px">
+            <label for="serverUrlInput">Server URL</label>
+            <input id="serverUrlInput" type="url" dir="ltr" autocomplete="url" placeholder="https://example.loca.lt">
+          </div>
+          <p class="meta" id="serverUrlStatus"></p>
+          <div class="actions">
+            <button type="button" id="saveServerUrlBtn" class="btn btn-primary">حفظ العنوان وإعادة الاتصال</button>
+            <button type="button" id="clearServerUrlBtn" class="btn btn-ghost">استخدام نفس العنوان</button>
           </div>
         </div>
 
