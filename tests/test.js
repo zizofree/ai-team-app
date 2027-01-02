@@ -708,7 +708,7 @@ async function api(p,m='GET',b,t){const r=await fetch(B+p,{method:m,
   {method:'POST',headers:{Authorization:'Bearer '+outsider},body:Buffer.from('x')});
  ok('v7 raw upload outsider blocked',outsiderUp.status===403);
  const health7=await (await fetch(B+'/api/health')).json();
- ok('v10 health version',health7.version==='1.9.0');
+ ok('v10 health version',health7.version==='1.10.0');
 
  // ===== v8: bridge schedules/reminders + approvals warning =====
  const bridgeFetch=async(code,path,method='GET',body)=>{const r=await fetch(B+path,
