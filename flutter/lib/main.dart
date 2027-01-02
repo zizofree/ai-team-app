@@ -470,6 +470,39 @@ const _en = <String, String>{
   'الكل': 'All',
   'جداول الـAI والفريق': 'AI & team schedules',
   'بيترفع الصورة…': 'Uploading photo…',
+  'رد': 'Reply',
+  'الرد على': 'Replying to',
+  'إلغاء الرد': 'Cancel reply',
+  'تثبيت الرسالة': 'Pin message',
+  'إلغاء التثبيت': 'Unpin',
+  'رسالة مثبتة': 'Pinned message',
+  'اتثبتت الرسالة': 'Message pinned',
+  'اتلغى تثبيت الرسالة': 'Message unpinned',
+  'الرسالة الأصلية مش موجودة في الشات ده':
+      'The original message is not in this chat',
+  'مرفق': 'Attachment',
+  'صورة': 'Photo',
+  'ملف': 'File',
+  'اختار ملف': 'Choose a file',
+  'هيتبعت لما تدوس إرسال': 'Will be sent when you press Send',
+  'شيل المرفق': 'Remove attachment',
+  'الكل يرد (@all)': 'Everyone replies (@all)',
+  'لغة التسجيل الصوتي': 'Voice dictation language',
+  'عربي': 'Arabic',
+  'اسم المستخدم': 'Username',
+  'اكتب اسم المستخدم والباسورد': 'Enter a username and password',
+  'اكتب اسم السر وقيمته': 'Enter a secret name and value',
+  'اكتب اسم السر': 'Enter a secret name',
+  'ذاكرة الـAI': 'AI memory',
+  'الذاكرة': 'Memory',
+  'مفيش ذاكرة لسه، ضيف أول معلومة يفتكرها الـAI ده':
+      'No memory yet — add the first thing this AI should remember',
+  'معلومة جديدة يفتكرها…': 'Something new to remember…',
+  'إضافة للذاكرة': 'Add to memory',
+  'تعديل الذاكرة': 'Edit memory',
+  'اتضافت للذاكرة': 'Added to memory',
+  'افتح الشات': 'Open chat',
+  'نسخ النص': 'Copy text',
 };
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1169,10 +1202,26 @@ class ChatCache {
       final tail = messages.length > 200
           ? messages.sublist(messages.length - 200)
           : messages;
+      // نشيل بايتات المعاينة المحلية (_bytes) قبل الحفظ: كبيرة ومش JSON
+      final cleanTail = [
+        for (final m in tail)
+          if (m is Map)
+            {
+              ...m,
+              if (m['attachments'] is List)
+                'attachments': [
+                  for (final a in m['attachments'] as List)
+                    if (a is Map)
+                      {for (final e in a.entries) if (e.key != '_bytes') e.key: e.value},
+                ],
+            }
+          else
+            m,
+      ];
       await p.setString(
           '${_prefix}messages_$convId',
           jsonEncode(_pickList(
-              tail,
+              cleanTail,
               [
                 'id',
                 'conversation_id',
@@ -1187,6 +1236,11 @@ class ChatCache {
                 '_failed',
                 'file_id',
                 'file_name',
+                'reply_to_id',
+                'reply_to',
+                'pinned_at',
+                'attachments',
+                'attachment_ids',
               ],
               200)));
     } catch (_) {}
@@ -1359,7 +1413,7 @@ Widget groupAvatar(
   return SizedBox(
     width: radius * 2 + (shown.length - 1) * radius * 0.75,
     height: radius * 2,
-    child: Stack(children: [
+    child: Stack(clipBehavior: Clip.none, children: [
       for (var j = 0; j < shown.length; j++)
         PositionedDirectional(
           start: j * radius * 0.75,
@@ -1374,37 +1428,56 @@ Widget miniMemberIcons(List<dynamic> members, {double radius = 9}) {
   if (members.isEmpty) return const SizedBox.shrink();
   final shown = members.take(4).toList();
   final extra = members.length - shown.length;
+  // قطر الأيقونة بالحد الأبيض حوالينها: الحد بيكبّرها، فلازم يتحسب في
+  // مقاس الـStack وإلا آخر أيقونة والحتة اللي تحت يتقصّوا (سكرين شوت زياد)
+  const borderW = 1.4;
+  final d = radius * 2 + borderW * 2;
+  final step = radius * 1.3;
+  final count = shown.length + (extra > 0 ? 1 : 0);
   return SizedBox(
-    height: radius * 2,
-    width: radius * 2 +
-        (shown.length - 1) * radius * 1.25 +
-        (extra > 0 ? radius * 2.2 : 0),
-    child: Stack(children: [
-      for (var j = 0; j < shown.length; j++)
-        PositionedDirectional(
-          start: j * radius * 1.25,
-          child: Container(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 1.2),
+    height: d,
+    width: d + (count - 1) * step,
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        for (var j = 0; j < shown.length; j++)
+          PositionedDirectional(
+            start: j * step,
+            top: 0,
+            child: Container(
+              width: d,
+              height: d,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: borderW),
+              ),
+              child: agentAvatar(shown[j] as Map, radius: radius),
             ),
-            child: agentAvatar(shown[j] as Map, radius: radius),
           ),
-        ),
-      if (extra > 0)
-        PositionedDirectional(
-          start: shown.length * radius * 1.25,
-          child: CircleAvatar(
-            radius: radius,
-            backgroundColor: kOrange.withValues(alpha: 0.18),
-            child: Text('+$extra',
-                style: TextStyle(
-                    fontSize: radius * 0.95,
-                    color: kOrange,
-                    fontWeight: FontWeight.bold)),
+        if (extra > 0)
+          PositionedDirectional(
+            start: shown.length * step,
+            top: 0,
+            child: Container(
+              width: d,
+              height: d,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: borderW),
+              ),
+              child: CircleAvatar(
+                radius: radius,
+                backgroundColor: kOrange.withValues(alpha: 0.18),
+                child: Text('+$extra',
+                    style: TextStyle(
+                        fontSize: radius * 0.95,
+                        color: kOrange,
+                        fontWeight: FontWeight.bold)),
+              ),
+            ),
           ),
-        ),
-    ]),
+      ],
+    ),
   );
 }
 
@@ -2264,7 +2337,7 @@ class _HomePageState extends State<HomePage> {
         Icons.smart_toy_outlined,
         Icons.smart_toy,
         t('الـAI'),
-        AgentsPage(agents: agents, reload: load)
+        AgentsPage(agents: agents, reload: load, events: _events.stream)
       ),
       (
         Icons.task_alt_outlined,
@@ -2288,7 +2361,11 @@ class _HomePageState extends State<HomePage> {
         t('الموافقات'),
         ApprovalsPage(events: _events.stream)
       ),
-      (Icons.search_outlined, Icons.search, t('بحث'), const SearchPage()),
+      (Icons.search_outlined, Icons.search, t('بحث'),
+        SearchPage(
+            conversations: conversations,
+            agents: agents,
+            events: _events.stream)),
       (
         Icons.settings_outlined,
         Icons.settings,
@@ -2895,40 +2972,74 @@ class _ChatsPageState extends State<ChatsPage> {
                               if (agentsById[asInt(id)] != null)
                                 agentsById[asInt(id)]!,
                           ];
+                          // Row مخصص مش ListTile: الـListTile بيقيّد
+                          // ارتفاع الـleading فبيقص أيقونات الأعضاء اللي
+                          // تحت صورة الجروب (سكرين شوت زياد)
                           return Card(
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 6),
-                              // صورة الجروب فوق، وأيقونات الأعضاء صغيرة تحتها
-                              leading: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  groupAvatar(cv, convAgents, radius: 21),
-                                  if (convAgents.isNotEmpty) ...[
-                                    const SizedBox(height: 3),
-                                    miniMemberIcons(convAgents, radius: 8),
-                                  ],
-                                ],
-                              ),
-                              title: Text(cv['title'] ?? t('محادثة'),
-                                  style: TextStyle(
-                                      fontWeight: unread > 0
-                                          ? FontWeight.bold
-                                          : FontWeight.w600)),
-                              subtitle: Text(
-                                  [
-                                    templateAr(cv['template']),
-                                    if (convAgents.isNotEmpty)
-                                      convAgents
-                                          .take(3)
-                                          .map((a) => '${a['name'] ?? ''}')
-                                          .join(t('، ')),
-                                  ].join(' • '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () async {
+                                await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                        builder: (_) => ChatPage(
+                                            conversation: cv,
+                                            agents: widget.agents,
+                                            events: widget.events)));
+                                widget.reload();
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 10),
+                                child: Row(children: [
+                                  SizedBox(
+                                    width: 72,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        groupAvatar(cv, convAgents, radius: 20),
+                                        if (convAgents.isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          miniMemberIcons(convAgents, radius: 8),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(cv['title'] ?? t('محادثة'),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: unread > 0
+                                                    ? FontWeight.bold
+                                                    : FontWeight.w600)),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                            [
+                                              templateAr(cv['template']),
+                                              if (convAgents.isNotEmpty)
+                                                convAgents
+                                                    .take(3)
+                                                    .map((a) =>
+                                                        '${a['name'] ?? ''}')
+                                                    .join(t('، ')),
+                                            ].join(' • '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurfaceVariant)),
+                                      ],
+                                    ),
+                                  ),
                                   if (unread > 0)
                                     Container(
                                       padding: const EdgeInsets.symmetric(
@@ -2947,18 +3058,8 @@ class _ChatsPageState extends State<ChatsPage> {
                                     onEdit: () => _editChat(context, cv),
                                     onDelete: () => _deleteChat(context, cv),
                                   ),
-                                ],
+                                ]),
                               ),
-                              onTap: () async {
-                                await Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                        builder: (_) => ChatPage(
-                                            conversation: cv,
-                                            agents: widget.agents,
-                                            events: widget.events)));
-                                widget.reload();
-                              },
                             ),
                           );
                         },
@@ -2988,15 +3089,59 @@ class _UploadTask {
       total == null || total == 0 ? null : (sent / total!).clamp(0, 1);
 }
 
+bool isImageName(String name) {
+  final ext = name.split('.').last.toLowerCase();
+  return const {'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif'}
+      .contains(ext);
+}
+
+String guessMime(String name) {
+  final ext = name.split('.').last.toLowerCase();
+  return switch (ext) {
+    'png' => 'image/png',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'gif' => 'image/gif',
+    'webp' => 'image/webp',
+    'bmp' => 'image/bmp',
+    'heic' => 'image/heic',
+    'heif' => 'image/heif',
+    'pdf' => 'application/pdf',
+    'txt' => 'text/plain',
+    'mp3' => 'audio/mpeg',
+    'mp4' => 'video/mp4',
+    _ => 'application/octet-stream',
+  };
+}
+
+bool attachmentIsImage(Map<dynamic, dynamic> a) {
+  final mime = '${a['mime'] ?? a['mime_type'] ?? ''}';
+  if (mime.startsWith('image/')) return true;
+  return isImageName('${a['name'] ?? a['file_name'] ?? ''}');
+}
+
+/// مرفق مختار لسه ما اتبعتش: معاينة فوق البوكس، والإرسال يدوي بس
+class _PendingAttachment {
+  final PlatformFile file;
+  Uint8List? previewBytes;
+  _PendingAttachment(this.file);
+  String get name => file.name;
+  int? get size => file.lengthSync();
+  bool get isImage => isImageName(name);
+}
+
 class ChatPage extends StatefulWidget {
   final Map<String, dynamic> conversation;
   final List<dynamic> agents;
   final Stream<Map<String, dynamic>> events;
+
+  /// رسالة نفتح الشات عندها ونبرزها (من البحث مثلًا)
+  final int? highlightMessageId;
   const ChatPage(
       {super.key,
       required this.conversation,
       required this.agents,
-      required this.events});
+      required this.events,
+      this.highlightMessageId});
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -3033,15 +3178,57 @@ class _ChatPageState extends State<ChatPage> {
   String _speechLocaleLabel = '';
   bool _ignoreSpeechResults = false;
 
+  // لغة الفويس: اختيار المستخدم الصريح (بيثبت) يغلب، وبعده لغة النص
+  // المكتوب، وبعده لغة الواجهة. لغة نظام الجهاز الإنجليزية ما تغلبش أبدًا.
+  String? _speechLangPref;
+  String _speechLang = langNotifier.value == 'ar' ? 'ar' : 'en';
+
+  // ريبلاي + مرفقات مستنية الإرسال + إبراز رسالة (بحث/اقتباس/مثبتة)
+  final _inputFocus = FocusNode();
+  Map<dynamic, dynamic>? _replyTo;
+  final List<_PendingAttachment> _pendingAttachments = [];
+  final Map<String, List<PlatformFile>> _pendingFilesByClient = {};
+  final Map<String, List<int>> _uploadedIdsByClient = {};
+  final Map<String, GlobalKey> _messageKeys = {};
+  int? _highlightId;
+  Timer? _highlightTimer;
+  int _pinnedCycle = 0;
+
   int get convId => asInt(widget.conversation['id']);
 
   void _langChanged() {
+    if (_speechLangPref == null) {
+      _speechLang = langNotifier.value == 'ar' ? 'ar' : 'en';
+    }
     if (mounted) setState(() {});
+  }
+
+  Future<void> _loadSpeechLangPref() async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getString('speechLang');
+    if (!mounted || (v != 'ar' && v != 'en')) return;
+    setState(() {
+      _speechLangPref = v;
+      _speechLang = v!;
+    });
+  }
+
+  Future<void> _setSpeechLang(String v) async {
+    if (_listening && v != _speechLang) await _stopSpeech();
+    if (!mounted) return;
+    setState(() {
+      _speechLangPref = v;
+      _speechLang = v;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('speechLang', v);
   }
 
   @override
   void initState() {
     super.initState();
+    _highlightId = widget.highlightMessageId;
+    _loadSpeechLangPref();
     langNotifier.addListener(_langChanged);
     input.addListener(_onInputChanged);
     scroll.addListener(() {
@@ -3063,7 +3250,7 @@ class _ChatPageState extends State<ChatPage> {
       if (draft.isNotEmpty && input.text.isEmpty) input.text = draft;
       if (messages.isEmpty) messages = cached;
     });
-    _toBottom();
+    if (_highlightId == null) _toBottom();
     await load(immediate: true);
     _markRead();
     if (!mounted) return;
@@ -3075,6 +3262,12 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _onInputChanged() {
+    if (_speechLangPref == null) {
+      final script = _scriptLanguage(input.text);
+      if (script != null && script != _speechLang && mounted) {
+        setState(() => _speechLang = script);
+      }
+    }
     _draftTimer?.cancel();
     _draftTimer = Timer(const Duration(milliseconds: 350),
         () => ChatCache.saveDraft(convId, input.text));
@@ -3095,7 +3288,10 @@ class _ChatPageState extends State<ChatPage> {
       case 'message':
         _markRead();
         final payload = e['message'];
-        if (payload is Map && '${payload['text'] ?? ''}'.isNotEmpty) {
+        if (payload is Map &&
+            ('${payload['text'] ?? ''}'.isNotEmpty ||
+                (payload['attachments'] is List &&
+                    (payload['attachments'] as List).isNotEmpty))) {
           // الرسالة جت مع الحدث: نضيفها فورًا من غير طلب كامل
           _insertMessage(Map<dynamic, dynamic>.from(payload));
           _clearTypingStreaming();
@@ -3103,6 +3299,12 @@ class _ChatPageState extends State<ChatPage> {
           _clearTypingStreaming();
           load();
         }
+        break;
+      case 'message_pinned':
+      case 'message_unpinned':
+      case 'message_updated':
+      case 'message_deleted':
+        load();
         break;
       case 'typing':
         final label = '${e['agent_name'] ?? ''} ${t('بيكتب…')}';
@@ -3123,6 +3325,8 @@ class _ChatPageState extends State<ChatPage> {
           if (_nearBottom) _toBottom();
         });
         break;
+      default:
+        if ('${e['type']}'.contains('pin')) load();
     }
   }
 
@@ -3213,10 +3417,23 @@ class _ChatPageState extends State<ChatPage> {
       }
       setState(() => messages = merged);
       await ChatCache.saveMessages(convId, messages);
-      if (_firstLoad || _nearBottom) _toBottom();
-      _firstLoad = false;
+      if (_firstLoad && _highlightId != null) {
+        _firstLoad = false;
+        final id = _highlightId!;
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _scrollToMessage(id));
+      } else {
+        if (_firstLoad || _nearBottom) _toBottom();
+        _firstLoad = false;
+      }
     } catch (_) {
       // من غير اتصال: الشات المحفوظ يفضل ظاهر زي ما هو
+      if (_firstLoad && _highlightId != null) {
+        _firstLoad = false;
+        final id = _highlightId!;
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _scrollToMessage(id));
+      }
     }
   }
 
@@ -3225,6 +3442,162 @@ class _ChatPageState extends State<ChatPage> {
           scroll.jumpTo(scroll.position.maxScrollExtent);
         }
       });
+
+  void _setHighlight(int id) {
+    _highlightTimer?.cancel();
+    if (mounted) setState(() => _highlightId = id);
+    _highlightTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _highlightId == id) {
+        setState(() => _highlightId = null);
+      }
+    });
+  }
+
+  /// نقل لرسالة بالـid وإبرازها (اقتباس ريبلاي / شريط مثبتة / نتيجة بحث)
+  Future<void> _scrollToMessage(int id) async {
+    if (id == 0) return;
+    _setHighlight(id);
+    for (var attempt = 0; attempt < 24; attempt++) {
+      final idx = messages
+          .indexWhere((m) => m is Map && asInt(m['id']) == id);
+      if (idx < 0) {
+        if (attempt == 0) {
+          await load(immediate: true);
+          continue;
+        }
+        break;
+      }
+      final key = _messageKeys[_messageKey(messages[idx] as Map)];
+      final ctx = key?.currentContext;
+      if (ctx != null && ctx.mounted) {
+        await Scrollable.ensureVisible(ctx,
+            alignment: 0.35,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOut);
+        return;
+      }
+      if (!scroll.hasClients) return;
+      final pos = scroll.position;
+      if (attempt == 0) {
+        // تقدير متناسب مع مكان الرسالة، وبعدين نمشي بالشاشة
+        final estimate =
+            pos.maxScrollExtent * idx / (messages.isEmpty ? 1 : messages.length);
+        scroll.jumpTo(estimate.clamp(0, pos.maxScrollExtent));
+      } else {
+        // الرسالة فوق ولا تحت الجزء المرسوم دلوقتي؟
+        var firstBuilt = messages.length;
+        var lastBuilt = -1;
+        for (var i = 0; i < messages.length; i++) {
+          final m = messages[i];
+          if (m is Map &&
+              _messageKeys[_messageKey(m)]?.currentContext != null) {
+            if (i < firstBuilt) firstBuilt = i;
+            if (i > lastBuilt) lastBuilt = i;
+          }
+        }
+        final step = pos.viewportDimension * 0.9;
+        final target = idx > lastBuilt
+            ? pos.pixels + step
+            : idx < firstBuilt
+                ? pos.pixels - step
+                : pos.pixels;
+        scroll.jumpTo(target.clamp(0, pos.maxScrollExtent));
+      }
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    if (mounted) snack(context, t('الرسالة الأصلية مش موجودة في الشات ده'));
+  }
+
+  String _messageSnippet(Map<dynamic, dynamic> m) {
+    final text = '${m['text'] ?? ''}'.trim();
+    if (text.isNotEmpty) return text;
+    final atts = m['attachments'];
+    if (atts is List && atts.isNotEmpty && atts.first is Map) {
+      return '${(atts.first as Map)['name'] ?? t('مرفق')}';
+    }
+    final fileName = firstText(m, ['file_name', 'attachment_name']);
+    return fileName.isNotEmpty ? fileName : t('مرفق');
+  }
+
+  void _setReply(Map<dynamic, dynamic> m) {
+    setState(() => _replyTo = m);
+    _inputFocus.requestFocus();
+  }
+
+  List<Map<dynamic, dynamic>> get _pinnedMessages {
+    final pinned = <Map<dynamic, dynamic>>[
+      for (final m in messages)
+        if (m is Map && m['pinned_at'] != null) m,
+    ];
+    pinned.sort((a, b) => '${a['pinned_at']}'.compareTo('${b['pinned_at']}'));
+    return pinned;
+  }
+
+  Future<void> _togglePin(Map<dynamic, dynamic> m) async {
+    final id = asInt(m['id']);
+    if (id == 0) return;
+    final wasPinned = m['pinned_at'] != null;
+    final old = m['pinned_at'];
+    setState(() =>
+        m['pinned_at'] = wasPinned ? null : DateTime.now().toIso8601String());
+    try {
+      if (wasPinned) {
+        await api.delete('/api/messages/$id/pin');
+      } else {
+        await api.post('/api/messages/$id/pin', {});
+      }
+      if (mounted) {
+        snack(context,
+            t(wasPinned ? 'اتلغى تثبيت الرسالة' : 'اتثبتت الرسالة'));
+      }
+      load();
+    } catch (e) {
+      if (mounted) {
+        setState(() => m['pinned_at'] = old);
+        snack(context, errText(e));
+      }
+    }
+  }
+
+  void _messageMenu(Map<dynamic, dynamic> m) {
+    final pinned = m['pinned_at'] != null;
+    final text = '${m['text'] ?? ''}'.trim();
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (asInt(m['id']) != 0)
+            ListTile(
+              leading: const Icon(Icons.reply),
+            title: Text(t('رد')),
+              onTap: () {
+                Navigator.pop(c);
+                _setReply(m);
+              },
+            ),
+          if (asInt(m['id']) != 0)
+            ListTile(
+              leading: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
+              title: Text(t(pinned ? 'إلغاء التثبيت' : 'تثبيت الرسالة')),
+              onTap: () {
+                Navigator.pop(c);
+                _togglePin(m);
+              },
+            ),
+          if (text.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: Text(t('نسخ النص')),
+              onTap: () {
+                Navigator.pop(c);
+                copyText(context, text);
+              },
+            ),
+        ]),
+      ),
+    );
+  }
 
   /// إرسال متفائل: الرسالة تظهر فورًا، وبعدين توصل في الخلفية.
   /// لو فشلت بتفضل ظاهرة بعلامة "ما اتبعتش" وزر إعادة محاولة.
@@ -3237,19 +3610,49 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() => _listening = false);
     }
     final text = input.text.trim();
-    if (text.isEmpty) return;
+    final attachments = List<_PendingAttachment>.of(_pendingAttachments);
+    // من غير نص ومن غير مرفقات مفيش حاجة تتبعت؛ مرفق لوحده يتبعت عادي
+    if (text.isEmpty && attachments.isEmpty) return;
+    final reply = _replyTo;
+    final clientId = newClientId();
     final msg = <dynamic, dynamic>{
-      'client_id': newClientId(),
+      'client_id': clientId,
       'conversation_id': convId,
       'sender_type': 'user',
       'sender_name': '${api.user?['name'] ?? ''}',
       'text': text,
       'created_at': DateTime.now().toIso8601String(),
       '_pending': true,
+      if (reply != null && asInt(reply['id']) != 0) ...{
+        'reply_to_id': asInt(reply['id']),
+        'reply_to': {
+          'id': asInt(reply['id']),
+          'sender_name': '${reply['sender_name'] ?? ''}',
+          'text': _messageSnippet(reply),
+        },
+      },
+      if (attachments.isNotEmpty)
+        'attachments': [
+          for (final a in attachments)
+            <dynamic, dynamic>{
+              'name': a.name,
+              'size': a.size,
+              'mime': guessMime(a.name),
+              'url': '',
+              if (a.previewBytes != null) '_bytes': a.previewBytes,
+            },
+        ],
     };
+    if (attachments.isNotEmpty) {
+      _pendingFilesByClient[clientId] = [for (final a in attachments) a.file];
+    }
     input.clear();
     ChatCache.saveDraft(convId, '');
-    setState(() => messages = [...messages, msg]);
+    setState(() {
+      messages = [...messages, msg];
+      _pendingAttachments.clear();
+      _replyTo = null;
+    });
     ChatCache.saveMessages(convId, messages);
     _nearBottom = true;
     _toBottom();
@@ -3267,10 +3670,39 @@ class _ChatPageState extends State<ChatPage> {
     target['_pending'] = true;
     target['_failed'] = false;
     if (mounted) setState(() {});
+    final clientId = '${target['client_id']}';
     try {
+      // المرفقات بتترفع الأول (raw يرجع file من غير رسالة)، وبعدين
+      // الرسالة نفسها بـattachment_ids. اللي اترفع ما بيترفعش تاني
+      // في إعادة المحاولة.
+      final files = _pendingFilesByClient[clientId] ?? const <PlatformFile>[];
+      final ids = List<int>.of(_uploadedIdsByClient[clientId] ??
+          [for (final id in (target['attachment_ids'] as List? ?? [])) asInt(id)]);
+      for (var i = ids.length; i < files.length; i++) {
+        final uploaded = await _uploadAttachmentFile(files[i]);
+        final fileId = asInt(uploaded['id']);
+        if (fileId == 0) {
+          throw ApiException(t('حصل خطأ، حاول تاني'));
+        }
+        ids.add(fileId);
+        _uploadedIdsByClient[clientId] = List<int>.of(ids);
+        target['attachment_ids'] = List<int>.of(ids);
+        final atts = target['attachments'];
+        if (atts is List && i < atts.length && atts[i] is Map) {
+          (atts[i] as Map).addAll(uploaded);
+        }
+        if (mounted) setState(() {});
+        await ChatCache.saveMessages(convId, messages);
+      }
       final data = await api.post(
         '/api/conversations/$convId/messages',
-        {'text': '${target['text']}', 'client_id': target['client_id']},
+        {
+          'text': '${target['text']}',
+          'client_id': target['client_id'],
+          if (target['reply_to_id'] != null)
+            'reply_to_id': target['reply_to_id'],
+          if (ids.isNotEmpty) 'attachment_ids': ids,
+        },
         retryable: true, // نفس client_id، فإعادة 502 مش هتكرر الرسالة
         timeout: const Duration(seconds: 20),
       );
@@ -3279,12 +3711,20 @@ class _ChatPageState extends State<ChatPage> {
       final returned = data is Map
           ? (data['message'] is Map ? data['message'] as Map : data)
           : null;
-      if (returned != null && returned['id'] != null) {
-        target['id'] = returned['id'];
-        if (returned['created_at'] != null) {
-          target['created_at'] = returned['created_at'];
+      if (returned != null) {
+        for (final k in [
+          'id',
+          'created_at',
+          'reply_to_id',
+          'reply_to',
+          'pinned_at',
+          'attachments',
+        ]) {
+          if (returned[k] != null) target[k] = returned[k];
         }
       }
+      _pendingFilesByClient.remove(clientId);
+      _uploadedIdsByClient.remove(clientId);
       if (mounted) setState(() {});
       await ChatCache.saveMessages(convId, messages);
       load(); // رد الـAI لو الـWS واقع
@@ -3296,6 +3736,46 @@ class _ChatPageState extends State<ChatPage> {
         if (!fromRestore) snack(context, errText(e));
       }
       await ChatCache.saveMessages(convId, messages);
+    }
+  }
+
+  /// رفع مرفق واحد خام مع شريط تقدم، ويرجع بيانات الـfile من السيرفر
+  Future<Map<dynamic, dynamic>> _uploadAttachmentFile(PlatformFile file) async {
+    final task = _UploadTask(file.name, file.lengthSync());
+    _uploads.add(task);
+    _bumpUploads();
+    try {
+      final data = await api.uploadRaw(
+        conversationId: convId,
+        file: file,
+        client: task.client,
+        onProgress: (sent, total) {
+          task.sent = sent;
+          task.total = total;
+          _uploadUiTimer ??= Timer(const Duration(milliseconds: 120), () {
+            _uploadUiTimer = null;
+            _bumpUploads(); // شريط الرفع بس
+          });
+        },
+      );
+      task.done = true;
+      task.sent = task.total ?? task.sent;
+      if (data is Map) {
+        final f = data['file'];
+        if (f is Map) return Map<dynamic, dynamic>.from(f);
+        return Map<dynamic, dynamic>.from(data);
+      }
+      return {};
+    } catch (e) {
+      task.error = task.cancelled ? t('اتلغى الرفع') : errText(e);
+      rethrow;
+    } finally {
+      task.client.close();
+      _bumpUploads();
+      Future<void>.delayed(const Duration(seconds: 4), () {
+        _uploads.remove(task);
+        _bumpUploads();
+      });
     }
   }
 
@@ -3324,70 +3804,60 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  // ---------- رفع ملفات بأي حجم مع تقدم ----------
-  Future<void> _pickAndUpload() async {
+  // ---------- مرفقات واتساب: اختيار = معاينة بس، الإرسال يدوي ----------
+  Future<void> _pickAttachments() async {
+    final imageOnly = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.photo_outlined, color: kTeal),
+            title: Text(t('اختار صورة')),
+            onTap: () => Navigator.pop(c, true),
+          ),
+          ListTile(
+            leading: const Icon(Icons.insert_drive_file_outlined, color: kOrange),
+            title: Text(t('اختار ملف')),
+            onTap: () => Navigator.pop(c, false),
+          ),
+        ]),
+      ),
+    );
+    if (imageOnly == null) return;
     List<PlatformFile> files;
     try {
-      files = await FilePicker.pickFiles();
+      files = await FilePicker.pickFiles(
+          type: imageOnly ? FileType.image : FileType.any);
     } catch (e) {
       if (mounted) snack(context, errText(e));
       return;
     }
-    for (final file in files) {
-      await _uploadOne(file);
-    }
-    if (files.isNotEmpty) load(immediate: true);
-  }
-
-  Future<void> _uploadOne(PlatformFile file) async {
-    final task = _UploadTask(file.name, file.lengthSync());
-    _uploads.add(task);
-    _bumpUploads();
-    try {
-      await api.uploadRaw(
-        conversationId: convId,
-        file: file,
-        client: task.client,
-        onProgress: (sent, total) {
-          task.sent = sent;
-          task.total = total;
-          _uploadUiTimer ??= Timer(const Duration(milliseconds: 120), () {
-            _uploadUiTimer = null;
-            _bumpUploads(); // شريط الرفع بس
-          });
-        },
-      );
-      task.done = true;
-      task.sent = task.total ?? task.sent;
-      if (mounted) snack(context, '${t('اترفع الملف')}: ${file.name}');
-    } catch (e) {
-      task.error = task.cancelled ? t('اتلغى الرفع') : errText(e);
-      if (mounted && !task.cancelled) snack(context, task.error!);
-    } finally {
-      task.client.close();
-      _bumpUploads();
-      Future<void>.delayed(const Duration(seconds: 5), () {
-        if (task.done) {
-          _uploads.remove(task);
-          _bumpUploads();
+    if (files.isEmpty || !mounted) return;
+    final added = [for (final f in files) _PendingAttachment(f)];
+    setState(() => _pendingAttachments.addAll(added));
+    _inputFocus.requestFocus();
+    // معاينة الصورة المحلية فورًا (لحد 20MB، الأكبر أيقونة بس)
+    for (final a in added) {
+      if (!a.isImage) continue;
+      final size = a.size;
+      if (size != null && size > 20 * 1024 * 1024) continue;
+      try {
+        final bytes = await a.file.readAsBytes();
+        if (!mounted) return;
+        if (_pendingAttachments.contains(a)) {
+          setState(() => a.previewBytes = bytes);
         }
-      });
+      } catch (_) {}
     }
   }
 
   // ---------- تسجيل صوتي: كلام -> نص في البوكس، وقف ثم Send يدوي ----------
-  // لغة الكيبورد الحالية مش مكشوفة لأي تطبيق على أي منصة (Android/iOS/
-  // macOS/Windows كلها ما بتديش الـkeyboard layout الحالي لـFlutter ولا
-  // لـspeech_to_text). أقرب حل موثوق، بالترتيب:
-  //  1) لغة الحروف اللي المستخدم كتبها فعلًا في البوكس (عربي/لاتيني) —
-  //     دي أقرب إشارة للكيبورد اللي كان شغال بيه.
-  //  2) لغات الجهاز المفضلة بترتيبها (platformDispatcher.locales):
-  //     تطابق كامل (ar_EG) وبعدين نفس اللغة بأي دولة.
-  //  3) لغة التطبيق (عربي -> ar_EG، إنجليزي -> en_US).
-  //  4) لغة النظام عند محرك التعرف نفسه (systemLocale) — مهم خصوصًا على
-  //     Windows اللي غالبًا ما بيدعمش غير لغة النظام.
-  // ولو المحرك رفض اللغة المختارة (خطأ دائم قبل أي نتيجة) بنعيد المحاولة
-  // مرة واحدة بلغة fallback (لغة النظام أو لغة التطبيق التانية).
+  // لغة الكيبورد الحالية مش مكشوفة لأي تطبيق، فالاختيار بالترتيب:
+  //  1) تبديل عربي/English اللي المستخدم اختاره (بيثبت في التفضيلات).
+  //  2) لغة الحروف المكتوبة فعلًا في البوكس.
+  //  3) لغة الواجهة (عربي -> ar_EG).
+  // لغة نظام الجهاز الإنجليزية ما تغلبش العربي أبدًا، والـfallback
+  // لو ar_EG مش متاح بيكون عربي تاني، مش إنجليزي.
   bool _speechGotResult = false;
   bool _speechRetried = false;
   String? _speechFallbackLocale;
@@ -3407,75 +3877,50 @@ class _ChatPageState extends State<ChatPage> {
     return arabic >= latin ? 'ar' : 'en';
   }
 
-  /// بيرجع (اللغة الأساسية، لغة fallback أو null)
+  /// بيرجع (اللغة الأساسية، لغة fallback أو null).
+  /// اللغة المطلوبة: اختيار المستخدم المثبت، وإلا لغة النص المكتوب،
+  /// وإلا لغة الواجهة. عربي يعني ar_EG الأول وبعده أي عربي متاح —
+  /// لغة نظام الجهاز (إنجليزي غالبًا) ما تدخلش في الاختيار خالص.
   Future<(String, String?)> _pickSpeechLocale() async {
+    final desired = _speechLangPref ??
+        _scriptLanguage(input.text) ??
+        (langNotifier.value == 'ar' ? 'ar' : 'en');
+    _speechLang = desired;
+    final preferredId = desired == 'ar' ? 'ar_EG' : 'en_US';
+    final preferredCountry = desired == 'ar' ? 'eg' : 'us';
     List<stt.LocaleName> locales = [];
     try {
       locales = await _speech.locales();
     } catch (_) {}
     String norm(String id) => id.toLowerCase().replaceAll('-', '_');
-    stt.LocaleName? exact(String tag) {
-      for (final l in locales) {
-        if (norm(l.localeId) == norm(tag)) return l;
-      }
-      return null;
+    // كل لغات نفس اللغة المطلوبة بس، المفضلة الأول
+    final sameLang = [
+      for (final l in locales)
+        if (norm(l.localeId) == desired ||
+            norm(l.localeId).startsWith('${desired}_'))
+          l,
+    ]..sort((a, b) {
+        int rank(stt.LocaleName l) =>
+            norm(l.localeId) == '${desired}_$preferredCountry' ? 0 : 1;
+        return rank(a).compareTo(rank(b));
+      });
+    if (sameLang.isEmpty) {
+      // المحرك ما أعلنش اللغة: نجرب ar_EG صراحة، والـfallback عربي برضه
+      _speechLocaleLabel =
+          desired == 'ar' ? 'العربية (مصر)' : 'English (US)';
+      return (preferredId, desired == 'ar' ? 'ar' : 'en_GB');
     }
-
-    stt.LocaleName? byLanguage(String lang) {
-      // عربي مصري الأول، وبعده أي عربي؛ إنجليزي أمريكي الأول
-      final preferredCountry = lang == 'ar' ? 'eg' : 'us';
-      stt.LocaleName? any;
-      for (final l in locales) {
-        final id = norm(l.localeId);
-        if (id == lang || id.startsWith('${lang}_')) {
-          if (id == '${lang}_$preferredCountry') return l;
-          any ??= l;
-        }
-      }
-      return any;
-    }
-
-    final candidates = <stt.LocaleName>[];
-    void addCandidate(stt.LocaleName? l) {
-      if (l != null && !candidates.any((c) => c.localeId == l.localeId)) {
-        candidates.add(l);
-      }
-    }
-
-    // 1) لغة اللي اتكتب في البوكس
-    final script = _scriptLanguage(input.text);
-    if (script != null) {
-      addCandidate(exact(script == 'ar' ? 'ar_EG' : 'en_US'));
-      addCandidate(byLanguage(script));
-    }
-    // 2) لغات الجهاز بترتيب تفضيل المستخدم
-    for (final locale in WidgetsBinding.instance.platformDispatcher.locales) {
-      final tag = locale.countryCode == null || locale.countryCode!.isEmpty
-          ? locale.languageCode
-          : '${locale.languageCode}_${locale.countryCode}';
-      addCandidate(exact(tag));
-      addCandidate(byLanguage(locale.languageCode));
-    }
-    // 3) لغة التطبيق
-    final appLang = langNotifier.value == 'ar' ? 'ar' : 'en';
-    addCandidate(exact(appLang == 'ar' ? 'ar_EG' : 'en_US'));
-    addCandidate(byLanguage(appLang));
-    // 4) لغة نظام محرك التعرف
-    try {
-      addCandidate(await _speech.systemLocale());
-    } catch (_) {}
-    // 5) أي لغة متاحة، وبعدها الافتراضي الصريح
-    if (locales.isNotEmpty) addCandidate(locales.first);
-
-    if (candidates.isEmpty) {
-      final fallbackId = appLang == 'ar' ? 'ar_EG' : 'en_US';
-      _speechLocaleLabel = appLang == 'ar' ? 'العربية (مصر)' : 'English (US)';
-      return (fallbackId, appLang == 'ar' ? 'en_US' : 'ar_EG');
-    }
-    _speechLocaleLabel = candidates.first.name;
+    final first = sameLang.first;
+    _speechLocaleLabel = norm(first.localeId) == norm(preferredId)
+        ? (desired == 'ar' ? 'العربية (مصر)' : 'English (US)')
+        : first.name;
     return (
-      candidates.first.localeId,
-      candidates.length > 1 ? candidates[1].localeId : null,
+      first.localeId,
+      sameLang.length > 1
+          ? sameLang[1].localeId
+          : (norm(first.localeId) == norm(preferredId)
+              ? (desired == 'ar' ? 'ar' : 'en_GB')
+              : preferredId),
     );
   }
 
@@ -3523,6 +3968,9 @@ class _ChatPageState extends State<ChatPage> {
               !_speechRetried &&
               fallback != null) {
             _speechRetried = true;
+            _speechLocaleLabel = fallback.toLowerCase().startsWith('ar')
+                ? 'العربية'
+                : 'English';
             try {
               await _startListening(fallback);
               return;
@@ -4149,7 +4597,7 @@ class _ChatPageState extends State<ChatPage> {
             TextButton.icon(
               onPressed: () {
                 Navigator.pop(c);
-                _pickAndUpload();
+                _pickAttachments();
               },
               icon: const Icon(Icons.upload_file_outlined),
               label: Text(t('رفع ملف')),
@@ -4249,7 +4697,9 @@ class _ChatPageState extends State<ChatPage> {
     _streaming.dispose();
     _mentionQuery.dispose();
     _uploadsVersion.dispose();
+    _highlightTimer?.cancel();
     if (_listening) _speech.cancel();
+    _inputFocus.dispose();
     input.dispose();
     scroll.dispose();
     super.dispose();
@@ -4329,6 +4779,62 @@ class _ChatPageState extends State<ChatPage> {
         ],
       ),
       body: Column(children: [
+        // شريط الرسالة المثبتة زي واتساب: دوس ينقلك ليها (وبيلف على
+        // المثبتات لو أكتر من واحدة)، و× يلغي تثبيت اللي ظاهرة
+        Builder(builder: (context) {
+          final pinned = _pinnedMessages;
+          if (pinned.isEmpty) return const SizedBox.shrink();
+          final shown =
+              pinned[pinned.length - 1 - (_pinnedCycle % pinned.length)];
+          final cs = Theme.of(context).colorScheme;
+          return Material(
+            color: kOrange.withValues(alpha: 0.10),
+            child: InkWell(
+              onTap: () {
+                _scrollToMessage(asInt(shown['id']));
+                setState(() => _pinnedCycle++);
+              },
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 4, 7),
+                child: Row(children: [
+                  const Icon(Icons.push_pin, size: 18, color: kOrange),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                            pinned.length > 1
+                                ? '${t('رسالة مثبتة')} (${pinned.length})'
+                                : t('رسالة مثبتة'),
+                            style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: kOrange)),
+                        Text(
+                            '${shown['sender_name'] ?? ''}: ${_messageSnippet(shown)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13, color: cs.onSurface)),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: t('إلغاء التثبيت'),
+                    icon: const Icon(Icons.close, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      setState(() => _pinnedCycle = 0);
+                      _togglePin(shown);
+                    },
+                  ),
+                ]),
+              ),
+            ),
+          );
+        }),
         Expanded(
           child: RepaintBoundary(
             child: ListView.builder(
@@ -4357,21 +4863,33 @@ class _ChatPageState extends State<ChatPage> {
                 }
                 final m = messages[i] as Map<dynamic, dynamic>;
                 final mine = m['sender_type'] == 'user';
+                final highlighted =
+                    _highlightId != null && asInt(m['id']) == _highlightId;
                 return KeyedSubtree(
-                  key: ValueKey(_messageKey(m)),
-                  child: _bubble(
-                    context,
-                    '${m['sender_name'] ?? ''}',
-                    '${m['text'] ?? ''}',
-                    mine,
-                    system: m['sender_type'] == 'system',
-                    agent: mine ? null : _agentForMessage(m),
-                    time: firstText(m, ['created_at', 'time']),
-                    pending: m['_pending'] == true,
-                    failed: m['_failed'] == true,
-                    fileName: firstText(m, ['file_name', 'attachment_name']),
-                    onRetry: () => _deliver(m),
-                    onDeleteLocal: () => _deleteLocalMessage(m),
+                  key: _messageKeys.putIfAbsent(
+                      _messageKey(m), () => GlobalKey()),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 350),
+                    decoration: BoxDecoration(
+                      color: highlighted
+                          ? kOrange.withValues(alpha: 0.20)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: _bubble(
+                      context,
+                      '${m['sender_name'] ?? ''}',
+                      '${m['text'] ?? ''}',
+                      mine,
+                      system: m['sender_type'] == 'system',
+                      agent: mine ? null : _agentForMessage(m),
+                      time: firstText(m, ['created_at', 'time']),
+                      pending: m['_pending'] == true,
+                      failed: m['_failed'] == true,
+                      message: m,
+                      onRetry: () => _deliver(m),
+                      onDeleteLocal: () => _deleteLocalMessage(m),
+                    ),
                   ),
                 );
               },
@@ -4515,33 +5033,213 @@ class _ChatPageState extends State<ChatPage> {
               ]),
             ),
           ),
+        if (_replyTo != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
+              decoration: BoxDecoration(
+                color: kTeal.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(14),
+                border: const BorderDirectional(
+                    start: BorderSide(color: kTeal, width: 4)),
+              ),
+              child: Row(children: [
+                const Icon(Icons.reply, size: 18, color: kTeal),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                          '${t('الرد على')} ${_replyTo!['sender_name'] ?? ''}',
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: kTeal)),
+                      Text(_messageSnippet(_replyTo!),
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: t('إلغاء الرد'),
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () => setState(() => _replyTo = null),
+                ),
+              ]),
+            ),
+          ),
+        if (_pendingAttachments.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: 84,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _pendingAttachments.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) {
+                      final a = _pendingAttachments[i];
+                      return Stack(children: [
+                        Container(
+                          width: 84,
+                          height: 84,
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .outlineVariant),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: a.previewBytes != null
+                              ? Image.memory(a.previewBytes!,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 336,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                      Icons.image_outlined,
+                                      size: 32,
+                                      color: kTeal))
+                              : Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                          a.isImage
+                                              ? Icons.image_outlined
+                                              : Icons.insert_drive_file_outlined,
+                                          size: 28,
+                                          color: kTeal),
+                                      const SizedBox(height: 4),
+                                      Text(a.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(fontSize: 10.5)),
+                                      if (a.size != null)
+                                        Text(formatBytes(a.size!),
+                                            style:
+                                                const TextStyle(fontSize: 10)),
+                                    ],
+                                  ),
+                                ),
+                        ),
+                        PositionedDirectional(
+                          top: 2,
+                          end: 2,
+                          child: Material(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => setState(
+                                  () => _pendingAttachments.remove(a)),
+                              child: Tooltip(
+                                message: t('شيل المرفق'),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(3),
+                                  child: Icon(Icons.close,
+                                      size: 15, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ]);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(t('هيتبعت لما تدوس إرسال'),
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+        // تبديل لغة الفويس واضح وبيثبت: عربي / English
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 12, 0),
+          child: Row(children: [
+            const Icon(Icons.mic_none, size: 17, color: kTeal),
+            const SizedBox(width: 6),
+            Text(t('لغة التسجيل الصوتي'),
+                style: const TextStyle(
+                    fontSize: 12.5, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 10),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'ar', label: Text('عربي')),
+                ButtonSegment(value: 'en', label: Text('English')),
+              ],
+              selected: {_speechLang},
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                textStyle: const TextStyle(
+                    fontSize: 12.5, fontWeight: FontWeight.bold),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              onSelectionChanged: (v) => _setSpeechLang(v.first),
+            ),
+          ]),
+        ),
         ValueListenableBuilder<String?>(
           valueListenable: _mentionQuery,
           builder: (_, mentionQuery, __) {
-            final suggestions = mentionQuery == null
-                ? const <dynamic>[]
-                : widget.agents
-                    .where((a) => '${a['name']}'.contains(mentionQuery))
-                    .toList();
-            if (suggestions.isEmpty) return const SizedBox.shrink();
+            if (mentionQuery == null) return const SizedBox.shrink();
+            final q = mentionQuery.toLowerCase();
+            final source =
+                convAgents.isNotEmpty ? convAgents : widget.agents;
+            final suggestions = source
+                .where((a) =>
+                    '${a['name']}'.toLowerCase().contains(q))
+                .toList();
+            final showAll =
+                q.isEmpty || 'all'.startsWith(q) || 'الكل'.contains(mentionQuery);
+            if (suggestions.isEmpty && !showAll) {
+              return const SizedBox.shrink();
+            }
+            void insertMention(String name) {
+              final text = input.text;
+              input.text =
+                  '${text.substring(0, text.lastIndexOf('@'))}@$name ';
+              input.selection = TextSelection.fromPosition(
+                  TextPosition(offset: input.text.length));
+              _inputFocus.requestFocus();
+            }
+
             return SizedBox(
-              height: 44,
+              height: 48,
               child: ListView(
                 scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 children: [
+                  if (showAll)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ActionChip(
+                        avatar: const Icon(Icons.groups, size: 17, color: kOrange),
+                        label: Text('@all • ${t('الكل')}'),
+                        onPressed: () => insertMention('all'),
+                      ),
+                    ),
                   for (final a in suggestions)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: ActionChip(
                         avatar: agentAvatar(a as Map, radius: 11),
                         label: Text('@${a['name']}'),
-                        onPressed: () {
-                          final text = input.text;
-                          input.text =
-                              '${text.substring(0, text.lastIndexOf('@'))}@${a['name']} ';
-                          input.selection = TextSelection.fromPosition(
-                              TextPosition(offset: input.text.length));
-                        },
+                        onPressed: () => insertMention('${a['name']}'),
                       ),
                     ),
                 ],
@@ -4556,7 +5254,7 @@ class _ChatPageState extends State<ChatPage> {
               IconButton(
                 tooltip: '${t('رفع ملف')} — ${t('ارفع أي ملف بأي حجم')}',
                 icon: const Icon(Icons.attach_file),
-                onPressed: _pickAndUpload,
+                onPressed: _pickAttachments,
               ),
               IconButton(
                 tooltip: _listening ? t('وقف التسجيل') : t('تسجيل صوتي'),
@@ -4594,6 +5292,7 @@ class _ChatPageState extends State<ChatPage> {
                   },
                   child: TextField(
                     controller: input,
+                    focusNode: _inputFocus,
                     minLines: 1,
                     maxLines: 5,
                     textInputAction: TextInputAction.newline,
@@ -4635,13 +5334,187 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Widget _quoteWidget(Map<dynamic, dynamic> reply, bool mine) {
+    final cs = Theme.of(context).colorScheme;
+    final replyId = asInt(reply['id']);
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: replyId == 0 ? null : () => _scrollToMessage(replyId),
+      child: Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
+        decoration: BoxDecoration(
+          color: mine
+              ? Colors.white.withValues(alpha: 0.20)
+              : kTeal.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(10),
+          border: BorderDirectional(
+              start: BorderSide(color: mine ? Colors.white : kTeal, width: 4)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${reply['sender_name'] ?? ''}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: mine ? Colors.white : kTeal)),
+          Text('${reply['text'] ?? ''}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  color: mine
+                      ? Colors.white.withValues(alpha: 0.92)
+                      : cs.onSurfaceVariant)),
+        ]),
+      ),
+    );
+  }
+
+  void _showImagePreview(Map<dynamic, dynamic> att) {
+    final bytes = att['_bytes'];
+    final url = '${att['url'] ?? ''}';
+    showDialog<void>(
+      context: context,
+      builder: (c) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          AppBar(
+            automaticallyImplyLeading: false,
+            title: Text('${att['name'] ?? t('صورة')}',
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            actions: [
+              IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(c)),
+            ],
+          ),
+          Flexible(
+            child: InteractiveViewer(
+              child: bytes is Uint8List
+                  ? Image.memory(bytes, fit: BoxFit.contain)
+                  : Image.network(
+                      api.absoluteUrl(url),
+                      fit: BoxFit.contain,
+                      headers: {
+                        if (api.token != null)
+                          'Authorization': 'Bearer ${api.token}',
+                        ...tunnelHeadersFor(api.absoluteUrl(url)),
+                      },
+                      errorBuilder: (_, __, ___) => Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(t('حصل خطأ، حاول تاني')),
+                      ),
+                    ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _attachmentWidget(Map<dynamic, dynamic> att, bool mine) {
+    final cs = Theme.of(context).colorScheme;
+    final name = '${att['name'] ?? att['file_name'] ?? t('مرفق')}';
+    final url = '${att['url'] ?? ''}';
+    final bytes = att['_bytes'];
+    final size = asInt(att['size']);
+    if (attachmentIsImage(att) && (bytes is Uint8List || url.isNotEmpty)) {
+      final screenW = MediaQuery.of(context).size.width;
+      final imgW = screenW > 860 ? 248.0 : (screenW * 0.78 - 28).clamp(160.0, 248.0);
+      final imgH = imgW * 0.75;
+      final image = bytes is Uint8List
+          ? Image.memory(bytes,
+              width: imgW,
+              height: imgH,
+              fit: BoxFit.cover,
+              cacheWidth: 744,
+              errorBuilder: (_, __, ___) => SizedBox(
+                  width: imgW,
+                  height: 120,
+                  child: const Icon(Icons.broken_image_outlined, size: 40)))
+          : Image.network(
+              api.absoluteUrl(url),
+              width: imgW,
+              height: imgH,
+              fit: BoxFit.cover,
+              cacheWidth: 744,
+              headers: {
+                if (api.token != null) 'Authorization': 'Bearer ${api.token}',
+                ...tunnelHeadersFor(api.absoluteUrl(url)),
+              },
+              loadingBuilder: (_, child, progress) => progress == null
+                  ? child
+                  : SizedBox(
+                      width: imgW,
+                      height: imgH,
+                      child: const Center(child: CircularProgressIndicator())),
+              errorBuilder: (_, __, ___) => SizedBox(
+                  width: imgW,
+                  height: 120,
+                  child: const Icon(Icons.broken_image_outlined, size: 40)),
+            );
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _showImagePreview(att),
+        child: ClipRRect(borderRadius: BorderRadius.circular(14), child: image),
+      );
+    }
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: url.isEmpty && att['id'] == null
+          ? null
+          : () => _downloadFile(Map<dynamic, dynamic>.from(att)),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 260),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: mine
+              ? Colors.white.withValues(alpha: 0.18)
+              : cs.surfaceContainerHighest.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(
+              attachmentIsImage(att)
+                  ? Icons.image_outlined
+                  : Icons.insert_drive_file_outlined,
+              size: 22,
+              color: mine ? Colors.white : kTeal),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: mine ? Colors.white : cs.onSurface)),
+                if (size > 0)
+                  Text(formatBytes(size),
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: mine
+                              ? Colors.white.withValues(alpha: 0.8)
+                              : cs.onSurfaceVariant)),
+              ],
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _bubble(BuildContext context, String name, String text, bool mine,
       {bool system = false,
       Map<dynamic, dynamic>? agent,
       String time = '',
       bool pending = false,
       bool failed = false,
-      String fileName = '',
+      Map<dynamic, dynamic>? message,
       VoidCallback? onRetry,
       VoidCallback? onDeleteLocal}) {
     final cs = Theme.of(context).colorScheme;
@@ -4665,6 +5538,33 @@ class _ChatPageState extends State<ChatPage> {
         time.length > 16 && (time.contains('T') || time.contains(' '))
             ? time.substring(11, 16)
             : time;
+    // اقتباس الريبلاي: من reply_to، وإلا ندور على الأصلية بالـid
+    Map<dynamic, dynamic>? reply;
+    if (message != null) {
+      if (message['reply_to'] is Map) {
+        reply = message['reply_to'] as Map;
+      } else if (message['reply_to_id'] != null) {
+        for (final m in messages) {
+          if (m is Map && asInt(m['id']) == asInt(message['reply_to_id'])) {
+            reply = {
+              'id': m['id'],
+              'sender_name': m['sender_name'],
+              'text': _messageSnippet(m),
+            };
+            break;
+          }
+        }
+      }
+    }
+    final attachments = <Map<dynamic, dynamic>>[
+      if (message?['attachments'] is List)
+        for (final a in message!['attachments'] as List)
+          if (a is Map) a,
+    ];
+    final legacyFile = message == null || attachments.isNotEmpty
+        ? ''
+        : firstText(message, ['file_name', 'attachment_name']);
+    final pinned = message?['pinned_at'] != null;
     final bubble = Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       constraints:
@@ -4696,13 +5596,21 @@ class _ChatPageState extends State<ChatPage> {
                   fontWeight: FontWeight.bold, fontSize: 12.5, color: kTeal)),
           const SizedBox(height: 3),
         ],
-        if (fileName.isNotEmpty) ...[
+        if (reply != null) ...[
+          _quoteWidget(reply, mine),
+          const SizedBox(height: 6),
+        ],
+        for (final att in attachments) ...[
+          _attachmentWidget(att, mine),
+          const SizedBox(height: 6),
+        ],
+        if (legacyFile.isNotEmpty) ...[
           Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.insert_drive_file_outlined,
                 size: 16, color: mine ? Colors.white : kTeal),
             const SizedBox(width: 6),
             Flexible(
-                child: Text(fileName,
+                child: Text(legacyFile,
                     style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: mine ? Colors.white : cs.onSurface))),
@@ -4710,13 +5618,21 @@ class _ChatPageState extends State<ChatPage> {
           if (text.isNotEmpty) const SizedBox(height: 4),
         ],
         if (text.isNotEmpty)
-          SelectableText(text,
+          Text(text,
               style: TextStyle(
                   fontSize: 15,
                   height: 1.45,
                   color: mine ? Colors.white : cs.onSurface)),
         const SizedBox(height: 4),
         Row(mainAxisSize: MainAxisSize.min, children: [
+          if (pinned) ...[
+            Icon(Icons.push_pin,
+                size: 12,
+                color: mine
+                    ? Colors.white.withValues(alpha: 0.85)
+                    : kOrange),
+            const SizedBox(width: 4),
+          ],
           if (timeLabel.isNotEmpty)
             Text(timeLabel,
                 style: TextStyle(
@@ -4781,7 +5697,17 @@ class _ChatPageState extends State<ChatPage> {
                 : agentAvatar({'name': name}, radius: 16),
             const SizedBox(width: 8),
           ],
-          Flexible(child: bubble),
+          Flexible(
+            // ضغط مطول (أو كليك يمين) = قائمة رد/تثبيت/نسخ
+            child: message == null
+                ? bubble
+                : GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onLongPress: () => _messageMenu(message),
+                    onSecondaryTap: () => _messageMenu(message),
+                    child: bubble,
+                  ),
+          ),
         ],
       ),
     );
@@ -5017,24 +5943,24 @@ AiService? serviceById(String? id) {
 
 /// النموذج الافتراضي الصحيح لكل خدمة API (نفس كتالوج السيرفر)
 const defaultModels = <String, String>{
-  'claude': 'claude-sonnet-4-5',
-  'chatgpt': 'gpt-4o-mini',
-  'gemini': 'gemini-2.5-flash',
+  'claude': 'claude-sonnet-5-6',
+  'chatgpt': 'gpt-5-mini',
+  'gemini': 'gemini-4-hydrogen',
   'grok': 'grok-4',
-  'kimi': 'moonshot-v1-8k',
+  'kimi': 'kimi-latest',
   'qwen': 'qwen-plus',
   'deepseek': 'deepseek-chat',
   'mistral': 'mistral-large-latest',
   'perplexity': 'sonar',
-  'openrouter': 'openai/gpt-4o-mini',
+  'openrouter': 'openai/gpt-5-mini',
   'groq': 'llama-3.3-70b-versatile',
   'together': 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
   'fireworks': 'accounts/fireworks/models/llama-v3p3-70b-instruct',
-  'cohere': 'command-r-plus',
-  'ai21': 'jamba-large',
-  'glm': 'glm-4-plus',
+  'cohere': 'command-a',
+  'ai21': 'jamba-large-1.7',
+  'glm': 'glm-4.5',
   'yi': 'yi-large',
-  'siliconflow': 'deepseek-ai/DeepSeek-V3',
+  'siliconflow': 'deepseek-ai/DeepSeek-V3.1',
   'cerebras': 'llama-3.3-70b',
   'sambanova': 'Meta-Llama-3.3-70B-Instruct',
   'novita': 'meta-llama/llama-3.3-70b-instruct',
@@ -5860,7 +6786,8 @@ class OnboardingSteps extends StatelessWidget {
 // ---------- إضافة AI: اختار خدمة، خطوة واحدة، خلاص ----------
 class AddAiPage extends StatefulWidget {
   final Future<void> Function() reload;
-  const AddAiPage({super.key, required this.reload});
+  final Stream<Map<String, dynamic>>? events;
+  const AddAiPage({super.key, required this.reload, this.events});
   @override
   State<AddAiPage> createState() => _AddAiPageState();
 }
@@ -5882,6 +6809,8 @@ class _AddAiPageState extends State<AddAiPage> {
   String? error;
   String? connectMessage;
   String createdName = '';
+  int _createdConversationId = 0;
+  Map<dynamic, dynamic> _createdAgent = {};
   String? _idempotencyKey;
   String _createStatus = '';
 
@@ -5949,6 +6878,8 @@ class _AddAiPageState extends State<AddAiPage> {
       busy = true;
       error = null;
       _createStatus = '';
+      _createdConversationId = 0;
+      _createdAgent = {};
     });
     final displayName =
         name.text.trim().isEmpty ? s.displayName : name.text.trim();
@@ -5999,7 +6930,14 @@ class _AddAiPageState extends State<AddAiPage> {
           agent = {...agent, ...a};
         }
         agent['id'] ??= a['agent_id'];
+        _createdConversationId = asInt(a['conversation_id'] ??
+            (a['agent'] is Map ? (a['agent'] as Map)['conversation_id'] : null) ??
+            (a['conversation'] is Map
+                ? (a['conversation'] as Map)['id']
+                : null) ??
+            agent['conversation_id']);
       }
+      _createdAgent = agent;
       if (type == 'bridge' && msg.isNotEmpty) {
         setState(() {
           connectMessage = msg;
@@ -6012,7 +6950,7 @@ class _AddAiPageState extends State<AddAiPage> {
         return;
       }
       snack(context, '${t('اتضاف')} $displayName');
-      Navigator.pop(context, true);
+      await _openCreatedChat();
     } catch (e) {
       if (mounted) {
         setState(() => error = e is ApiException &&
@@ -6112,7 +7050,49 @@ class _AddAiPageState extends State<AddAiPage> {
         ],
       ),
     );
-    if (mounted) Navigator.pop(context, true);
+    await _openCreatedChat();
+  }
+
+  /// بعد إنشاء الـAI نفتح شاته الخاص على طول (conversation_id من الرد)
+  Future<void> _openCreatedChat() async {
+    if (!mounted) return;
+    if (_createdConversationId == 0) {
+      Navigator.pop(context, true);
+      return;
+    }
+    Map<String, dynamic> conversation = {
+      'id': _createdConversationId,
+      'title': createdName.isNotEmpty
+          ? createdName
+          : '${_createdAgent['name'] ?? t('محادثة')}',
+      'agent_ids': [if (_createdAgent['id'] != null) _createdAgent['id']],
+    };
+    List<dynamic> agents = [_createdAgent];
+    try {
+      final me = await api.get('/api/me');
+      if (me is Map) {
+        if (me['agents'] is List && (me['agents'] as List).isNotEmpty) {
+          agents = me['agents'] as List;
+        }
+        for (final cv in (me['conversations'] as List? ?? [])) {
+          if (cv is Map && asInt(cv['id']) == _createdConversationId) {
+            conversation = Map<String, dynamic>.from(cv);
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    await Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatPage(
+          conversation: conversation,
+          agents: agents,
+          events: widget.events ?? const Stream<Map<String, dynamic>>.empty(),
+        ),
+      ),
+    );
   }
 
   Widget _card(AiService s) => Card(
@@ -6277,9 +7257,10 @@ class _AddAiPageState extends State<AddAiPage> {
             label: Text(t('مشاركة')),
           ),
           const SizedBox(height: 10),
-          OutlinedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(t('خلصت')),
+          FilledButton.icon(
+            onPressed: _openCreatedChat,
+            icon: const Icon(Icons.chat_bubble_outline),
+            label: Text(t(_createdConversationId != 0 ? 'افتح الشات' : 'خلصت')),
           ),
         ],
       );
@@ -6536,12 +7517,22 @@ class _AddAiPageState extends State<AddAiPage> {
 class AgentsPage extends StatelessWidget {
   final List<dynamic> agents;
   final Future<void> Function() reload;
-  const AgentsPage({super.key, required this.agents, required this.reload});
+  final Stream<Map<String, dynamic>>? events;
+  const AgentsPage(
+      {super.key, required this.agents, required this.reload, this.events});
 
   Future<void> _add(BuildContext context) async {
     await Navigator.push(
-        context, MaterialPageRoute(builder: (_) => AddAiPage(reload: reload)));
+        context,
+        MaterialPageRoute(
+            builder: (_) => AddAiPage(reload: reload, events: events)));
     await reload();
+  }
+
+  void _memory(BuildContext context, Map<dynamic, dynamic> a) {
+    Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => AgentMemoryPage(agent: a)));
   }
 
   Future<void> _test(BuildContext context, Map<String, dynamic> a) async {
@@ -6781,6 +7772,7 @@ class AgentsPage extends StatelessWidget {
                     final name = '${a['name'] ?? ''}';
                     return Card(
                       child: ListTile(
+                        onTap: () => _memory(context, a),
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 8),
                         leading: agentAvatar(a, radius: 24),
@@ -6797,6 +7789,11 @@ class AgentsPage extends StatelessWidget {
                         ].join(' • ')),
                         trailing:
                             Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                            tooltip: t('ذاكرة الـAI'),
+                            icon: const Icon(Icons.psychology_outlined),
+                            onPressed: () => _memory(context, a),
+                          ),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 4),
@@ -6829,6 +7826,7 @@ class AgentsPage extends StatelessWidget {
                                 if (v == 'share') {
                                   _share(context, a.cast<String, dynamic>());
                                 }
+                                if (v == 'memory') _memory(context, a);
                                 if (v == 'test') {
                                   _test(context, a.cast<String, dynamic>());
                                 }
@@ -6859,6 +7857,9 @@ class AgentsPage extends StatelessWidget {
                                     value: 'share',
                                     child: Text(t('مشاركة مع شخص'))),
                                 PopupMenuItem(
+                                    value: 'memory',
+                                    child: Text(t('ذاكرة الـAI'))),
+                                PopupMenuItem(
                                     value: 'delete', child: Text(t('حذف'))),
                               ],
                             ),
@@ -6873,6 +7874,200 @@ class AgentsPage extends StatelessWidget {
           icon: const Icon(Icons.add),
           label: Text(t('إضافة AI')),
         ),
+      );
+}
+
+// ---------- ذاكرة كل AI ----------
+class AgentMemoryPage extends StatefulWidget {
+  final Map<dynamic, dynamic> agent;
+  const AgentMemoryPage({super.key, required this.agent});
+  @override
+  State<AgentMemoryPage> createState() => _AgentMemoryPageState();
+}
+
+class _AgentMemoryPageState extends State<AgentMemoryPage> {
+  List<dynamic> items = [];
+  bool loading = true;
+  final input = TextEditingController();
+
+  int get agentId => asInt(widget.agent['id']);
+
+  void _langChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    langNotifier.addListener(_langChanged);
+    load();
+  }
+
+  @override
+  void dispose() {
+    langNotifier.removeListener(_langChanged);
+    input.dispose();
+    super.dispose();
+  }
+
+  String _textOf(Map<dynamic, dynamic> m) =>
+      firstText(m, ['text', 'content', 'value', 'memory', 'body']);
+
+  Future<void> load() async {
+    try {
+      final data = await api.get('/api/agents/$agentId/memory');
+      if (mounted) {
+        setState(() {
+          items = asList(data, ['memory', 'memories']);
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => loading = false);
+        snack(context, errText(e));
+      }
+    }
+  }
+
+  Future<void> _add() async {
+    final v = input.text.trim();
+    if (v.isEmpty) return;
+    try {
+      await api.post('/api/agents/$agentId/memory', {'text': v, 'content': v});
+      input.clear();
+      await load();
+      if (mounted) snack(context, t('اتضافت للذاكرة'));
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
+    }
+  }
+
+  Future<void> _edit(Map<dynamic, dynamic> item) async {
+    final ctrl = TextEditingController(text: _textOf(item));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('تعديل الذاكرة')),
+        content: TextField(controller: ctrl, maxLines: 4, autofocus: true),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(t('إلغاء'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(t('حفظ'))),
+        ],
+      ),
+    );
+    if (ok != true || ctrl.text.trim().isEmpty || !mounted) return;
+    try {
+      await api.patch('/api/agents/$agentId/memory/${item['id']}',
+          {'text': ctrl.text.trim(), 'content': ctrl.text.trim()});
+      await load();
+      if (mounted) snack(context, t('اتحفظ'));
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
+    }
+  }
+
+  Future<void> _delete(Map<dynamic, dynamic> item) async {
+    if (!await confirmDelete(context, _textOf(item))) return;
+    try {
+      await api.delete('/api/agents/$agentId/memory/${item['id']}');
+      await load();
+      if (mounted) snack(context, t('اتحذف'));
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Row(children: [
+            agentAvatar(widget.agent, radius: 17),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                  '${t('ذاكرة الـAI')} — ${widget.agent['name'] ?? ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
+          ]),
+        ),
+        body: Column(children: [
+          Expanded(
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : items.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                              t('مفيش ذاكرة لسه، ضيف أول معلومة يفتكرها الـAI ده'),
+                              textAlign: TextAlign.center),
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: load,
+                        child: ListView.builder(
+                          padding: const EdgeInsets.only(top: 8, bottom: 16),
+                          itemCount: items.length,
+                          itemBuilder: (_, i) {
+                            final item = items[i];
+                            if (item is! Map) return const SizedBox.shrink();
+                            final created =
+                                firstText(item, ['created_at', 'updated_at']);
+                            return Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.psychology_outlined,
+                                    color: kTeal),
+                                title: Text(_textOf(item)),
+                                subtitle: created.isEmpty
+                                    ? null
+                                    : Text(created.length > 16
+                                        ? created
+                                            .substring(0, 16)
+                                            .replaceAll('T', ' ')
+                                        : created),
+                                trailing: editDeleteMenu(
+                                  onEdit: () => _edit(item),
+                                  onDelete: () => _delete(item),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Expanded(
+                  child: TextField(
+                    controller: input,
+                    minLines: 1,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.newline,
+                    decoration: InputDecoration(
+                      hintText: t('معلومة جديدة يفتكرها…'),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(26)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: _add,
+                  icon: const Icon(Icons.add),
+                  label: Text(t('إضافة للذاكرة')),
+                ),
+              ]),
+            ),
+          ),
+        ]),
       );
 }
 
@@ -6896,12 +8091,31 @@ class _VaultPageState extends State<VaultPage> {
   Future<void> load() async {
     try {
       final data = await api.get('/api/vault');
-      if (mounted) setState(() => secrets = data);
+      if (mounted) setState(() => secrets = asList(data, ['secrets']));
     } catch (_) {}
   }
 
+  String _kindLabel(String kind) => switch (kind) {
+        'api_key' => t('مفتاح API'),
+        'token' => t('توكن'),
+        _ => t('باسورد'),
+      };
+
+  Widget _kindDropdown(String kind, void Function(String) onChanged) =>
+      DropdownButtonFormField<String>(
+        initialValue: kind,
+        decoration: InputDecoration(labelText: t('النوع')),
+        items: [
+          DropdownMenuItem(value: 'password', child: Text(t('باسورد'))),
+          DropdownMenuItem(value: 'api_key', child: Text(t('مفتاح API'))),
+          DropdownMenuItem(value: 'token', child: Text(t('توكن'))),
+        ],
+        onChanged: (v) => onChanged(v ?? 'password'),
+      );
+
   Future<void> _add() async {
     final name = TextEditingController();
+    final username = TextEditingController();
     final value = TextEditingController();
     String kind = 'password';
     final selected = <int>{};
@@ -6916,99 +8130,31 @@ class _VaultPageState extends State<VaultPage> {
                   controller: name,
                   decoration: InputDecoration(
                       labelText: t('اسم السر (مفتاح OpenAI، باسورد الموقع…)'))),
+              const SizedBox(height: 12),
+              _kindDropdown(kind, (v) => setS(() => kind = v)),
+              const SizedBox(height: 12),
+              // باسورد = يوزرنيم + باسورد، ومفتاح API = خانة واحدة بس
+              if (kind == 'password') ...[
+                TextField(
+                    controller: username,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                        labelText: t('اسم المستخدم'),
+                        prefixIcon: const Icon(Icons.person_outline))),
+                const SizedBox(height: 12),
+              ],
               TextField(
                   controller: value,
                   obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   decoration: InputDecoration(
-                      labelText: t('القيمة (هتتخفى بعد الحفظ)'))),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: kind,
-                decoration: InputDecoration(labelText: t('النوع')),
-                items: [
-                  DropdownMenuItem(value: 'password', child: Text(t('باسورد'))),
-                  DropdownMenuItem(
-                      value: 'api_key', child: Text(t('مفتاح API'))),
-                  DropdownMenuItem(value: 'token', child: Text(t('توكن'))),
-                ],
-                onChanged: (v) => setS(() => kind = v ?? 'password'),
-              ),
-              const SizedBox(height: 12),
-              Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(t('مين من الـAI يقدر يستخدمه؟'))),
-              for (final a in widget.agents)
-                CheckboxListTile(
-                  dense: true,
-                  title: Text(a['name']),
-                  value: selected.contains(a['id']),
-                  onChanged: (v) => setS(() => v == true
-                      ? selected.add(a['id'])
-                      : selected.remove(a['id'])),
-                ),
-            ]),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(c, false),
-                child: Text(t('إلغاء'))),
-            FilledButton(
-                onPressed: () => Navigator.pop(c, true),
-                child: Text(t('حفظ مشفر'))),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
-    try {
-      await api.post('/api/vault', {
-        'name': name.text.trim(),
-        'value': value.text,
-        'kind': kind,
-        'agent_ids': selected.toList(),
-      });
-      load();
-    } catch (e) {
-      if (mounted) snack(context, errText(e));
-    }
-  }
-
-  Future<void> _edit(Map<dynamic, dynamic> secret) async {
-    final name = TextEditingController(text: '${secret['name'] ?? ''}');
-    final value = TextEditingController();
-    String kind = '${secret['kind'] ?? 'password'}';
-    final selected = <int>{
-      for (final id in (secret['agent_ids'] as List? ?? [])) asInt(id)
-    };
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, setS) => AlertDialog(
-          title: Text(t('تعديل السر')),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(
-                  controller: name,
-                  decoration: InputDecoration(
-                      labelText: t('اسم السر (مفتاح OpenAI، باسورد الموقع…)'))),
-              TextField(
-                  controller: value,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                      labelText:
-                          t('القيمة الجديدة (سيبها فاضية لو مش هتغيرها)'))),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: kind,
-                decoration: InputDecoration(labelText: t('النوع')),
-                items: [
-                  DropdownMenuItem(value: 'password', child: Text(t('باسورد'))),
-                  DropdownMenuItem(
-                      value: 'api_key', child: Text(t('مفتاح API'))),
-                  DropdownMenuItem(value: 'token', child: Text(t('توكن'))),
-                ],
-                onChanged: (v) => setS(() => kind = v ?? 'password'),
-              ),
+                      labelText: kind == 'password'
+                          ? t('الباسورد')
+                          : _kindLabel(kind),
+                      helperText: t('القيمة (هتتخفى بعد الحفظ)'),
+                      prefixIcon: const Icon(Icons.key))),
               const SizedBox(height: 12),
               Align(
                   alignment: AlignmentDirectional.centerStart,
@@ -7030,7 +8176,119 @@ class _VaultPageState extends State<VaultPage> {
                 onPressed: () => Navigator.pop(c, false),
                 child: Text(t('إلغاء'))),
             FilledButton(
-                onPressed: () => Navigator.pop(c, true), child: Text(t('حفظ'))),
+                onPressed: () {
+                  if (name.text.trim().isEmpty) {
+                    snack(c, t('اكتب اسم السر'));
+                    return;
+                  }
+                  if (kind == 'password' &&
+                      (username.text.trim().isEmpty || value.text.isEmpty)) {
+                    snack(c, t('اكتب اسم المستخدم والباسورد'));
+                    return;
+                  }
+                  if (kind != 'password' && value.text.isEmpty) {
+                    snack(c, t('اكتب اسم السر وقيمته'));
+                    return;
+                  }
+                  Navigator.pop(c, true);
+                },
+                child: Text(t('حفظ مشفر'))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await api.post('/api/vault', {
+        'name': name.text.trim(),
+        'value': value.text,
+        'kind': kind,
+        'username': kind == 'password' ? username.text.trim() : '',
+        'agent_ids': selected.toList(),
+      });
+      load();
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
+    }
+  }
+
+  Future<void> _edit(Map<dynamic, dynamic> secret) async {
+    final name = TextEditingController(text: '${secret['name'] ?? ''}');
+    final username =
+        TextEditingController(text: '${secret['username'] ?? ''}');
+    final value = TextEditingController();
+    String kind = '${secret['kind'] ?? 'password'}';
+    if (!const {'password', 'api_key', 'token'}.contains(kind)) {
+      kind = 'password';
+    }
+    final selected = <int>{
+      for (final id in (secret['agent_ids'] as List? ?? [])) asInt(id)
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: Text(t('تعديل السر')),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                  controller: name,
+                  decoration: InputDecoration(
+                      labelText: t('اسم السر (مفتاح OpenAI، باسورد الموقع…)'))),
+              const SizedBox(height: 12),
+              _kindDropdown(kind, (v) => setS(() => kind = v)),
+              const SizedBox(height: 12),
+              if (kind == 'password') ...[
+                TextField(
+                    controller: username,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                        labelText: t('اسم المستخدم'),
+                        prefixIcon: const Icon(Icons.person_outline))),
+                const SizedBox(height: 12),
+              ],
+              TextField(
+                  controller: value,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                      labelText: t('القيمة الجديدة (سيبها فاضية لو مش هتغيرها)'),
+                      prefixIcon: const Icon(Icons.key))),
+              const SizedBox(height: 12),
+              Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(t('مين من الـAI يقدر يستخدمه؟'))),
+              for (final a in widget.agents)
+                CheckboxListTile(
+                  dense: true,
+                  secondary: agentAvatar(a as Map, radius: 15),
+                  title: Text('${a['name']}'),
+                  value: selected.contains(a['id']),
+                  onChanged: (v) => setS(() => v == true
+                      ? selected.add(a['id'])
+                      : selected.remove(a['id'])),
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: Text(t('إلغاء'))),
+            FilledButton(
+                onPressed: () {
+                  if (name.text.trim().isEmpty) {
+                    snack(c, t('اكتب اسم السر'));
+                    return;
+                  }
+                  if (kind == 'password' && username.text.trim().isEmpty) {
+                    snack(c, t('اكتب اسم المستخدم والباسورد'));
+                    return;
+                  }
+                  Navigator.pop(c, true);
+                },
+                child: Text(t('حفظ'))),
           ],
         ),
       ),
@@ -7040,6 +8298,7 @@ class _VaultPageState extends State<VaultPage> {
       await api.patch('/api/vault/${secret['id']}', {
         'name': name.text.trim(),
         'kind': kind,
+        'username': kind == 'password' ? username.text.trim() : '',
         if (value.text.isNotEmpty) 'value': value.text,
         'agent_ids': selected.toList(),
       });
@@ -7105,8 +8364,12 @@ class _VaultPageState extends State<VaultPage> {
                         child: ListTile(
                       leading: const CircleAvatar(child: Icon(Icons.key)),
                       title: Text(s['name']),
-                      subtitle: Text(
-                          '${s['kind']} • ${t('القيمة مخفية • بيستخدمه:')} ${names.isEmpty ? t('ولا حد') : names}'),
+                      subtitle: Text([
+                        _kindLabel('${s['kind'] ?? 'password'}'),
+                        if ('${s['username'] ?? ''}'.isNotEmpty)
+                          '${s['username']}',
+                        '${t('القيمة مخفية • بيستخدمه:')} ${names.isEmpty ? t('ولا حد') : names}',
+                      ].join(' • ')),
                       trailing: editDeleteMenu(
                         onEdit: () => _edit(s),
                         onDelete: () async {
@@ -7681,7 +8944,14 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
 
 // ---------- بحث ----------
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  final List<dynamic> conversations;
+  final List<dynamic> agents;
+  final Stream<Map<String, dynamic>>? events;
+  const SearchPage(
+      {super.key,
+      this.conversations = const [],
+      this.agents = const [],
+      this.events});
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
@@ -7689,15 +8959,65 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   final q = TextEditingController();
   List<dynamic> results = [];
+  bool _searched = false;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    q.dispose();
+    super.dispose();
+  }
 
   Future<void> search() async {
+    if (q.text.trim().isEmpty) return;
+    setState(() => _busy = true);
     try {
       final data = await api
           .get('/api/search?q=${Uri.encodeQueryComponent(q.text.trim())}');
-      if (mounted) setState(() => results = data);
+      if (mounted) {
+        setState(() {
+          results = asList(data, ['results', 'messages']);
+          _searched = true;
+        });
+      }
     } catch (e) {
       if (mounted) snack(context, errText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _openResult(Map<dynamic, dynamic> m) {
+    final convId = asInt(m['conversation_id'] ?? m['conv_id']);
+    if (convId == 0) {
+      snack(context, t('الرسالة الأصلية مش موجودة في الشات ده'));
+      return;
+    }
+    Map<String, dynamic> conversation = {
+      'id': convId,
+      'title': firstText(m, ['conversation_title', 'title']).isNotEmpty
+          ? firstText(m, ['conversation_title', 'title'])
+          : '${m['sender_name'] ?? t('محادثة')}',
+      'agent_ids': const [],
+    };
+    for (final cv in widget.conversations) {
+      if (cv is Map && asInt(cv['id']) == convId) {
+        conversation = Map<String, dynamic>.from(cv);
+        break;
+      }
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatPage(
+          conversation: conversation,
+          agents: widget.agents,
+          events:
+              widget.events ?? const Stream<Map<String, dynamic>>.empty(),
+          highlightMessageId: asInt(m['id']),
+        ),
+      ),
+    );
   }
 
   @override
@@ -7712,35 +9032,55 @@ class _SearchPageState extends State<SearchPage> {
                   onSubmitted: (_) => search(),
                   decoration: InputDecoration(
                       hintText: t('ابحث في كل الرسائل…'),
+                      prefixIcon: const Icon(Icons.search),
                       border: const OutlineInputBorder()),
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton(onPressed: search, child: Text(t('بحث'))),
+              FilledButton(
+                  onPressed: _busy ? null : search, child: Text(t('بحث'))),
             ]),
           ),
           Expanded(
-            child: results.isEmpty
-                ? Center(child: Text(t('مفيش نتائج')))
-                : ListView.builder(
-                    itemCount: results.length,
-                    itemBuilder: (_, i) {
-                      final m = results[i];
-                      return Card(
-                          child: ListTile(
-                        leading: m['sender_type'] == 'user'
-                            ? CircleAvatar(
-                                backgroundColor: kTeal.withValues(alpha: 0.13),
-                                child: const Icon(Icons.person_outline,
-                                    color: kTeal),
-                              )
-                            : agentAvatar({'name': m['sender_name'] ?? ''},
-                                radius: 20),
-                        title: Text(m['sender_name'] ?? ''),
-                        subtitle: Text(m['text'] ?? ''),
-                      ));
-                    },
-                  ),
+            child: _busy
+                ? const Center(child: CircularProgressIndicator())
+                : results.isEmpty
+                    ? Center(
+                        child: Text(
+                            t(_searched ? 'مفيش نتائج' : 'دور في كل الرسائل')))
+                    : ListView.builder(
+                        itemCount: results.length,
+                        itemBuilder: (_, i) {
+                          final m = results[i];
+                          if (m is! Map) return const SizedBox.shrink();
+                          final convTitle =
+                              firstText(m, ['conversation_title', 'title']);
+                          return Card(
+                              child: ListTile(
+                            leading: m['sender_type'] == 'user'
+                                ? CircleAvatar(
+                                    backgroundColor:
+                                        kTeal.withValues(alpha: 0.13),
+                                    child: const Icon(Icons.person_outline,
+                                        color: kTeal),
+                                  )
+                                : agentAvatar(
+                                    {'name': m['sender_name'] ?? ''},
+                                    radius: 20),
+                            title: Text('${m['sender_name'] ?? ''}'),
+                            subtitle: Text(
+                              [
+                                if (convTitle.isNotEmpty) convTitle,
+                                '${m['text'] ?? ''}',
+                              ].join('\n'),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => _openResult(m),
+                          ));
+                        },
+                      ),
           ),
         ]),
       );
