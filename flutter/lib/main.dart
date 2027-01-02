@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'logos.dart';
 
 final langNotifier = ValueNotifier<String>('ar');
 String t(String ar) => langNotifier.value == 'en' ? (_en[ar] ?? ar) : ar;
@@ -25,6 +26,41 @@ final themeNotifier = ValueNotifier<ThemeMode>(ThemeMode.light);
 
 /// بيزيد لما عنوان السيرفر يتغير عشان الـWebSocket يعيد الاتصال فورًا
 final serverEpochNotifier = ValueNotifier<int>(0);
+
+/// عدّاد الإشعارات غير المقروءة: ValueNotifier عشان البادج بس هو اللي
+/// يتعاد بناؤه لما العدد يتغير، مش الصفحة كلها.
+final notifUnreadNotifier = ValueNotifier<int>(0);
+
+/// عدّاد طلبات الموافقة المستنية قرارك: بادج على تاب الموافقات نفسه
+/// (مش رسالة في الشات). بييجي من hello وأحداث approval/decided/deleted
+/// في الـWS (approvals_pending) ومن GET /api/approvals/pending-count.
+final approvalsPendingNotifier = ValueNotifier<int>(0);
+
+void setApprovalsPending(dynamic v) {
+  if (v == null) return;
+  final n = v is num ? v.toInt() : int.tryParse('$v');
+  if (n == null) return;
+  approvalsPendingNotifier.value = n < 0 ? 0 : n;
+}
+
+int _lastNotifSoundAt = 0;
+
+/// صوت إشعار داخل التطبيق من غير أي ملف/حزمة إضافية:
+/// SystemSound.alert على iOS/macOS، وclick + اهتزاز خفيف على Android،
+/// وclick على Windows. أي فشل صوت بيعدي بهدوء (البادج هو الأساس).
+void playNotificationSound() {
+  // حدث الإشعار وحدث الموافقة بييجوا ورا بعض لنفس الطلب: صوت واحد بس
+  final now = DateTime.now().millisecondsSinceEpoch;
+  if (now - _lastNotifSoundAt < 1500) return;
+  _lastNotifSoundAt = now;
+  try {
+    SystemSound.play(SystemSoundType.alert);
+  } catch (_) {}
+  try {
+    HapticFeedback.mediumImpact();
+  } catch (_) {}
+}
+
 Future<void> setDark(bool dark) async {
   themeNotifier.value = dark ? ThemeMode.dark : ThemeMode.light;
   final p = await SharedPreferences.getInstance();
@@ -286,6 +322,8 @@ const _en = <String, String>{
   'مفاتيح وباسوردات مشفرة': 'Encrypted keys & passwords',
   'رسائل ومهام في وقتها': 'Messages & tasks on time',
   'طلبات مستنية موافقتك': 'Requests waiting for your approval',
+  'ليه الموافقات مفيدة؟ قبل أي خطوة مهمة أو حساسة — زي النشر أو الحذف أو الدفع أو تغيير حاجة في حساب — المساعد بيوقف ويطلب إذنك هنا الأول بدل ما ينفذ على طول. كده إنت اللي بتقرر: توافق فيكمل، أو ترفض فيقف. والرقم اللي بيظهر على تاب الموافقات هو عدد الطلبات المستنية قرارك.':
+      'Why approvals help: before any important or sensitive step — like publishing, deleting, paying, or changing something in an account — the assistant pauses and asks for your permission here first instead of acting right away. You decide: approve and it continues, reject and it stops. The number on the Approvals tab is how many requests are waiting for your decision.',
   'دور في كل الرسائل': 'Search all messages',
   'الحساب والسيرفر واللغة': 'Account, server & language',
   'ابدأ في 3 خطوات': 'Get started in 3 steps',
@@ -424,6 +462,14 @@ const _en = <String, String>{
       'Offline — showing the last saved copy and reconnecting',
   'اتحفظ وبيتصل بالعنوان الجديد دلوقتي':
       'Saved — connecting to the new address now',
+  'صورة الجروب': 'Group photo',
+  'تغيير صورة الجروب': 'Change group photo',
+  'اتغيرت صورة الجروب': 'Group photo updated',
+  'اختار صورة': 'Choose a photo',
+  'آخر تشغيل': 'Last run',
+  'الكل': 'All',
+  'جداول الـAI والفريق': 'AI & team schedules',
+  'بيترفع الصورة…': 'Uploading photo…',
 };
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -560,8 +606,8 @@ class AiTeamLogo extends StatelessWidget {
         height: size,
         fit: BoxFit.contain,
         filterQuality: FilterQuality.high,
-        errorBuilder: (_, __, ___) => Icon(Icons.forum_outlined,
-            size: size * 0.8, color: kOrange),
+        errorBuilder: (_, __, ___) =>
+            Icon(Icons.forum_outlined, size: size * 0.8, color: kOrange),
       );
 }
 
@@ -640,7 +686,8 @@ String gatewayMessage(int status) =>
 String newClientId() {
   final r = Random.secure();
   final hex = List.generate(
-      4, (_) => r.nextInt(0x100000000).toRadixString(16).padLeft(8, '0')).join();
+          4, (_) => r.nextInt(0x100000000).toRadixString(16).padLeft(8, '0'))
+      .join();
   return '${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}-$hex';
 }
 
@@ -851,9 +898,9 @@ class Api {
     throw ApiException(serverUnreachableMessage());
   }
 
-  Future<dynamic> get(String path, {bool retryable = true}) => _call(
-      () => http.get(Uri.parse('$baseUrl$path'), headers: _headers()),
-      retryable: retryable);
+  Future<dynamic> get(String path, {bool retryable = true}) =>
+      _call(() => http.get(Uri.parse('$baseUrl$path'), headers: _headers()),
+          retryable: retryable);
   Future<dynamic> post(String path, Map<String, dynamic> body,
           {bool retryable = false,
           String? idempotencyKey,
@@ -876,9 +923,9 @@ class Api {
           () => http.put(Uri.parse('$baseUrl$path'),
               headers: _headers(), body: jsonEncode(body)),
           retryable: retryable);
-  Future<dynamic> delete(String path, {bool retryable = false}) => _call(
-      () => http.delete(Uri.parse('$baseUrl$path'), headers: _headers()),
-      retryable: retryable);
+  Future<dynamic> delete(String path, {bool retryable = false}) =>
+      _call(() => http.delete(Uri.parse('$baseUrl$path'), headers: _headers()),
+          retryable: retryable);
 
   /// تنزيل خام (ملفات) بنفس التوكن وهيدر النفق
   Future<http.Response> rawGetUrl(String url) => http.get(Uri.parse(url),
@@ -948,6 +995,65 @@ class Api {
     }
   }
 
+  /// رفع صورة الجروب خام: POST /api/conversations/:id/photo?name=
+  /// جسم الصورة نفسه (octet-stream) stream من الملف، ويرجع رابط الصورة
+  /// من رد السيرفر بأي اسم حقل معروف (photo_url/photo/image_url/...).
+  Future<String?> uploadConversationPhoto({
+    required int conversationId,
+    required PlatformFile file,
+  }) async {
+    baseUrl = effectiveServerUrl(baseUrl);
+    final total = file.lengthSync() ?? await file.length();
+    final uri = Uri.parse('$baseUrl/api/conversations/$conversationId/photo'
+        '?name=${Uri.encodeQueryComponent(file.name)}');
+    final ext = file.name.split('.').last.toLowerCase();
+    final mime = switch (ext) {
+      'png' => 'image/png',
+      'gif' => 'image/gif',
+      'webp' => 'image/webp',
+      'heic' => 'image/heic',
+      'heif' => 'image/heif',
+      _ => 'image/jpeg',
+    };
+    final req = http.StreamedRequest('POST', uri)
+      ..headers.addAll({
+        'content-type': mime,
+        if (token != null) 'Authorization': 'Bearer $token',
+        ...tunnelHeadersFor(baseUrl),
+      });
+    if (total != null) req.contentLength = total;
+    unawaited(() async {
+      try {
+        await req.sink.addStream(file.readAsByteStream());
+        await req.sink.close();
+      } catch (e) {
+        req.sink.addError(e);
+      }
+    }());
+    final client = http.Client();
+    try {
+      final streamed = await client.send(req);
+      final r = await http.Response.fromStream(streamed)
+          .timeout(const Duration(minutes: 2));
+      dynamic data;
+      try {
+        data = r.body.isEmpty ? null : jsonDecode(r.body);
+      } catch (_) {
+        data = null;
+      }
+      if (r.statusCode >= 400) {
+        throw ApiException(friendlyApiError(r.statusCode, data), r.statusCode);
+      }
+      return photoUrlFrom(data);
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException(serverUnreachableMessage());
+    } finally {
+      client.close();
+    }
+  }
+
   String absoluteUrl(String pathOrUrl) => pathOrUrl.startsWith('http')
       ? pathOrUrl
       : '$baseUrl${pathOrUrl.startsWith('/') ? '' : '/'}$pathOrUrl';
@@ -965,8 +1071,12 @@ class ChatCache {
   static const _prefix = 'v7_cache_';
   static const _draftPrefix = 'v7_draft_';
 
-  static Map<String, dynamic> _pick(Map<dynamic, dynamic> m, List<String> keys) =>
-      {for (final k in keys) if (m.containsKey(k)) k: m[k]};
+  static Map<String, dynamic> _pick(
+          Map<dynamic, dynamic> m, List<String> keys) =>
+      {
+        for (final k in keys)
+          if (m.containsKey(k)) k: m[k]
+      };
 
   static List<Map<String, dynamic>> _pickList(
           List<dynamic> items, List<String> keys, int cap) =>
@@ -986,29 +1096,42 @@ class ChatCache {
           '${_prefix}conversations',
           jsonEncode(_pickList(
               conversations,
-              ['id', 'title', 'template', 'agent_ids', 'unread_count'],
+              [
+                'id',
+                'title',
+                'template',
+                'agent_ids',
+                'unread_count',
+                'photo_url',
+                'photo',
+                'image_url',
+                'avatar_url'
+              ],
               100)));
       await p.setString(
           '${_prefix}agents',
-          jsonEncode(_pickList(agents, [
-            'id',
-            'name',
-            'role',
-            'service',
-            'provider',
-            'type',
-            'model',
-            'visibility',
-            'enabled',
-            'status',
-            'health',
-            'connection_state',
-            'last_test_at',
-            'permission',
-          ], 200)));
+          jsonEncode(_pickList(
+              agents,
+              [
+                'id',
+                'name',
+                'role',
+                'service',
+                'provider',
+                'type',
+                'model',
+                'visibility',
+                'enabled',
+                'status',
+                'health',
+                'connection_state',
+                'last_test_at',
+                'permission',
+              ],
+              200)));
       if (user != null) {
-        await p.setString('${_prefix}user',
-            jsonEncode(_pick(user, ['id', 'name', 'email'])));
+        await p.setString(
+            '${_prefix}user', jsonEncode(_pick(user, ['id', 'name', 'email'])));
       }
     } catch (_) {}
   }
@@ -1043,25 +1166,29 @@ class ChatCache {
   static Future<void> saveMessages(int convId, List<dynamic> messages) async {
     try {
       final p = await SharedPreferences.getInstance();
-      final tail =
-          messages.length > 200 ? messages.sublist(messages.length - 200) : messages;
+      final tail = messages.length > 200
+          ? messages.sublist(messages.length - 200)
+          : messages;
       await p.setString(
           '${_prefix}messages_$convId',
-          jsonEncode(_pickList(tail, [
-            'id',
-            'conversation_id',
-            'sender_type',
-            'sender_name',
-            'agent_id',
-            'sender_id',
-            'text',
-            'created_at',
-            'client_id',
-            '_pending',
-            '_failed',
-            'file_id',
-            'file_name',
-          ], 200)));
+          jsonEncode(_pickList(
+              tail,
+              [
+                'id',
+                'conversation_id',
+                'sender_type',
+                'sender_name',
+                'agent_id',
+                'sender_id',
+                'text',
+                'created_at',
+                'client_id',
+                '_pending',
+                '_failed',
+                'file_id',
+                'file_name',
+              ],
+              200)));
     } catch (_) {}
   }
 
@@ -1166,6 +1293,143 @@ String firstText(Map<dynamic, dynamic> m, List<String> keys) {
     if (v != null && '$v'.trim().isNotEmpty) return '$v';
   }
   return '';
+}
+
+/// رابط صورة الجروب من أي شكل رد/صف محادثة (أسماء حقول مرنة)
+String? photoUrlFrom(dynamic data) {
+  if (data is String && data.trim().isNotEmpty) return data.trim();
+  if (data is Map) {
+    final direct = firstText(data, [
+      'photo_url',
+      'photo',
+      'image_url',
+      'avatar_url',
+      'group_photo_url',
+      'picture_url',
+      'url',
+    ]);
+    if (direct.isNotEmpty) return direct;
+    for (final k in ['conversation', 'data', 'result']) {
+      final nested = photoUrlFrom(data[k]);
+      if (nested != null && nested.isNotEmpty) return nested;
+    }
+  }
+  return null;
+}
+
+String? conversationPhotoUrl(Map<dynamic, dynamic> cv) => photoUrlFrom(cv);
+
+/// أفاتار الجروب: صورة المستخدم لو موجودة، وإلا أيقونات الـAI المتداخلة،
+/// وإلا أيقونة منتدى. الصورة بتتحمل بهيدر التوكن وcacheWidth صغير.
+Widget groupAvatar(
+  Map<dynamic, dynamic> cv,
+  List<dynamic> convAgents, {
+  double radius = 22,
+}) {
+  final photo = conversationPhotoUrl(cv);
+  if (photo != null && photo.isNotEmpty) {
+    final url = api.absoluteUrl(photo);
+    return ClipOval(
+      child: Image.network(
+        url,
+        width: radius * 2,
+        height: radius * 2,
+        fit: BoxFit.cover,
+        cacheWidth: (radius * 4).round(),
+        headers: {
+          if (api.token != null) 'Authorization': 'Bearer ${api.token}',
+          ...tunnelHeadersFor(url),
+        },
+        errorBuilder: (_, __, ___) => CircleAvatar(
+          radius: radius,
+          backgroundColor: kTeal.withValues(alpha: 0.13),
+          child: Icon(Icons.forum_outlined, color: kTeal, size: radius),
+        ),
+      ),
+    );
+  }
+  if (convAgents.isEmpty) {
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: kTeal.withValues(alpha: 0.13),
+      child: Icon(Icons.forum_outlined, color: kTeal, size: radius),
+    );
+  }
+  final shown = convAgents.take(3).toList();
+  return SizedBox(
+    width: radius * 2 + (shown.length - 1) * radius * 0.75,
+    height: radius * 2,
+    child: Stack(children: [
+      for (var j = 0; j < shown.length; j++)
+        PositionedDirectional(
+          start: j * radius * 0.75,
+          child: agentAvatar(shown[j] as Map, radius: radius * 0.82),
+        ),
+    ]),
+  );
+}
+
+/// أيقونات الأعضاء/الـAI صغيرة تحت صورة الجروب (متداخلة، أقصاها 4 + عدّاد)
+Widget miniMemberIcons(List<dynamic> members, {double radius = 9}) {
+  if (members.isEmpty) return const SizedBox.shrink();
+  final shown = members.take(4).toList();
+  final extra = members.length - shown.length;
+  return SizedBox(
+    height: radius * 2,
+    width: radius * 2 +
+        (shown.length - 1) * radius * 1.25 +
+        (extra > 0 ? radius * 2.2 : 0),
+    child: Stack(children: [
+      for (var j = 0; j < shown.length; j++)
+        PositionedDirectional(
+          start: j * radius * 1.25,
+          child: Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 1.2),
+            ),
+            child: agentAvatar(shown[j] as Map, radius: radius),
+          ),
+        ),
+      if (extra > 0)
+        PositionedDirectional(
+          start: shown.length * radius * 1.25,
+          child: CircleAvatar(
+            radius: radius,
+            backgroundColor: kOrange.withValues(alpha: 0.18),
+            child: Text('+$extra',
+                style: TextStyle(
+                    fontSize: radius * 0.95,
+                    color: kOrange,
+                    fontWeight: FontWeight.bold)),
+          ),
+        ),
+    ]),
+  );
+}
+
+/// اختيار صورة جروب من الجهاز ورفعها خام للسيرفر.
+/// بيرجع رابط الصورة الجديد أو null لو المستخدم لغى/فشل (مع رسالة).
+Future<String?> pickAndUploadGroupPhoto(
+    BuildContext context, int conversationId) async {
+  PlatformFile? file;
+  try {
+    file = await FilePicker.pickFile(type: FileType.image);
+  } catch (e) {
+    if (context.mounted) snack(context, errText(e));
+    return null;
+  }
+  if (file == null) return null; // المستخدم لغى الاختيار
+  if (context.mounted) snack(context, t('بيترفع الصورة…'));
+  try {
+    final url = await api.uploadConversationPhoto(
+        conversationId: conversationId, file: file);
+    if (context.mounted) snack(context, t('اتغيرت صورة الجروب'));
+    return url ?? '';
+  } catch (e) {
+    if (context.mounted) snack(context, errText(e));
+    return null;
+  }
 }
 
 bool notifIsRead(Map<dynamic, dynamic> n) =>
@@ -1769,8 +2033,9 @@ class _HomePageState extends State<HomePage> {
   int tab = 0;
   List<dynamic> conversations = [];
   List<dynamic> agents = [];
-  int notifUnread = 0;
   bool offline = false;
+  bool _notifSeenOnce = false;
+  String _homeSignature = '';
   WebSocketChannel? channel;
   StreamSubscription? _wsSub;
   Timer? _wsTimer;
@@ -1829,9 +2094,32 @@ class _HomePageState extends State<HomePage> {
         try {
           final e = jsonDecode(raw as String) as Map<String, dynamic>;
           _events.add(e);
+          // عدّاد الموافقات مع hello وكل أحداث الموافقات: بادج على التاب
+          if (e['approvals_pending'] != null) {
+            setApprovalsPending(e['approvals_pending']);
+          }
+          if (e['type'] == 'approval') {
+            // صوت تنبيه لما السيرفر يقول alert.sound (طلب من مساعد،
+            // مش طلب عملته بنفسك) — والبادج اتحدّث فوق
+            final alert = e['alert'];
+            final wantSound = !(alert is Map && alert['sound'] == false);
+            if (wantSound) playNotificationSound();
+          }
+          // approval_decided / approval_deleted: عدّاد بس، من غير صوت
+          if (e['type'] == 'notification') {
+            // بادج فورًا + صوت داخل التطبيق، وبعدين load بيظبط العدد
+            // الحقيقي من السيرفر (من غير صوت تاني لو العدد هو هو).
+            notifUnreadNotifier.value++;
+            playNotificationSound();
+            final n = e['notification'];
+            final title = n is Map ? '${n['title'] ?? ''}'.trim() : '';
+            if (title.isNotEmpty && mounted) snack(context, title);
+          }
           if (e['type'] == 'presence' ||
               e['type'] == 'message' ||
-              e['type'] == 'notification') {
+              e['type'] == 'notification' ||
+              e['type'] == 'conversation_updated' ||
+              e['type'] == 'conversation_deleted') {
             load(); // مجمّعة/throttled، مش طلب لكل حدث
           }
         } catch (_) {}
@@ -1874,23 +2162,44 @@ class _HomePageState extends State<HomePage> {
     try {
       final me = await api.get('/api/me');
       if (!mounted) return;
-      setState(() {
-        api.user = me['user'];
-        conversations = me['conversations'] ?? [];
-        agents = me['agents'] ?? [];
-        offline = false;
-      });
-      await ChatCache.saveHome(
-          conversations: conversations, agents: agents, user: api.user);
+      // أداء: لو البيانات هي هي، ما نعملش setState ولا نعيد بناء الصفحة
+      final signature =
+          jsonEncode([me['user'], me['conversations'], me['agents']]);
+      if (signature != _homeSignature || offline) {
+        _homeSignature = signature;
+        setState(() {
+          api.user = me['user'];
+          conversations = me['conversations'] ?? [];
+          agents = me['agents'] ?? [];
+          offline = false;
+        });
+        await ChatCache.saveHome(
+            conversations: conversations, agents: agents, user: api.user);
+      }
     } catch (_) {
-      if (mounted) setState(() => offline = true);
+      if (mounted && !offline) setState(() => offline = true);
       return;
     }
     try {
       final data = await api.get('/api/notifications');
       if (!mounted) return;
-      setState(() =>
-          notifUnread = notifUnreadOf(data, asList(data, ['notifications'])));
+      final unread = notifUnreadOf(data, asList(data, ['notifications']));
+      if (unread != notifUnreadNotifier.value) {
+        // زيادة اكتشفناها بالتحميل (الـWS فاتنا): صوت مرة واحدة.
+        // أول تحميل بعد الدخول من غير صوت.
+        if (_notifSeenOnce && unread > notifUnreadNotifier.value) {
+          playNotificationSound();
+        }
+        notifUnreadNotifier.value = unread;
+      }
+      _notifSeenOnce = true;
+    } catch (_) {}
+    try {
+      // مزامنة عدّاد الموافقات لو الـWS فاتنا (hello بيظبطه عادةً)
+      final data = await api.get('/api/approvals/pending-count');
+      if (data is Map) {
+        setApprovalsPending(data['approvals_pending'] ?? data['pending_count']);
+      }
     } catch (_) {}
   }
 
@@ -1913,11 +2222,28 @@ class _HomePageState extends State<HomePage> {
     } catch (_) {}
     api.token = null;
     api.user = null;
+    approvalsPendingNotifier.value = 0;
+    notifUnreadNotifier.value = 0;
     await api.save();
     await ChatCache.clear();
     if (!mounted) return;
     navigator
         .pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
+  }
+
+  /// أيقونة التاب، وبادج عدّاد على تاب الموافقات نفسه (رقم 5)
+  /// لما فيه طلبات مستنية قرارك.
+  Widget _tabIcon(int index, IconData icon, {Color? color}) {
+    final child = Icon(icon, color: color);
+    if (index != 5) return child;
+    return ValueListenableBuilder<int>(
+      valueListenable: approvalsPendingNotifier,
+      builder: (_, pending, __) => Badge(
+        isLabelVisible: pending > 0,
+        label: Text(pending > 99 ? '99+' : '$pending'),
+        child: child,
+      ),
+    );
   }
 
   @override
@@ -1951,13 +2277,16 @@ class _HomePageState extends State<HomePage> {
         Icons.schedule_outlined,
         Icons.schedule,
         t('الجدولة'),
-        SchedulesPage(conversations: conversations)
+        SchedulesPage(
+            conversations: conversations,
+            agents: agents,
+            events: _events.stream)
       ),
       (
         Icons.verified_outlined,
         Icons.verified,
         t('الموافقات'),
-        const ApprovalsPage()
+        ApprovalsPage(events: _events.stream)
       ),
       (Icons.search_outlined, Icons.search, t('بحث'), const SearchPage()),
       (
@@ -1975,10 +2304,14 @@ class _HomePageState extends State<HomePage> {
 
     final notificationsButton = IconButton(
       tooltip: t('الإشعارات'),
-      icon: Badge(
-        isLabelVisible: notifUnread > 0,
-        label: Text(notifUnread > 99 ? '99+' : '$notifUnread'),
-        child: const Icon(Icons.notifications_outlined),
+      // البادج بس اللي بيتبني من جديد لما العدد يتغير
+      icon: ValueListenableBuilder<int>(
+        valueListenable: notifUnreadNotifier,
+        builder: (_, unread, __) => Badge(
+          isLabelVisible: unread > 0,
+          label: Text(unread > 99 ? '99+' : '$unread'),
+          child: const Icon(Icons.notifications_outlined),
+        ),
       ),
       onPressed: () async {
         await Navigator.push(
@@ -2011,8 +2344,8 @@ class _HomePageState extends State<HomePage> {
         body: Column(children: [
           if (offline)
             MaterialBanner(
-              content: Text(t(
-                  'من غير اتصال — بنعرض آخر نسخة محفوظة وبنحاول نتصل تاني')),
+              content: Text(
+                  t('من غير اتصال — بنعرض آخر نسخة محفوظة وبنحاول نتصل تاني')),
               actions: [
                 TextButton(
                     onPressed: () => load(immediate: true),
@@ -2025,9 +2358,11 @@ class _HomePageState extends State<HomePage> {
           selectedIndex: tab,
           onDestinationSelected: (i) => setState(() => tab = i),
           destinations: [
-            for (final d in sections)
+            for (var i = 0; i < sections.length; i++)
               NavigationDestination(
-                  icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
+                  icon: _tabIcon(i, sections[i].$1),
+                  selectedIcon: _tabIcon(i, sections[i].$2),
+                  label: sections[i].$3),
           ],
         ),
       );
@@ -2083,9 +2418,21 @@ class _HomePageState extends State<HomePage> {
                             dense: true,
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14)),
-                            leading: Icon(
+                            leading: _tabIcon(
+                                i,
                                 tab == i ? sections[i].$2 : sections[i].$1,
                                 color: tab == i ? kOrange : null),
+                            trailing: i == 5
+                                ? ValueListenableBuilder<int>(
+                                    valueListenable: approvalsPendingNotifier,
+                                    builder: (_, pending, __) => pending > 0
+                                        ? Badge(
+                                            label: Text(pending > 99
+                                                ? '99+'
+                                                : '$pending'))
+                                        : const SizedBox.shrink(),
+                                  )
+                                : null,
                             title: Text(sections[i].$3,
                                 style: TextStyle(
                                     fontWeight: tab == i
@@ -2202,8 +2549,10 @@ class ChatsPage extends StatefulWidget {
 class _ChatsPageState extends State<ChatsPage> {
   final _search = TextEditingController();
   String _query = '';
+  Timer? _searchTimer;
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -2355,6 +2704,30 @@ class _ChatsPageState extends State<ChatsPage> {
           title: Text(t('تعديل المحادثة')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                groupAvatar(
+                    cv,
+                    [
+                      for (final a in widget.agents)
+                        if (a is Map && selected.contains(asInt(a['id']))) a,
+                    ],
+                    radius: 26),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final url =
+                        await pickAndUploadGroupPhoto(c, asInt(cv['id']));
+                    if (url != null && url.isNotEmpty) {
+                      cv['photo_url'] = url;
+                      setS(() {});
+                      await widget.reload();
+                    }
+                  },
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  label: Text(t('تغيير صورة الجروب')),
+                ),
+              ]),
+              const SizedBox(height: 14),
               TextField(
                   controller: title,
                   decoration: InputDecoration(labelText: t('اسم المحادثة'))),
@@ -2431,6 +2804,11 @@ class _ChatsPageState extends State<ChatsPage> {
   @override
   Widget build(BuildContext context) {
     final q = _query.trim().toLowerCase();
+    // خريطة AI بالـid مرة واحدة، بدل بحث خطي جوه كل عنصر في القائمة
+    final agentsById = <int, Map<dynamic, dynamic>>{
+      for (final a in widget.agents)
+        if (a is Map) asInt(a['id']): a,
+    };
     final shown = q.isEmpty
         ? widget.conversations
         : widget.conversations
@@ -2444,7 +2822,13 @@ class _ChatsPageState extends State<ChatsPage> {
             Expanded(
               child: TextField(
                 controller: _search,
-                onChanged: (v) => setState(() => _query = v),
+                onChanged: (v) {
+                  // debounce: مش إعادة بناء للقائمة مع كل حرف
+                  _searchTimer?.cancel();
+                  _searchTimer = Timer(const Duration(milliseconds: 200), () {
+                    if (mounted) setState(() => _query = v);
+                  });
+                },
                 decoration: InputDecoration(
                   hintText: t('ابحث في الشاتات…'),
                   prefixIcon: const Icon(Icons.search),
@@ -2507,50 +2891,39 @@ class _ChatsPageState extends State<ChatsPage> {
                           final cv = shown[i];
                           final unread = asInt(cv['unread_count']);
                           final convAgents = [
-                            for (final a in widget.agents)
-                              if (a is Map &&
-                                  (cv['agent_ids'] as List? ?? [])
-                                      .map(asInt)
-                                      .contains(asInt(a['id'])))
-                                a,
+                            for (final id in (cv['agent_ids'] as List? ?? []))
+                              if (agentsById[asInt(id)] != null)
+                                agentsById[asInt(id)]!,
                           ];
                           return Card(
                             child: ListTile(
                               contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 16, vertical: 6),
-                              leading: convAgents.isEmpty
-                                  ? CircleAvatar(
-                                      backgroundColor:
-                                          kTeal.withValues(alpha: 0.13),
-                                      child: const Icon(Icons.forum_outlined,
-                                          color: kTeal),
-                                    )
-                                  : SizedBox(
-                                      width: 44 + (convAgents.length - 1).clamp(0, 2) * 16,
-                                      child: Stack(children: [
-                                        for (var j = 0;
-                                            j < convAgents.length && j < 3;
-                                            j++)
-                                          PositionedDirectional(
-                                            start: j * 16.0,
-                                            child: agentAvatar(convAgents[j],
-                                                radius: 17),
-                                          ),
-                                      ]),
-                                    ),
+                              // صورة الجروب فوق، وأيقونات الأعضاء صغيرة تحتها
+                              leading: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  groupAvatar(cv, convAgents, radius: 21),
+                                  if (convAgents.isNotEmpty) ...[
+                                    const SizedBox(height: 3),
+                                    miniMemberIcons(convAgents, radius: 8),
+                                  ],
+                                ],
+                              ),
                               title: Text(cv['title'] ?? t('محادثة'),
                                   style: TextStyle(
                                       fontWeight: unread > 0
                                           ? FontWeight.bold
                                           : FontWeight.w600)),
-                              subtitle: Text([
-                                templateAr(cv['template']),
-                                if (convAgents.isNotEmpty)
-                                  convAgents
-                                      .take(3)
-                                      .map((a) => '${a['name'] ?? ''}')
-                                      .join(t('، ')),
-                              ].join(' • '),
+                              subtitle: Text(
+                                  [
+                                    templateAr(cv['template']),
+                                    if (convAgents.isNotEmpty)
+                                      convAgents
+                                          .take(3)
+                                          .map((a) => '${a['name'] ?? ''}')
+                                          .join(t('، ')),
+                                  ].join(' • '),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis),
                               trailing: Row(
@@ -2632,9 +3005,12 @@ class _ChatPageState extends State<ChatPage> {
   List<dynamic> messages = [];
   final input = TextEditingController();
   final scroll = ScrollController();
-  String typing = '';
-  String streaming = '';
-  String streamingName = '';
+  // أداء: الحالات سريعة التغير في ValueNotifiers معزولة، فالـtyping
+  // والـstreaming delta والـmention والرفع ما يعيدوش بناء قائمة الرسائل
+  final _typing = ValueNotifier<String>('');
+  final _streaming = ValueNotifier<(String, String)>(('', ''));
+  String _streamingBuffer = '';
+  String _streamingNameBuffer = '';
   StreamSubscription? sub;
   Timer? _deltaTimer;
   Timer? _typingTimer;
@@ -2642,10 +3018,12 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _loadTimer;
   Timer? _uploadUiTimer;
   Completer<void>? _loadCompleter;
-  String? _mentionQuery;
+  final _mentionQuery = ValueNotifier<String?>(null);
   bool _nearBottom = true;
   bool _firstLoad = true;
   final List<_UploadTask> _uploads = [];
+  final _uploadsVersion = ValueNotifier<int>(0);
+  void _bumpUploads() => _uploadsVersion.value++;
 
   // تسجيل صوتي -> نص في البوكس، والإرسال يدوي دايمًا
   final _speech = stt.SpeechToText();
@@ -2701,10 +3079,7 @@ class _ChatPageState extends State<ChatPage> {
     _draftTimer = Timer(const Duration(milliseconds: 350),
         () => ChatCache.saveDraft(convId, input.text));
     final q = _computeMentionQuery();
-    if (q != _mentionQuery) {
-      _mentionQuery = q;
-      if (mounted) setState(() {});
-    }
+    if (q != _mentionQuery.value) _mentionQuery.value = q;
   }
 
   String? _computeMentionQuery() {
@@ -2723,46 +3098,39 @@ class _ChatPageState extends State<ChatPage> {
         if (payload is Map && '${payload['text'] ?? ''}'.isNotEmpty) {
           // الرسالة جت مع الحدث: نضيفها فورًا من غير طلب كامل
           _insertMessage(Map<dynamic, dynamic>.from(payload));
-          if (mounted) {
-            setState(() {
-              typing = '';
-              streaming = '';
-              streamingName = '';
-            });
-          }
+          _clearTypingStreaming();
         } else {
-          if (mounted) {
-            setState(() {
-              typing = '';
-              streaming = '';
-              streamingName = '';
-            });
-          }
+          _clearTypingStreaming();
           load();
         }
         break;
       case 'typing':
         final label = '${e['agent_name'] ?? ''} ${t('بيكتب…')}';
-        if (label != typing && mounted) setState(() => typing = label);
+        if (label != _typing.value) _typing.value = label;
         _typingTimer?.cancel();
         _typingTimer = Timer(const Duration(seconds: 7), () {
-          if (mounted) setState(() => typing = '');
+          _typing.value = '';
         });
         break;
       case 'delta':
-        streaming += '${e['text'] ?? ''}';
+        _streamingBuffer += '${e['text'] ?? ''}';
         final name = '${e['agent_name'] ?? e['sender_name'] ?? ''}';
-        if (name.isNotEmpty) streamingName = name;
-        // throttle: مش إعادة بناء لكل delta
+        if (name.isNotEmpty) _streamingNameBuffer = name;
+        // throttle: تحديث فقاعة الـstreaming بس، مش الصفحة كلها
         _deltaTimer ??= Timer(const Duration(milliseconds: 80), () {
           _deltaTimer = null;
-          if (mounted) {
-            setState(() {});
-            if (_nearBottom) _toBottom();
-          }
+          _streaming.value = (_streamingBuffer, _streamingNameBuffer);
+          if (_nearBottom) _toBottom();
         });
         break;
     }
+  }
+
+  void _clearTypingStreaming() {
+    _typing.value = '';
+    _streamingBuffer = '';
+    _streamingNameBuffer = '';
+    _streaming.value = ('', '');
   }
 
   String _messageKey(Map<dynamic, dynamic> m) {
@@ -2773,8 +3141,9 @@ class _ChatPageState extends State<ChatPage> {
 
   void _insertMessage(Map<dynamic, dynamic> incoming) {
     final key = _messageKey(incoming);
-    final clientKey =
-        incoming['client_id'] != null ? 'client:${incoming['client_id']}' : null;
+    final clientKey = incoming['client_id'] != null
+        ? 'client:${incoming['client_id']}'
+        : null;
     var replaced = false;
     final next = <dynamic>[];
     for (final m in messages) {
@@ -2948,11 +3317,7 @@ class _ChatPageState extends State<ChatPage> {
     try {
       await api.post('/api/conversations/$convId/stop', {});
       if (!mounted) return;
-      setState(() {
-        typing = '';
-        streaming = '';
-        streamingName = '';
-      });
+      _clearTypingStreaming();
       snack(context, t('اتوقف الرد'));
     } catch (e) {
       if (mounted) snack(context, errText(e));
@@ -2976,7 +3341,8 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _uploadOne(PlatformFile file) async {
     final task = _UploadTask(file.name, file.lengthSync());
-    if (mounted) setState(() => _uploads.add(task));
+    _uploads.add(task);
+    _bumpUploads();
     try {
       await api.uploadRaw(
         conversationId: convId,
@@ -2987,7 +3353,7 @@ class _ChatPageState extends State<ChatPage> {
           task.total = total;
           _uploadUiTimer ??= Timer(const Duration(milliseconds: 120), () {
             _uploadUiTimer = null;
-            if (mounted) setState(() {});
+            _bumpUploads(); // شريط الرفع بس
           });
         },
       );
@@ -2999,43 +3365,144 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted && !task.cancelled) snack(context, task.error!);
     } finally {
       task.client.close();
-      if (mounted) setState(() {});
+      _bumpUploads();
       Future<void>.delayed(const Duration(seconds: 5), () {
-        if (mounted && task.done) setState(() => _uploads.remove(task));
+        if (task.done) {
+          _uploads.remove(task);
+          _bumpUploads();
+        }
       });
     }
   }
 
   // ---------- تسجيل صوتي: كلام -> نص في البوكس، وقف ثم Send يدوي ----------
-  Future<String> _pickSpeechLocale() async {
+  // لغة الكيبورد الحالية مش مكشوفة لأي تطبيق على أي منصة (Android/iOS/
+  // macOS/Windows كلها ما بتديش الـkeyboard layout الحالي لـFlutter ولا
+  // لـspeech_to_text). أقرب حل موثوق، بالترتيب:
+  //  1) لغة الحروف اللي المستخدم كتبها فعلًا في البوكس (عربي/لاتيني) —
+  //     دي أقرب إشارة للكيبورد اللي كان شغال بيه.
+  //  2) لغات الجهاز المفضلة بترتيبها (platformDispatcher.locales):
+  //     تطابق كامل (ar_EG) وبعدين نفس اللغة بأي دولة.
+  //  3) لغة التطبيق (عربي -> ar_EG، إنجليزي -> en_US).
+  //  4) لغة النظام عند محرك التعرف نفسه (systemLocale) — مهم خصوصًا على
+  //     Windows اللي غالبًا ما بيدعمش غير لغة النظام.
+  // ولو المحرك رفض اللغة المختارة (خطأ دائم قبل أي نتيجة) بنعيد المحاولة
+  // مرة واحدة بلغة fallback (لغة النظام أو لغة التطبيق التانية).
+  bool _speechGotResult = false;
+  bool _speechRetried = false;
+  String? _speechFallbackLocale;
+
+  String? _scriptLanguage(String text) {
+    var arabic = 0;
+    var latin = 0;
+    for (final rune in text.runes) {
+      if (rune >= 0x0600 && rune <= 0x06FF) {
+        arabic++;
+      } else if ((rune >= 0x41 && rune <= 0x5A) ||
+          (rune >= 0x61 && rune <= 0x7A)) {
+        latin++;
+      }
+    }
+    if (arabic == 0 && latin == 0) return null;
+    return arabic >= latin ? 'ar' : 'en';
+  }
+
+  /// بيرجع (اللغة الأساسية، لغة fallback أو null)
+  Future<(String, String?)> _pickSpeechLocale() async {
     List<stt.LocaleName> locales = [];
     try {
       locales = await _speech.locales();
     } catch (_) {}
-    // لغة كيبورد الجهاز مش مكشوفة للتطبيقات؛ أقرب حاجة موثوقة هي لغة
-    // الجهاز الحالية، وبعدها لغة التطبيق. عربي -> ar_EG، إنجليزي -> en_US.
-    final device = WidgetsBinding.instance.platformDispatcher.locale;
-    final wantArabic =
-        device.languageCode == 'ar' || langNotifier.value == 'ar';
-    final preferred =
-        wantArabic ? const ['ar_EG', 'ar-EG'] : const ['en_US', 'en-US'];
-    for (final pref in preferred) {
+    String norm(String id) => id.toLowerCase().replaceAll('-', '_');
+    stt.LocaleName? exact(String tag) {
       for (final l in locales) {
-        if (l.localeId == pref) {
-          _speechLocaleLabel = l.name;
-          return l.localeId;
+        if (norm(l.localeId) == norm(tag)) return l;
+      }
+      return null;
+    }
+
+    stt.LocaleName? byLanguage(String lang) {
+      // عربي مصري الأول، وبعده أي عربي؛ إنجليزي أمريكي الأول
+      final preferredCountry = lang == 'ar' ? 'eg' : 'us';
+      stt.LocaleName? any;
+      for (final l in locales) {
+        final id = norm(l.localeId);
+        if (id == lang || id.startsWith('${lang}_')) {
+          if (id == '${lang}_$preferredCountry') return l;
+          any ??= l;
         }
       }
+      return any;
     }
-    final lang = wantArabic ? 'ar' : 'en';
-    for (final l in locales) {
-      if (l.localeId.toLowerCase().startsWith(lang)) {
-        _speechLocaleLabel = l.name;
-        return l.localeId;
+
+    final candidates = <stt.LocaleName>[];
+    void addCandidate(stt.LocaleName? l) {
+      if (l != null && !candidates.any((c) => c.localeId == l.localeId)) {
+        candidates.add(l);
       }
     }
-    _speechLocaleLabel = wantArabic ? 'العربية (مصر)' : 'English (US)';
-    return wantArabic ? 'ar_EG' : 'en_US';
+
+    // 1) لغة اللي اتكتب في البوكس
+    final script = _scriptLanguage(input.text);
+    if (script != null) {
+      addCandidate(exact(script == 'ar' ? 'ar_EG' : 'en_US'));
+      addCandidate(byLanguage(script));
+    }
+    // 2) لغات الجهاز بترتيب تفضيل المستخدم
+    for (final locale in WidgetsBinding.instance.platformDispatcher.locales) {
+      final tag = locale.countryCode == null || locale.countryCode!.isEmpty
+          ? locale.languageCode
+          : '${locale.languageCode}_${locale.countryCode}';
+      addCandidate(exact(tag));
+      addCandidate(byLanguage(locale.languageCode));
+    }
+    // 3) لغة التطبيق
+    final appLang = langNotifier.value == 'ar' ? 'ar' : 'en';
+    addCandidate(exact(appLang == 'ar' ? 'ar_EG' : 'en_US'));
+    addCandidate(byLanguage(appLang));
+    // 4) لغة نظام محرك التعرف
+    try {
+      addCandidate(await _speech.systemLocale());
+    } catch (_) {}
+    // 5) أي لغة متاحة، وبعدها الافتراضي الصريح
+    if (locales.isNotEmpty) addCandidate(locales.first);
+
+    if (candidates.isEmpty) {
+      final fallbackId = appLang == 'ar' ? 'ar_EG' : 'en_US';
+      _speechLocaleLabel = appLang == 'ar' ? 'العربية (مصر)' : 'English (US)';
+      return (fallbackId, appLang == 'ar' ? 'en_US' : 'ar_EG');
+    }
+    _speechLocaleLabel = candidates.first.name;
+    return (
+      candidates.first.localeId,
+      candidates.length > 1 ? candidates[1].localeId : null,
+    );
+  }
+
+  Future<void> _startListening(String localeId) async {
+    await _speech.listen(
+      onResult: (result) {
+        if (_ignoreSpeechResults) return;
+        final words = result.recognizedWords.trim();
+        if (words.isEmpty || !mounted) return;
+        _speechGotResult = true;
+        final text = '$_speechBase$words';
+        // من غير setState: الكنترولر بيحدث البوكس لوحده
+        input.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      },
+      listenOptions: stt.SpeechListenOptions(
+        partialResults: true, // interim بيظهر في البوكس على طول
+        localeId: localeId,
+        listenMode: stt.ListenMode.dictation,
+        cancelOnError: true,
+        pauseFor: const Duration(seconds: 6),
+        listenFor: const Duration(minutes: 3),
+      ),
+    );
+    if (mounted) setState(() => _listening = true);
   }
 
   Future<void> _toggleSpeech() async {
@@ -3047,7 +3514,20 @@ class _ChatPageState extends State<ChatPage> {
     setState(() => _speechBusy = true);
     try {
       final available = await _speech.initialize(
-        onError: (error) {
+        onError: (error) async {
+          if (!mounted) return;
+          // fallback: اللغة اترفضت قبل أي نتيجة -> جرّب اللغة التانية مرة
+          final fallback = _speechFallbackLocale;
+          if (error.permanent &&
+              !_speechGotResult &&
+              !_speechRetried &&
+              fallback != null) {
+            _speechRetried = true;
+            try {
+              await _startListening(fallback);
+              return;
+            } catch (_) {}
+          }
           if (!mounted) return;
           setState(() => _listening = false);
           if (error.permanent) {
@@ -3062,43 +3542,23 @@ class _ChatPageState extends State<ChatPage> {
       );
       if (!available) {
         if (mounted) {
-          snack(
-              context,
+          snack(context,
               t('المايك/التعرف على الكلام مش متاح أو الإذن مرفوض. فعّل إذن المايك والتعرف على الكلام من إعدادات الجهاز وحاول تاني'));
         }
         return;
       }
-      final localeId = await _pickSpeechLocale();
+      final (localeId, fallbackLocale) = await _pickSpeechLocale();
+      _speechFallbackLocale = fallbackLocale;
+      _speechGotResult = false;
+      _speechRetried = false;
       _ignoreSpeechResults = false;
       final existing = input.text.trim();
       _speechBase = existing.isEmpty ? '' : '$existing ';
-      await _speech.listen(
-        onResult: (result) {
-          if (_ignoreSpeechResults) return;
-          final words = result.recognizedWords.trim();
-          if (words.isEmpty || !mounted) return;
-          final text = '$_speechBase$words';
-          input.value = TextEditingValue(
-            text: text,
-            selection: TextSelection.collapsed(offset: text.length),
-          );
-          setState(() {});
-        },
-        listenOptions: stt.SpeechListenOptions(
-          partialResults: true, // interim بيظهر في البوكس على طول
-          localeId: localeId,
-          listenMode: stt.ListenMode.dictation,
-          cancelOnError: true,
-          pauseFor: const Duration(seconds: 6),
-          listenFor: const Duration(minutes: 3),
-        ),
-      );
-      if (mounted) setState(() => _listening = true);
+      await _startListening(localeId);
     } catch (_) {
       if (mounted) {
         setState(() => _listening = false);
-        snack(
-            context,
+        snack(context,
             t('المايك/التعرف على الكلام مش متاح أو الإذن مرفوض. فعّل إذن المايك والتعرف على الكلام من إعدادات الجهاز وحاول تاني'));
       }
     } finally {
@@ -3118,6 +3578,13 @@ class _ChatPageState extends State<ChatPage> {
         'admin' => t('أدمن'),
         _ => t('عضو'),
       };
+
+  Future<void> _changeGroupPhoto() async {
+    final url = await pickAndUploadGroupPhoto(context, convId);
+    if (url != null && url.isNotEmpty && mounted) {
+      setState(() => widget.conversation['photo_url'] = url);
+    }
+  }
 
   Future<void> _members() async {
     List<dynamic> members = [];
@@ -3211,6 +3678,41 @@ class _ChatPageState extends State<ChatPage> {
               width: 460,
               child: SingleChildScrollView(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  // صورة الجروب + أيقونات الأعضاء صغيرة تحتها
+                  groupAvatar(
+                      widget.conversation,
+                      [
+                        for (final a in widget.agents)
+                          if (a is Map &&
+                              (widget.conversation['agent_ids'] as List? ?? [])
+                                  .map(asInt)
+                                  .contains(asInt(a['id'])))
+                            a,
+                      ],
+                      radius: 34),
+                  const SizedBox(height: 6),
+                  miniMemberIcons([
+                    for (final a in widget.agents)
+                      if (a is Map &&
+                          (widget.conversation['agent_ids'] as List? ?? [])
+                              .map(asInt)
+                              .contains(asInt(a['id'])))
+                        a,
+                  ], radius: 10),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final url = await pickAndUploadGroupPhoto(c, convId);
+                      if (url != null && url.isNotEmpty) {
+                        widget.conversation['photo_url'] = url;
+                        setS(() {});
+                        if (mounted) setState(() {});
+                      }
+                    },
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: Text(t('تغيير صورة الجروب')),
+                  ),
+                  const Divider(),
                   if (members.isEmpty)
                     Text(t('مفيش أعضاء لسه'))
                   else
@@ -3743,6 +4245,10 @@ class _ChatPageState extends State<ChatPage> {
     _loadTimer?.cancel();
     _uploadUiTimer?.cancel();
     ChatCache.saveDraft(convId, input.text);
+    _typing.dispose();
+    _streaming.dispose();
+    _mentionQuery.dispose();
+    _uploadsVersion.dispose();
     if (_listening) _speech.cancel();
     input.dispose();
     scroll.dispose();
@@ -3763,39 +4269,40 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   Widget build(BuildContext context) {
-    final mentionQuery = _mentionQuery;
-    final suggestions = mentionQuery == null
-        ? <dynamic>[]
-        : widget.agents
-            .where((a) => '${a['name']}'.contains(mentionQuery))
-            .toList();
+    final agentIds = {
+      for (final id in (widget.conversation['agent_ids'] as List? ?? []))
+        asInt(id)
+    };
     final convAgents = [
       for (final a in widget.agents)
-        if (a is Map &&
-            (widget.conversation['agent_ids'] as List? ?? [])
-                .map(asInt)
-                .contains(asInt(a['id'])))
-          a,
+        if (a is Map && agentIds.contains(asInt(a['id']))) a,
     ];
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
-          if (convAgents.isNotEmpty) ...[
-            SizedBox(
-              width: 34 + (convAgents.length - 1).clamp(0, 2) * 14,
-              child: Stack(children: [
-                for (var j = 0; j < convAgents.length && j < 3; j++)
-                  PositionedDirectional(
-                    start: j * 14.0,
-                    child: agentAvatar(convAgents[j], radius: 15),
-                  ),
-              ]),
+          // صورة الجروب (دوس عليها لتغييرها) + أعضاء صغيرين تحت العنوان
+          Tooltip(
+            message: t('تغيير صورة الجروب'),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: _changeGroupPhoto,
+              child: groupAvatar(widget.conversation, convAgents, radius: 19),
             ),
-            const SizedBox(width: 10),
-          ],
+          ),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(widget.conversation['title'] ?? t('محادثة'),
-                maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(widget.conversation['title'] ?? t('محادثة'),
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (convAgents.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  miniMemberIcons(convAgents, radius: 8),
+                ],
+              ],
+            ),
           ),
         ]),
         actions: [
@@ -3823,128 +4330,163 @@ class _ChatPageState extends State<ChatPage> {
       ),
       body: Column(children: [
         Expanded(
-          child: ListView.builder(
-            controller: scroll,
-            padding: const EdgeInsets.all(12),
-            itemCount: messages.length + (streaming.isNotEmpty ? 1 : 0),
-            itemBuilder: (_, i) {
-              if (i == messages.length) {
-                return _bubble(
-                  context,
-                  streamingName.isEmpty ? t('بيرد دلوقتي…') : streamingName,
-                  streaming,
-                  false,
-                  agent: streamingName.isEmpty
-                      ? null
-                      : _agentForMessage({'sender_name': streamingName}),
+          child: RepaintBoundary(
+            child: ListView.builder(
+              controller: scroll,
+              padding: const EdgeInsets.all(12),
+              // عنصر أخير ثابت للـstreaming: بيتبني لوحده مع كل delta
+              itemCount: messages.length + 1,
+              itemBuilder: (_, i) {
+                if (i == messages.length) {
+                  return ValueListenableBuilder<(String, String)>(
+                    valueListenable: _streaming,
+                    builder: (_, value, __) {
+                      final (text, name) = value;
+                      if (text.isEmpty) return const SizedBox.shrink();
+                      return _bubble(
+                        context,
+                        name.isEmpty ? t('بيرد دلوقتي…') : name,
+                        text,
+                        false,
+                        agent: name.isEmpty
+                            ? null
+                            : _agentForMessage({'sender_name': name}),
+                      );
+                    },
+                  );
+                }
+                final m = messages[i] as Map<dynamic, dynamic>;
+                final mine = m['sender_type'] == 'user';
+                return KeyedSubtree(
+                  key: ValueKey(_messageKey(m)),
+                  child: _bubble(
+                    context,
+                    '${m['sender_name'] ?? ''}',
+                    '${m['text'] ?? ''}',
+                    mine,
+                    system: m['sender_type'] == 'system',
+                    agent: mine ? null : _agentForMessage(m),
+                    time: firstText(m, ['created_at', 'time']),
+                    pending: m['_pending'] == true,
+                    failed: m['_failed'] == true,
+                    fileName: firstText(m, ['file_name', 'attachment_name']),
+                    onRetry: () => _deliver(m),
+                    onDeleteLocal: () => _deleteLocalMessage(m),
+                  ),
                 );
-              }
-              final m = messages[i] as Map<dynamic, dynamic>;
-              final mine = m['sender_type'] == 'user';
-              return _bubble(
-                context,
-                '${m['sender_name'] ?? ''}',
-                '${m['text'] ?? ''}',
-                mine,
-                system: m['sender_type'] == 'system',
-                agent: mine ? null : _agentForMessage(m),
-                time: firstText(m, ['created_at', 'time']),
-                pending: m['_pending'] == true,
-                failed: m['_failed'] == true,
-                fileName: firstText(m, ['file_name', 'attachment_name']),
-                onRetry: () => _deliver(m),
-                onDeleteLocal: () => _deleteLocalMessage(m),
-              );
-            },
-          ),
-        ),
-        if (typing.isNotEmpty)
-          Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(typing,
-                      style: const TextStyle(fontStyle: FontStyle.italic)))),
-        if (typing.isNotEmpty || streaming.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: FilledButton.tonalIcon(
-                onPressed: _stop,
-                icon: const Icon(Icons.stop),
-                label: Text(t('إيقاف الرد')),
-              ),
+              },
             ),
           ),
-        if (_uploads.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-            child: Column(children: [
-              for (final task in _uploads)
-                Card(
-                  margin: const EdgeInsets.only(bottom: 6),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-                    child: Row(children: [
-                      Icon(
-                          task.done
-                              ? Icons.check_circle_outline
-                              : task.error != null
-                                  ? Icons.error_outline
-                                  : Icons.upload_file_outlined,
-                          color: task.done
-                              ? Colors.green
-                              : task.error != null
-                                  ? const Color(0xFFC75146)
-                                  : kOrange),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(task.name,
-                                maxLines: 1, overflow: TextOverflow.ellipsis),
-                            const SizedBox(height: 4),
-                            LinearProgressIndicator(
-                                value: task.done ? 1 : task.fraction),
-                            const SizedBox(height: 3),
-                            Text(
-                              task.error ??
-                                  (task.done
-                                      ? t('اترفع الملف')
-                                      : '${t('بيترفع…')} ${formatBytes(task.sent)}'
-                                          '${task.total != null ? ' / ${formatBytes(task.total!)}' : ''}'
-                                          '${task.fraction != null ? ' • ${(task.fraction! * 100).round()}%' : ''}'),
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  color: task.error != null
-                                      ? const Color(0xFFC75146)
-                                      : null),
+        ),
+        ValueListenableBuilder<String>(
+          valueListenable: _typing,
+          builder: (_, typing, __) => typing.isEmpty
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(typing,
+                          style:
+                              const TextStyle(fontStyle: FontStyle.italic)))),
+        ),
+        ValueListenableBuilder<String>(
+          valueListenable: _typing,
+          builder: (_, typing, __) => ValueListenableBuilder<(String, String)>(
+            valueListenable: _streaming,
+            builder: (_, streaming, __) => typing.isEmpty &&
+                    streaming.$1.isEmpty
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FilledButton.tonalIcon(
+                        onPressed: _stop,
+                        icon: const Icon(Icons.stop),
+                        label: Text(t('إيقاف الرد')),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+        ValueListenableBuilder<int>(
+          valueListenable: _uploadsVersion,
+          builder: (_, __, ___) => _uploads.isEmpty
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                  child: Column(children: [
+                    for (final task in _uploads)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                          child: Row(children: [
+                            Icon(
+                                task.done
+                                    ? Icons.check_circle_outline
+                                    : task.error != null
+                                        ? Icons.error_outline
+                                        : Icons.upload_file_outlined,
+                                color: task.done
+                                    ? Colors.green
+                                    : task.error != null
+                                        ? const Color(0xFFC75146)
+                                        : kOrange),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(task.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis),
+                                  const SizedBox(height: 4),
+                                  LinearProgressIndicator(
+                                      value: task.done ? 1 : task.fraction),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    task.error ??
+                                        (task.done
+                                            ? t('اترفع الملف')
+                                            : '${t('بيترفع…')} ${formatBytes(task.sent)}'
+                                                '${task.total != null ? ' / ${formatBytes(task.total!)}' : ''}'
+                                                '${task.fraction != null ? ' • ${(task.fraction! * 100).round()}%' : ''}'),
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: task.error != null
+                                            ? const Color(0xFFC75146)
+                                            : null),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ],
+                            if (!task.done && task.error == null)
+                              IconButton(
+                                tooltip: t('إلغاء الرفع'),
+                                icon: const Icon(Icons.close),
+                                onPressed: () {
+                                  task.cancelled = true;
+                                  task.client.close();
+                                },
+                              )
+                            else
+                              IconButton(
+                                icon: const Icon(Icons.close),
+                                onPressed: () {
+                                  _uploads.remove(task);
+                                  _bumpUploads();
+                                },
+                              ),
+                          ]),
                         ),
                       ),
-                      if (!task.done && task.error == null)
-                        IconButton(
-                          tooltip: t('إلغاء الرفع'),
-                          icon: const Icon(Icons.close),
-                          onPressed: () {
-                            task.cancelled = true;
-                            task.client.close();
-                          },
-                        )
-                      else
-                        IconButton(
-                          icon: const Icon(Icons.close),
-                          onPressed: () =>
-                              setState(() => _uploads.remove(task)),
-                        ),
-                    ]),
-                  ),
+                  ]),
                 ),
-            ]),
-          ),
+        ),
         if (_listening)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
@@ -3973,31 +4515,40 @@ class _ChatPageState extends State<ChatPage> {
               ]),
             ),
           ),
-        if (suggestions.isNotEmpty)
-          SizedBox(
-            height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final a in suggestions)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ActionChip(
-                      avatar: agentAvatar(a as Map, radius: 11),
-                      label: Text('@${a['name']}'),
-                      onPressed: () {
-                        final text = input.text;
-                        input.text =
-                            '${text.substring(0, text.lastIndexOf('@'))}@${a['name']} ';
-                        input.selection = TextSelection.fromPosition(
-                            TextPosition(offset: input.text.length));
-                        setState(() {});
-                      },
+        ValueListenableBuilder<String?>(
+          valueListenable: _mentionQuery,
+          builder: (_, mentionQuery, __) {
+            final suggestions = mentionQuery == null
+                ? const <dynamic>[]
+                : widget.agents
+                    .where((a) => '${a['name']}'.contains(mentionQuery))
+                    .toList();
+            if (suggestions.isEmpty) return const SizedBox.shrink();
+            return SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final a in suggestions)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ActionChip(
+                        avatar: agentAvatar(a as Map, radius: 11),
+                        label: Text('@${a['name']}'),
+                        onPressed: () {
+                          final text = input.text;
+                          input.text =
+                              '${text.substring(0, text.lastIndexOf('@'))}@${a['name']} ';
+                          input.selection = TextSelection.fromPosition(
+                              TextPosition(offset: input.text.length));
+                        },
+                      ),
                     ),
-                  ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          },
+        ),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 6, 12, 12),
@@ -4032,10 +4583,8 @@ class _ChatPageState extends State<ChatPage> {
                         final end = sel.end < 0 ? text.length : sel.end;
                         input.value = TextEditingValue(
                           text: text.replaceRange(start, end, '\n'),
-                          selection:
-                              TextSelection.collapsed(offset: start + 1),
+                          selection: TextSelection.collapsed(offset: start + 1),
                         );
-                        setState(() {});
                       } else {
                         send();
                       }
@@ -4112,9 +4661,10 @@ class _ChatPageState extends State<ChatPage> {
         ),
       );
     }
-    final timeLabel = time.length > 16 && (time.contains('T') || time.contains(' '))
-        ? time.substring(11, 16)
-        : time;
+    final timeLabel =
+        time.length > 16 && (time.contains('T') || time.contains(' '))
+            ? time.substring(11, 16)
+            : time;
     final bubble = Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       constraints:
@@ -4191,8 +4741,7 @@ class _ChatPageState extends State<ChatPage> {
           ],
           if (failed) ...[
             const SizedBox(width: 6),
-            const Icon(Icons.error_outline,
-                size: 13, color: Color(0xFFC75146)),
+            const Icon(Icons.error_outline, size: 13, color: Color(0xFFC75146)),
             const SizedBox(width: 3),
             Text(t('ما اتبعتش'),
                 style: const TextStyle(
@@ -4671,97 +5220,152 @@ IconData serviceIcon(AiService s) => switch (s.id) {
         },
     };
 
-const Map<String,String> kServiceLogoPaths = {
-  'chatgpt': 'M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z',
-  'codex': 'M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z',
-  'claude': 'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z',
-  'claude_code': 'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z',
-  'gemini': 'M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81',
-  'gemini_cli': 'M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81',
-  'grok': 'M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z',
-  'deepseek': 'M23.748 4.651c-.254-.124-.364.113-.512.233-.051.04-.094.09-.137.137-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.155-.708-.311-.955-.65-.172-.24-.219-.509-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.094.172.187.129.323-.082.28-.18.553-.266.833-.055.179-.137.218-.328.14a5.5 5.5 0 0 1-1.737-1.179c-.857-.828-1.631-1.743-2.597-2.46a12 12 0 0 0-.689-.47c-.985-.957.13-1.743.387-1.836.27-.098.094-.433-.778-.428-.872.003-1.67.295-2.687.685a3 3 0 0 1-.465.136 9.6 9.6 0 0 0-2.883-.101c-1.885.21-3.39 1.1-4.497 2.622C.082 8.776-.231 10.854.152 13.02c.403 2.284 1.568 4.175 3.36 5.653 1.857 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.132-.284 4.994-1.86.47.234.962.328 1.78.398.629.058 1.235-.031 1.705-.129.735-.155.684-.836.418-.961-2.155-1.004-1.682-.595-2.112-.926 1.095-1.295 2.768-3.598 3.284-6.733.05-.346.115-.834.108-1.114-.004-.171.035-.238.23-.257a4.2 4.2 0 0 0 1.545-.475c1.397-.763 1.96-2.016 2.093-3.517.02-.23-.004-.467-.247-.588M11.58 18.168c-2.088-1.642-3.101-2.183-3.52-2.16-.39.024-.32.472-.234.763.09.288.207.487.371.74.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.168-1.361-.801-2.5-1.86-3.301-3.306-.775-1.393-1.225-2.888-1.299-4.482-.02-.385.094-.522.477-.592a4.7 4.7 0 0 1 1.53-.038c2.131.311 3.946 1.264 5.467 2.774.868.86 1.525 1.887 2.202 2.89.72 1.066 1.494 2.082 2.48 2.915.348.291.626.513.892.677-.802.09-2.14.109-3.055-.615zm1.001-6.44a.306.306 0 0 1 .415-.287.3.3 0 0 1 .113.074.3.3 0 0 1 .086.214c0 .17-.136.307-.308.307a.303.303 0 0 1-.306-.307m3.11 1.596c-.2.081-.4.151-.591.16a1.25 1.25 0 0 1-.798-.254c-.274-.23-.47-.358-.551-.758a1.7 1.7 0 0 1 .015-.588c.07-.327-.007-.537-.238-.727-.188-.156-.426-.199-.689-.199a.6.6 0 0 1-.254-.078.253.253 0 0 1-.114-.358 1 1 0 0 1 .192-.21c.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.392.451.462.576.685.915.176.264.336.536.446.848.066.194-.02.353-.25.45',
-  'mistral': 'M17.143 3.429v3.428h-3.429v3.429h-3.428V6.857H6.857V3.43H3.43v13.714H0v3.428h10.286v-3.428H6.857v-3.429h3.429v3.429h3.429v-3.429h3.428v3.429h-3.428v3.428H24v-3.428h-3.43V3.429z',
-  'perplexity': 'M22.3977 7.0896h-2.3106V.0676l-7.5094 6.3542V.1577h-1.1554v6.1966L4.4904 0v7.0896H1.6023v10.3976h2.8882V24l6.932-6.3591v6.2005h1.1554v-6.0469l6.9318 6.1807v-6.4879h2.8882V7.0896zm-3.4657-4.531v4.531h-5.355l5.355-4.531zm-13.2862.0676 4.8691 4.4634H5.6458V2.6262zM2.7576 16.332V8.245h7.8476l-6.1149 6.1147v1.9723H2.7576zm2.8882 5.0404v-3.8852h.0001v-2.6488l5.7763-5.7764v7.0111l-5.7764 5.2993zm12.7086.0248-5.7766-5.1509V9.0618l5.7766 5.7766v6.5588zm2.8882-5.0652h-1.733v-1.9723L13.3948 8.245h7.8478v8.087z',
-  'cursor': 'M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23',
-  'kimi': 'M21.765.351C22.998.351 24 1.353 24 2.586S22.998 4.82 21.765 4.82h-1.974c-.15 0-.26-.12-.26-.26V2.586A2.237 2.237 0 0 1 21.765.35M9.41 13.388l8.447-8.377c.16-.16.07-.471-.14-.471h-4.55s-.1.02-.14.06l-9.099 9.029c-.14.14-.35.02-.35-.21V4.81c0-.15-.1-.27-.221-.27H.22c-.12 0-.22.12-.22.27v18.57c0 .15.1.27.22.27h3.137c.12 0 .22-.12.22-.27v-3.79c0-.08.03-.16.08-.21l2.826-2.796c.07-.07.16-.08.241-.03l7.546 5.551a8.9 8.9 0 0 0 4.018 1.493c.12.01.23-.11.23-.27V19.76c0-.14-.08-.25-.19-.26a5.8 5.8 0 0 1-2.355-.942l-6.533-4.73c-.14-.09-.15-.32-.03-.441',
-  'qwen': 'M19.92 2.826h-5.906c0-.251-.065-.503-.195-.727l-.791-1.37A1.454 1.454 0 0 0 11.768 0h-1.58a1.454 1.454 0 0 0-1.26.727L6.506 4.92a1.454 1.454 0 0 0 0 1.455l.791 1.37a1.454 1.454 0 0 0 1.26.727h11.361a1.454 1.454 0 0 0 1.26-.727l.791-1.37a1.454 1.454 0 0 0 0-1.455l-.791-1.37a1.454 1.454 0 0 0-1.26-.727ZM.398 9.906l2.952 5.115a1.454 1.454 0 0 0-.533.533l-.791 1.37a1.454 1.454 0 0 0 0 1.455l.791 1.37a1.454 1.454 0 0 0 1.26.727h4.84a1.454 1.454 0 0 0 1.26-.727l.791-1.37a1.454 1.454 0 0 0 0-1.455L5.287 7.085a1.454 1.454 0 0 0-1.26-.727h-1.58a1.454 1.454 0 0 0-1.26.727l-.791 1.37a1.454 1.454 0 0 0 0 1.455Zm15.894 13.368 2.952-5.115c.218.126.467.195.727.195h1.58a1.454 1.454 0 0 0 1.26-.727l.791-1.37a1.454 1.454 0 0 0 0-1.455L21.18 10.61a1.454 1.454 0 0 0-1.26-.727h-1.58a1.454 1.454 0 0 0-1.26.727l-5.681 9.839a1.454 1.454 0 0 0 0 1.455l.791 1.37a1.454 1.454 0 0 0 1.26.726h1.58a1.454 1.454 0 0 0 1.26-.726Z',
-  'huggingface': 'M12.025 1.13c-5.77 0-10.449 4.647-10.449 10.378 0 1.112.178 2.181.503 3.185.064-.222.203-.444.416-.577a.96.96 0 0 1 .524-.15c.293 0 .584.124.84.284.278.173.48.408.71.694.226.282.458.611.684.951v-.014c.017-.324.106-.622.264-.874s.403-.487.762-.543c.3-.047.596.06.787.203s.31.313.4.467c.15.257.212.468.233.542.01.026.653 1.552 1.657 2.54.616.605 1.01 1.223 1.082 1.912.055.537-.096 1.059-.38 1.572.637.121 1.294.187 1.967.187.657 0 1.298-.063 1.921-.178-.287-.517-.44-1.041-.384-1.581.07-.69.465-1.307 1.081-1.913 1.004-.987 1.647-2.513 1.657-2.539.021-.074.083-.285.233-.542.09-.154.208-.323.4-.467a1.08 1.08 0 0 1 .787-.203c.359.056.604.29.762.543s.247.55.265.874v.015c.225-.34.457-.67.683-.952.23-.286.432-.52.71-.694.257-.16.547-.284.84-.285a.97.97 0 0 1 .524.151c.228.143.373.388.43.625l.006.04a10.3 10.3 0 0 0 .534-3.273c0-5.731-4.678-10.378-10.449-10.378M8.327 6.583a1.5 1.5 0 0 1 .713.174 1.487 1.487 0 0 1 .617 2.013c-.183.343-.762-.214-1.102-.094-.38.134-.532.914-.917.71a1.487 1.487 0 0 1 .69-2.803m7.486 0a1.487 1.487 0 0 1 .689 2.803c-.385.204-.536-.576-.916-.71-.34-.12-.92.437-1.103.094a1.487 1.487 0 0 1 .617-2.013 1.5 1.5 0 0 1 .713-.174m-10.68 1.55a.96.96 0 1 1 0 1.921.96.96 0 0 1 0-1.92m13.838 0a.96.96 0 1 1 0 1.92.96.96 0 0 1 0-1.92M8.489 11.458c.588.01 1.965 1.157 3.572 1.164 1.607-.007 2.984-1.155 3.572-1.164.196-.003.305.12.305.454 0 .886-.424 2.328-1.563 3.202-.22-.756-1.396-1.366-1.63-1.32q-.011.001-.02.006l-.044.026-.01.008-.03.024q-.018.017-.035.036l-.032.04a1 1 0 0 0-.058.09l-.014.025q-.049.088-.11.19a1 1 0 0 1-.083.116 1.2 1.2 0 0 1-.173.18q-.035.029-.075.058a1.3 1.3 0 0 1-.251-.243 1 1 0 0 1-.076-.107c-.124-.193-.177-.363-.337-.444-.034-.016-.104-.008-.2.022q-.094.03-.216.087-.06.028-.125.063l-.13.074q-.067.04-.136.086a3 3 0 0 0-.135.096 3 3 0 0 0-.26.219 2 2 0 0 0-.12.121 2 2 0 0 0-.106.128l-.002.002a2 2 0 0 0-.09.132l-.001.001a1.2 1.2 0 0 0-.105.212q-.013.036-.024.073c-1.139-.875-1.563-2.317-1.563-3.203 0-.334.109-.457.305-.454m.836 10.354c.824-1.19.766-2.082-.365-3.194-1.13-1.112-1.789-2.738-1.789-2.738s-.246-.945-.806-.858-.97 1.499.202 2.362c1.173.864-.233 1.45-.685.64-.45-.812-1.683-2.896-2.322-3.295s-1.089-.175-.938.647 2.822 2.813 2.562 3.244-1.176-.506-1.176-.506-2.866-2.567-3.49-1.898.473 1.23 2.037 2.16c1.564.932 1.686 1.178 1.464 1.53s-3.675-2.511-4-1.297c-.323 1.214 3.524 1.567 3.287 2.405-.238.839-2.71-1.587-3.216-.642-.506.946 3.49 2.056 3.522 2.064 1.29.33 4.568 1.028 5.713-.624m5.349 0c-.824-1.19-.766-2.082.365-3.194 1.13-1.112 1.789-2.738 1.789-2.738s.246-.945.806-.858.97 1.499-.202 2.362c-1.173.864.233 1.45.685.64.451-.812 1.683-2.896 2.322-3.295s1.089-.175.938.647-2.822 2.813-2.562 3.244 1.176-.506 1.176-.506 2.866-2.567 3.49-1.898-.473 1.23-2.037 2.16c-1.564.932-1.686 1.178-1.464 1.53s3.675-2.511 4-1.297c.323 1.214-3.524 1.567-3.287 2.405.238.839 2.71-1.587 3.216-.642.506.946-3.49 2.056-3.522 2.064-1.29.33-4.568 1.028-5.713-.624',
-  'ollama': 'M16.361 10.26a.894.894 0 0 0-.558.47l-.072.148.001.207c0 .193.004.217.059.353.076.193.152.312.291.448.24.238.51.3.872.205a.86.86 0 0 0 .517-.436.752.752 0 0 0 .08-.498c-.064-.453-.33-.782-.724-.897a1.06 1.06 0 0 0-.466 0zm-9.203.005c-.305.096-.533.32-.65.639a1.187 1.187 0 0 0-.06.52c.057.309.31.59.598.667.362.095.632.033.872-.205.14-.136.215-.255.291-.448.055-.136.059-.16.059-.353l.001-.207-.072-.148a.894.894 0 0 0-.565-.472 1.02 1.02 0 0 0-.474.007Zm4.184 2c-.131.071-.223.25-.195.383.031.143.157.288.353.407.105.063.112.072.117.136.004.038-.01.146-.029.243-.02.094-.036.194-.036.222.002.074.07.195.143.253.064.052.076.054.255.059.164.005.198.001.264-.03.169-.082.212-.234.15-.525-.052-.243-.042-.28.087-.355.137-.08.281-.219.324-.314a.365.365 0 0 0-.175-.48.394.394 0 0 0-.181-.033c-.126 0-.207.03-.355.124l-.085.053-.053-.032c-.219-.13-.259-.145-.391-.143a.396.396 0 0 0-.193.032zm.39-2.195c-.373.036-.475.05-.654.086-.291.06-.68.195-.951.328-.94.46-1.589 1.226-1.787 2.114-.04.176-.045.234-.045.53 0 .294.005.357.043.524.264 1.16 1.332 2.017 2.714 2.173.3.033 1.596.033 1.896 0 1.11-.125 2.064-.727 2.493-1.571.114-.226.169-.372.22-.602.039-.167.044-.23.044-.523 0-.297-.005-.355-.045-.531-.288-1.29-1.539-2.304-3.072-2.497a6.873 6.873 0 0 0-.855-.031zm.645.937a3.283 3.283 0 0 1 1.44.514c.223.148.537.458.671.662.166.251.26.508.303.82.02.143.01.251-.043.482-.08.345-.332.705-.672.957a3.115 3.115 0 0 1-.689.348c-.382.122-.632.144-1.525.138-.582-.006-.686-.01-.853-.042-.57-.107-1.022-.334-1.35-.68-.264-.28-.385-.535-.45-.946-.03-.192.025-.509.137-.776.136-.326.488-.73.836-.963.403-.269.934-.46 1.422-.512.187-.02.586-.02.773-.002zm-5.503-11a1.653 1.653 0 0 0-.683.298C5.617.74 5.173 1.666 4.985 2.819c-.07.436-.119 1.04-.119 1.503 0 .544.064 1.24.155 1.721.02.107.031.202.023.208a8.12 8.12 0 0 1-.187.152 5.324 5.324 0 0 0-.949 1.02 5.49 5.49 0 0 0-.94 2.339 6.625 6.625 0 0 0-.023 1.357c.091.78.325 1.438.727 2.04l.13.195-.037.064c-.269.452-.498 1.105-.605 1.732-.084.496-.095.629-.095 1.294 0 .67.009.803.088 1.266.095.555.288 1.143.503 1.534.071.128.243.393.264.407.007.003-.014.067-.046.141a7.405 7.405 0 0 0-.548 1.873c-.062.417-.071.552-.071.991 0 .56.031.832.148 1.279L3.42 24h1.478l-.05-.091c-.297-.552-.325-1.575-.068-2.597.117-.472.25-.819.498-1.296l.148-.29v-.177c0-.165-.003-.184-.057-.293a.915.915 0 0 0-.194-.25 1.74 1.74 0 0 1-.385-.543c-.424-.92-.506-2.286-.208-3.451.124-.486.329-.918.544-1.154a.787.787 0 0 0 .223-.531c0-.195-.07-.355-.224-.522a3.136 3.136 0 0 1-.817-1.729c-.14-.96.114-2.005.69-2.834.563-.814 1.353-1.336 2.237-1.475.199-.033.57-.028.776.01.226.04.367.028.512-.041.179-.085.268-.19.374-.431.093-.215.165-.333.36-.576.234-.29.46-.489.822-.729.413-.27.884-.467 1.352-.561.17-.035.25-.04.569-.04.319 0 .398.005.569.04a4.07 4.07 0 0 1 1.914.997c.117.109.398.457.488.602.034.057.095.177.132.267.105.241.195.346.374.43.14.068.286.082.503.045.343-.058.607-.053.943.016 1.144.23 2.14 1.173 2.581 2.437.385 1.108.276 2.267-.296 3.153-.097.15-.193.27-.333.419-.301.322-.301.722-.001 1.053.493.539.801 1.866.708 3.036-.062.772-.26 1.463-.533 1.854a2.096 2.096 0 0 1-.224.258.916.916 0 0 0-.194.25c-.054.109-.057.128-.057.293v.178l.148.29c.248.476.38.823.498 1.295.253 1.008.231 2.01-.059 2.581a.845.845 0 0 0-.044.098c0 .006.329.009.732.009h.73l.02-.074.036-.134c.019-.076.057-.3.088-.516.029-.217.029-1.016 0-1.258-.11-.875-.295-1.57-.597-2.226-.032-.074-.053-.138-.046-.141.008-.005.057-.074.108-.152.376-.569.607-1.284.724-2.228.031-.26.031-1.378 0-1.628-.083-.645-.182-1.082-.348-1.525a6.083 6.083 0 0 0-.329-.7l-.038-.064.131-.194c.402-.604.636-1.262.727-2.04a6.625 6.625 0 0 0-.024-1.358 5.512 5.512 0 0 0-.939-2.339 5.325 5.325 0 0 0-.95-1.02 8.097 8.097 0 0 1-.186-.152.692.692 0 0 1 .023-.208c.208-1.087.201-2.443-.017-3.503-.19-.924-.535-1.658-.98-2.082-.354-.338-.716-.482-1.15-.455-.996.059-1.8 1.205-2.116 3.01a6.805 6.805 0 0 0-.097.726c0 .036-.007.066-.015.066a.96.96 0 0 1-.149-.078A4.857 4.857 0 0 0 12 3.03c-.832 0-1.687.243-2.456.698a.958.958 0 0 1-.148.078c-.008 0-.015-.03-.015-.066a6.71 6.71 0 0 0-.097-.725C8.997 1.392 8.337.319 7.46.048a2.096 2.096 0 0 0-.585-.041Zm.293 1.402c.248.197.523.759.682 1.388.03.113.06.244.069.292.007.047.026.152.041.233.067.365.098.76.102 1.24l.002.475-.12.175-.118.178h-.278c-.324 0-.646.041-.954.124l-.238.06c-.033.007-.038-.003-.057-.144a8.438 8.438 0 0 1 .016-2.323c.124-.788.413-1.501.696-1.711.067-.05.079-.049.157.013zm9.825-.012c.17.126.358.46.498.888.28.854.36 2.028.212 3.145-.019.14-.024.151-.057.144l-.238-.06a3.693 3.693 0 0 0-.954-.124h-.278l-.119-.178-.119-.175.002-.474c.004-.669.066-1.19.214-1.772.157-.623.434-1.185.68-1.382.078-.062.09-.063.159-.012z',
-  'n8n': 'M4.8 16.8c.45 0 .6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4H9c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c.45 0 .6-.15.6-.6s-.15-.6-.6-.6h-1.2c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H15c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H7.8c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H.6c-.45 0-.6.15-.6.6s.15.6.6.6h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6',
-  'notion_ai': 'M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z',
-  'poe': 'M24 12.513V8.36c0-.888-.717-1.608-1.603-1.615h-.013c-.498-.009-1.194-.123-1.688-.619-.44-.439-.584-1.172-.622-1.783l-.001.003c-.002-.014-.002-.03-.003-.044l-.001-.03a1.616 1.616 0 0 0-1.607-1.45H5.54a1.59 1.59 0 0 0-.164.008l-.055.009c-.034.004-.068.008-.102.015l-.069.017c-.028.008-.056.013-.083.022-.024.007-.045.015-.07.024-.026.01-.053.018-.08.03-.021.008-.042.02-.063.029-.027.013-.054.024-.08.038l-.059.034c-.025.015-.052.03-.077.047a.967.967 0 0 0-.061.045c-.021.015-.044.03-.065.05a1.21 1.21 0 0 0-.099.09c-.006.005-.013.01-.018.016l-.014.016a1.59 1.59 0 0 0-.094.102c-.017.02-.03.042-.046.062-.016.021-.033.042-.047.063l-.045.074-.037.062-.036.076a.682.682 0 0 0-.058.143l-.027.075-.02.074a.773.773 0 0 0-.018.078c-.006.03-.009.058-.013.088-.003.022-.008.045-.01.069-.003.022-.003.045-.004.068l-.002-.002c-.036.61-.182 1.345-.62 1.784-.496.495-1.191.61-1.69.618h-.012c-.05 0-.1.003-.147.007a1.27 1.27 0 0 0-.072.012c-.029.004-.057.007-.084.012l-.082.02-.072.018c-.026.009-.052.019-.079.027-.024.009-.048.016-.07.026-.024.01-.048.022-.072.034a.767.767 0 0 0-.072.033l-.068.04-.068.041a1.228 1.228 0 0 0-.072.054c-.018.014-.037.026-.053.04a1.627 1.627 0 0 0-.226.227c-.015.016-.027.036-.041.053a1.398 1.398 0 0 0-.054.074c-.016.022-.028.045-.041.067L.19 7.6c-.012.023-.022.047-.033.07l-.034.073c-.01.024-.017.046-.026.07-.01.027-.02.053-.027.08-.007.023-.012.047-.018.071l-.02.082-.012.084c-.003.024-.009.048-.01.072-.007.052-.01.106-.01.16v4.152c0 .888.717 1.609 1.603 1.616h.01c.5.008 1.196.123 1.69.618.43.43.577 1.143.618 1.746v4.13c0 .524.66.754.986.346l2.333-2.92h11.22c.861 0 1.563-.675 1.611-1.524l.001.003c.037-.61.183-1.344.622-1.783.495-.496 1.19-.61 1.689-.619h.012c.044 0 .088-.003.132-.007l.022-.001A1.613 1.613 0 0 0 24 12.513zm-3.85 1.69c-.502.503-1.215.613-1.717.619H5.566c-.501-.006-1.215-.114-1.717-.618-.408-.409-.565-1.117-.618-1.744V8.415c.052-.627.209-1.337.618-1.745.503-.503 1.216-.613 1.717-.619h12.867c.502.006 1.216.115 1.718.619.409.41.564 1.117.618 1.744v4.041c-.052.63-.209 1.339-.618 1.749zM8.424 7.99c-.892 0-1.615.723-1.615 1.615v1.616a1.615 1.615 0 1 0 3.23 0V9.604c0-.892-.723-1.615-1.615-1.615Zm7.154 0c-.893 0-1.616.723-1.616 1.615v1.616a1.615 1.615 0 1 0 3.231 0V9.604c0-.892-.723-1.615-1.615-1.615z',
-  'replit_agent': 'M2 1.5A1.5 1.5 0 0 1 3.5 0h7A1.5 1.5 0 0 1 12 1.5V8H3.5A1.5 1.5 0 0 1 2 6.5ZM12 8h8.5A1.5 1.5 0 0 1 22 9.5v5a1.5 1.5 0 0 1-1.5 1.5H12ZM2 17.5A1.5 1.5 0 0 1 3.5 16H12v6.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 2 22.5Z',
-  'github_models': 'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12',
-  'vertex_ai': 'M12.19 2.38a9.344 9.344 0 0 0-9.234 6.893c.053-.02-.055.013 0 0-3.875 2.551-3.922 8.11-.247 10.941l.006-.007-.007.03a6.717 6.717 0 0 0 4.077 1.356h5.173l.03.03h5.192c6.687.053 9.376-8.605 3.835-12.35a9.365 9.365 0 0 0-2.821-4.552l-.043.043.006-.05A9.344 9.344 0 0 0 12.19 2.38zm-.358 4.146c1.244-.04 2.518.368 3.486 1.15a5.186 5.186 0 0 1 1.862 4.078v.518c3.53-.07 3.53 5.262 0 5.193h-5.193l-.008.009v-.04H6.785a2.59 2.59 0 0 1-1.067-.23h.001a2.597 2.597 0 1 1 3.437-3.437l3.013-3.012A6.747 6.747 0 0 0 8.11 8.24c.018-.01.04-.026.054-.023a5.186 5.186 0 0 1 3.67-1.69z',
-  'zapier_agents': 'M4.157 0A4.151 4.151 0 0 0 0 4.161v15.678A4.151 4.151 0 0 0 4.157 24h15.682A4.152 4.152 0 0 0 24 19.839V4.161A4.152 4.152 0 0 0 19.839 0H4.157Zm10.61 8.761h.03a.577.577 0 0 1 .23.038.585.585 0 0 1 .201.124.63.63 0 0 1 .162.431.612.612 0 0 1-.162.435.58.58 0 0 1-.201.128.58.58 0 0 1-.23.042.529.529 0 0 1-.235-.042.585.585 0 0 1-.332-.328.559.559 0 0 1-.038-.235.613.613 0 0 1 .17-.431.59.59 0 0 1 .405-.162Zm2.853 1.572c.03.004.061.004.095.004.325-.011.646.064.937.219.238.144.431.355.552.609.128.279.189.582.185.888v.193a2 2 0 0 1 0 .219h-2.498c.003.227.075.45.204.642a.78.78 0 0 0 .646.265.714.714 0 0 0 .484-.136.642.642 0 0 0 .23-.318l.915.257a1.398 1.398 0 0 1-.28.537c-.14.159-.321.284-.521.355a2.234 2.234 0 0 1-.836.136 1.923 1.923 0 0 1-1.001-.245 1.618 1.618 0 0 1-.665-.703 2.221 2.221 0 0 1-.227-1.036 1.95 1.95 0 0 1 .48-1.398 1.9 1.9 0 0 1 1.3-.488Zm-9.607.023c.162.004.325.026.48.079.207.065.4.174.563.314.26.302.393.692.366 1.088v2.276H8.53l-.109-.711h-.065c-.064.163-.155.31-.272.439a1.122 1.122 0 0 1-.374.264 1.023 1.023 0 0 1-.453.083 1.334 1.334 0 0 1-.866-.264.965.965 0 0 1-.329-.801.993.993 0 0 1 .076-.431 1.02 1.02 0 0 1 .242-.363 1.478 1.478 0 0 1 1.043-.303h.952v-.181a.696.696 0 0 0-.136-.454.553.553 0 0 0-.438-.154.695.695 0 0 0-.378.086.48.48 0 0 0-.193.254l-.99-.144a1.26 1.26 0 0 1 .257-.563c.14-.174.321-.302.533-.378.261-.091.54-.136.82-.129.053-.003.106-.007.163-.007Zm4.384.007c.174 0 .347.038.506.114.182.083.34.211.458.374.257.423.377.911.351 1.406a2.53 2.53 0 0 1-.355 1.448 1.148 1.148 0 0 1-1.009.517c-.204 0-.401-.045-.582-.136a1.052 1.052 0 0 1-.48-.457 1.298 1.298 0 0 1-.114-.234h-.045l.004 1.784h-1.059v-4.713h.904l.117.805h.057c.068-.208.177-.401.328-.56a1.129 1.129 0 0 1 .843-.344h.076v-.004Zm7.559.084h.903l.113.805h.053a1.37 1.37 0 0 1 .235-.484.813.813 0 0 1 .313-.242.82.82 0 0 1 .39-.076h.234v1.051h-.401a.662.662 0 0 0-.313.008.623.623 0 0 0-.272.155.663.663 0 0 0-.174.26.683.683 0 0 0-.027.314v1.875h-1.054v-3.666Zm-17.515.003h3.262v.896L3.73 13.104l.034.113h1.973l.042.9H2.4v-.9l1.931-1.754-.045-.117H2.441v-.896Zm11.815 0h1.055v3.659h-1.055V10.45Zm3.443.684.019.016a.69.69 0 0 0-.351.045.756.756 0 0 0-.287.204c-.11.155-.174.336-.189.522h1.545c-.034-.526-.257-.787-.74-.787h.003Zm-5.718.163c-.026 0-.057 0-.083.004a.78.78 0 0 0-.31.053.746.746 0 0 0-.257.189 1.016 1.016 0 0 0-.204.695v.064c-.015.257.057.507.204.711a.634.634 0 0 0 .253.196.638.638 0 0 0 .314.061.644.644 0 0 0 .578-.265c.14-.223.204-.48.189-.74a1.216 1.216 0 0 0-.181-.711.677.677 0 0 0-.503-.257Zm-4.509 1.266a.464.464 0 0 0-.268.102.373.373 0 0 0-.114.276c0 .053.008.106.027.155a.375.375 0 0 0 .087.132.576.576 0 0 0 .397.11v.004a.863.863 0 0 0 .563-.182.573.573 0 0 0 .211-.457v-.14h-.903Z',
-  'make': 'M13.38 3.498c-.27 0-.511.19-.566.465L9.85 18.986a.578.578 0 0 0 .453.678l4.095.826a.58.58 0 0 0 .682-.455l2.963-15.021a.578.578 0 0 0-.453-.678l-4.096-.826a.589.589 0 0 0-.113-.012zm-5.876.098a.576.576 0 0 0-.516.318L.062 17.697a.575.575 0 0 0 .256.774l3.733 1.877a.578.578 0 0 0 .775-.258l6.926-13.781a.577.577 0 0 0-.256-.776L7.762 3.658a.571.571 0 0 0-.258-.062zm11.74.115a.576.576 0 0 0-.576.576v15.426c0 .318.258.578.576.578h4.178a.58.58 0 0 0 .578-.578V4.287a.578.578 0 0 0-.578-.576Z',
-  'langchain': 'M13.796 0a6.93 6.93 0 0 0-4.91 2.019L5.451 5.455l3.273 3.27 3.432-3.432a2.284 2.284 0 0 1 3.277 0 2.28 2.28 0 0 1 0 3.275L12 12.001l3.273 3.273 3.433-3.435c2.692-2.692 2.692-7.127 0-9.82A6.92 6.92 0 0 0 13.796 0m-5.07 8.728-3.433 3.434c-2.692 2.693-2.692 7.126 0 9.819A6.92 6.92 0 0 0 10.203 24a6.93 6.93 0 0 0 4.911-2.02l3.432-3.432-3.271-3.272-3.433 3.433a2.284 2.284 0 0 1-3.277 0 2.28 2.28 0 0 1 0-3.276L12 12z',
+const Map<String, String> kServiceLogoPaths = {
+  'chatgpt':
+      'M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z',
+  'codex':
+      'M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z',
+  'claude':
+      'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z',
+  'claude_code':
+      'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z',
+  'gemini':
+      'M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81',
+  'gemini_cli':
+      'M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81',
+  'grok':
+      'M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z',
+  'deepseek':
+      'M23.748 4.651c-.254-.124-.364.113-.512.233-.051.04-.094.09-.137.137-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.155-.708-.311-.955-.65-.172-.24-.219-.509-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.094.172.187.129.323-.082.28-.18.553-.266.833-.055.179-.137.218-.328.14a5.5 5.5 0 0 1-1.737-1.179c-.857-.828-1.631-1.743-2.597-2.46a12 12 0 0 0-.689-.47c-.985-.957.13-1.743.387-1.836.27-.098.094-.433-.778-.428-.872.003-1.67.295-2.687.685a3 3 0 0 1-.465.136 9.6 9.6 0 0 0-2.883-.101c-1.885.21-3.39 1.1-4.497 2.622C.082 8.776-.231 10.854.152 13.02c.403 2.284 1.568 4.175 3.36 5.653 1.857 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.132-.284 4.994-1.86.47.234.962.328 1.78.398.629.058 1.235-.031 1.705-.129.735-.155.684-.836.418-.961-2.155-1.004-1.682-.595-2.112-.926 1.095-1.295 2.768-3.598 3.284-6.733.05-.346.115-.834.108-1.114-.004-.171.035-.238.23-.257a4.2 4.2 0 0 0 1.545-.475c1.397-.763 1.96-2.016 2.093-3.517.02-.23-.004-.467-.247-.588M11.58 18.168c-2.088-1.642-3.101-2.183-3.52-2.16-.39.024-.32.472-.234.763.09.288.207.487.371.74.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.168-1.361-.801-2.5-1.86-3.301-3.306-.775-1.393-1.225-2.888-1.299-4.482-.02-.385.094-.522.477-.592a4.7 4.7 0 0 1 1.53-.038c2.131.311 3.946 1.264 5.467 2.774.868.86 1.525 1.887 2.202 2.89.72 1.066 1.494 2.082 2.48 2.915.348.291.626.513.892.677-.802.09-2.14.109-3.055-.615zm1.001-6.44a.306.306 0 0 1 .415-.287.3.3 0 0 1 .113.074.3.3 0 0 1 .086.214c0 .17-.136.307-.308.307a.303.303 0 0 1-.306-.307m3.11 1.596c-.2.081-.4.151-.591.16a1.25 1.25 0 0 1-.798-.254c-.274-.23-.47-.358-.551-.758a1.7 1.7 0 0 1 .015-.588c.07-.327-.007-.537-.238-.727-.188-.156-.426-.199-.689-.199a.6.6 0 0 1-.254-.078.253.253 0 0 1-.114-.358 1 1 0 0 1 .192-.21c.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.392.451.462.576.685.915.176.264.336.536.446.848.066.194-.02.353-.25.45',
+  'mistral':
+      'M17.143 3.429v3.428h-3.429v3.429h-3.428V6.857H6.857V3.43H3.43v13.714H0v3.428h10.286v-3.428H6.857v-3.429h3.429v3.429h3.429v-3.429h3.428v3.429h-3.428v3.428H24v-3.428h-3.43V3.429z',
+  'perplexity':
+      'M22.3977 7.0896h-2.3106V.0676l-7.5094 6.3542V.1577h-1.1554v6.1966L4.4904 0v7.0896H1.6023v10.3976h2.8882V24l6.932-6.3591v6.2005h1.1554v-6.0469l6.9318 6.1807v-6.4879h2.8882V7.0896zm-3.4657-4.531v4.531h-5.355l5.355-4.531zm-13.2862.0676 4.8691 4.4634H5.6458V2.6262zM2.7576 16.332V8.245h7.8476l-6.1149 6.1147v1.9723H2.7576zm2.8882 5.0404v-3.8852h.0001v-2.6488l5.7763-5.7764v7.0111l-5.7764 5.2993zm12.7086.0248-5.7766-5.1509V9.0618l5.7766 5.7766v6.5588zm2.8882-5.0652h-1.733v-1.9723L13.3948 8.245h7.8478v8.087z',
+  'cursor':
+      'M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23',
+  'kimi':
+      'M21.765.351C22.998.351 24 1.353 24 2.586S22.998 4.82 21.765 4.82h-1.974c-.15 0-.26-.12-.26-.26V2.586A2.237 2.237 0 0 1 21.765.35M9.41 13.388l8.447-8.377c.16-.16.07-.471-.14-.471h-4.55s-.1.02-.14.06l-9.099 9.029c-.14.14-.35.02-.35-.21V4.81c0-.15-.1-.27-.221-.27H.22c-.12 0-.22.12-.22.27v18.57c0 .15.1.27.22.27h3.137c.12 0 .22-.12.22-.27v-3.79c0-.08.03-.16.08-.21l2.826-2.796c.07-.07.16-.08.241-.03l7.546 5.551a8.9 8.9 0 0 0 4.018 1.493c.12.01.23-.11.23-.27V19.76c0-.14-.08-.25-.19-.26a5.8 5.8 0 0 1-2.355-.942l-6.533-4.73c-.14-.09-.15-.32-.03-.441',
+  'qwen':
+      'M19.92 2.826h-5.906c0-.251-.065-.503-.195-.727l-.791-1.37A1.454 1.454 0 0 0 11.768 0h-1.58a1.454 1.454 0 0 0-1.26.727L6.506 4.92a1.454 1.454 0 0 0 0 1.455l.791 1.37a1.454 1.454 0 0 0 1.26.727h11.361a1.454 1.454 0 0 0 1.26-.727l.791-1.37a1.454 1.454 0 0 0 0-1.455l-.791-1.37a1.454 1.454 0 0 0-1.26-.727ZM.398 9.906l2.952 5.115a1.454 1.454 0 0 0-.533.533l-.791 1.37a1.454 1.454 0 0 0 0 1.455l.791 1.37a1.454 1.454 0 0 0 1.26.727h4.84a1.454 1.454 0 0 0 1.26-.727l.791-1.37a1.454 1.454 0 0 0 0-1.455L5.287 7.085a1.454 1.454 0 0 0-1.26-.727h-1.58a1.454 1.454 0 0 0-1.26.727l-.791 1.37a1.454 1.454 0 0 0 0 1.455Zm15.894 13.368 2.952-5.115c.218.126.467.195.727.195h1.58a1.454 1.454 0 0 0 1.26-.727l.791-1.37a1.454 1.454 0 0 0 0-1.455L21.18 10.61a1.454 1.454 0 0 0-1.26-.727h-1.58a1.454 1.454 0 0 0-1.26.727l-5.681 9.839a1.454 1.454 0 0 0 0 1.455l.791 1.37a1.454 1.454 0 0 0 1.26.726h1.58a1.454 1.454 0 0 0 1.26-.726Z',
+  'huggingface':
+      'M12.025 1.13c-5.77 0-10.449 4.647-10.449 10.378 0 1.112.178 2.181.503 3.185.064-.222.203-.444.416-.577a.96.96 0 0 1 .524-.15c.293 0 .584.124.84.284.278.173.48.408.71.694.226.282.458.611.684.951v-.014c.017-.324.106-.622.264-.874s.403-.487.762-.543c.3-.047.596.06.787.203s.31.313.4.467c.15.257.212.468.233.542.01.026.653 1.552 1.657 2.54.616.605 1.01 1.223 1.082 1.912.055.537-.096 1.059-.38 1.572.637.121 1.294.187 1.967.187.657 0 1.298-.063 1.921-.178-.287-.517-.44-1.041-.384-1.581.07-.69.465-1.307 1.081-1.913 1.004-.987 1.647-2.513 1.657-2.539.021-.074.083-.285.233-.542.09-.154.208-.323.4-.467a1.08 1.08 0 0 1 .787-.203c.359.056.604.29.762.543s.247.55.265.874v.015c.225-.34.457-.67.683-.952.23-.286.432-.52.71-.694.257-.16.547-.284.84-.285a.97.97 0 0 1 .524.151c.228.143.373.388.43.625l.006.04a10.3 10.3 0 0 0 .534-3.273c0-5.731-4.678-10.378-10.449-10.378M8.327 6.583a1.5 1.5 0 0 1 .713.174 1.487 1.487 0 0 1 .617 2.013c-.183.343-.762-.214-1.102-.094-.38.134-.532.914-.917.71a1.487 1.487 0 0 1 .69-2.803m7.486 0a1.487 1.487 0 0 1 .689 2.803c-.385.204-.536-.576-.916-.71-.34-.12-.92.437-1.103.094a1.487 1.487 0 0 1 .617-2.013 1.5 1.5 0 0 1 .713-.174m-10.68 1.55a.96.96 0 1 1 0 1.921.96.96 0 0 1 0-1.92m13.838 0a.96.96 0 1 1 0 1.92.96.96 0 0 1 0-1.92M8.489 11.458c.588.01 1.965 1.157 3.572 1.164 1.607-.007 2.984-1.155 3.572-1.164.196-.003.305.12.305.454 0 .886-.424 2.328-1.563 3.202-.22-.756-1.396-1.366-1.63-1.32q-.011.001-.02.006l-.044.026-.01.008-.03.024q-.018.017-.035.036l-.032.04a1 1 0 0 0-.058.09l-.014.025q-.049.088-.11.19a1 1 0 0 1-.083.116 1.2 1.2 0 0 1-.173.18q-.035.029-.075.058a1.3 1.3 0 0 1-.251-.243 1 1 0 0 1-.076-.107c-.124-.193-.177-.363-.337-.444-.034-.016-.104-.008-.2.022q-.094.03-.216.087-.06.028-.125.063l-.13.074q-.067.04-.136.086a3 3 0 0 0-.135.096 3 3 0 0 0-.26.219 2 2 0 0 0-.12.121 2 2 0 0 0-.106.128l-.002.002a2 2 0 0 0-.09.132l-.001.001a1.2 1.2 0 0 0-.105.212q-.013.036-.024.073c-1.139-.875-1.563-2.317-1.563-3.203 0-.334.109-.457.305-.454m.836 10.354c.824-1.19.766-2.082-.365-3.194-1.13-1.112-1.789-2.738-1.789-2.738s-.246-.945-.806-.858-.97 1.499.202 2.362c1.173.864-.233 1.45-.685.64-.45-.812-1.683-2.896-2.322-3.295s-1.089-.175-.938.647 2.822 2.813 2.562 3.244-1.176-.506-1.176-.506-2.866-2.567-3.49-1.898.473 1.23 2.037 2.16c1.564.932 1.686 1.178 1.464 1.53s-3.675-2.511-4-1.297c-.323 1.214 3.524 1.567 3.287 2.405-.238.839-2.71-1.587-3.216-.642-.506.946 3.49 2.056 3.522 2.064 1.29.33 4.568 1.028 5.713-.624m5.349 0c-.824-1.19-.766-2.082.365-3.194 1.13-1.112 1.789-2.738 1.789-2.738s.246-.945.806-.858.97 1.499-.202 2.362c-1.173.864.233 1.45.685.64.451-.812 1.683-2.896 2.322-3.295s1.089-.175.938.647-2.822 2.813-2.562 3.244 1.176-.506 1.176-.506 2.866-2.567 3.49-1.898-.473 1.23-2.037 2.16c-1.564.932-1.686 1.178-1.464 1.53s3.675-2.511 4-1.297c.323 1.214-3.524 1.567-3.287 2.405.238.839 2.71-1.587 3.216-.642.506.946-3.49 2.056-3.522 2.064-1.29.33-4.568 1.028-5.713-.624',
+  'ollama':
+      'M16.361 10.26a.894.894 0 0 0-.558.47l-.072.148.001.207c0 .193.004.217.059.353.076.193.152.312.291.448.24.238.51.3.872.205a.86.86 0 0 0 .517-.436.752.752 0 0 0 .08-.498c-.064-.453-.33-.782-.724-.897a1.06 1.06 0 0 0-.466 0zm-9.203.005c-.305.096-.533.32-.65.639a1.187 1.187 0 0 0-.06.52c.057.309.31.59.598.667.362.095.632.033.872-.205.14-.136.215-.255.291-.448.055-.136.059-.16.059-.353l.001-.207-.072-.148a.894.894 0 0 0-.565-.472 1.02 1.02 0 0 0-.474.007Zm4.184 2c-.131.071-.223.25-.195.383.031.143.157.288.353.407.105.063.112.072.117.136.004.038-.01.146-.029.243-.02.094-.036.194-.036.222.002.074.07.195.143.253.064.052.076.054.255.059.164.005.198.001.264-.03.169-.082.212-.234.15-.525-.052-.243-.042-.28.087-.355.137-.08.281-.219.324-.314a.365.365 0 0 0-.175-.48.394.394 0 0 0-.181-.033c-.126 0-.207.03-.355.124l-.085.053-.053-.032c-.219-.13-.259-.145-.391-.143a.396.396 0 0 0-.193.032zm.39-2.195c-.373.036-.475.05-.654.086-.291.06-.68.195-.951.328-.94.46-1.589 1.226-1.787 2.114-.04.176-.045.234-.045.53 0 .294.005.357.043.524.264 1.16 1.332 2.017 2.714 2.173.3.033 1.596.033 1.896 0 1.11-.125 2.064-.727 2.493-1.571.114-.226.169-.372.22-.602.039-.167.044-.23.044-.523 0-.297-.005-.355-.045-.531-.288-1.29-1.539-2.304-3.072-2.497a6.873 6.873 0 0 0-.855-.031zm.645.937a3.283 3.283 0 0 1 1.44.514c.223.148.537.458.671.662.166.251.26.508.303.82.02.143.01.251-.043.482-.08.345-.332.705-.672.957a3.115 3.115 0 0 1-.689.348c-.382.122-.632.144-1.525.138-.582-.006-.686-.01-.853-.042-.57-.107-1.022-.334-1.35-.68-.264-.28-.385-.535-.45-.946-.03-.192.025-.509.137-.776.136-.326.488-.73.836-.963.403-.269.934-.46 1.422-.512.187-.02.586-.02.773-.002zm-5.503-11a1.653 1.653 0 0 0-.683.298C5.617.74 5.173 1.666 4.985 2.819c-.07.436-.119 1.04-.119 1.503 0 .544.064 1.24.155 1.721.02.107.031.202.023.208a8.12 8.12 0 0 1-.187.152 5.324 5.324 0 0 0-.949 1.02 5.49 5.49 0 0 0-.94 2.339 6.625 6.625 0 0 0-.023 1.357c.091.78.325 1.438.727 2.04l.13.195-.037.064c-.269.452-.498 1.105-.605 1.732-.084.496-.095.629-.095 1.294 0 .67.009.803.088 1.266.095.555.288 1.143.503 1.534.071.128.243.393.264.407.007.003-.014.067-.046.141a7.405 7.405 0 0 0-.548 1.873c-.062.417-.071.552-.071.991 0 .56.031.832.148 1.279L3.42 24h1.478l-.05-.091c-.297-.552-.325-1.575-.068-2.597.117-.472.25-.819.498-1.296l.148-.29v-.177c0-.165-.003-.184-.057-.293a.915.915 0 0 0-.194-.25 1.74 1.74 0 0 1-.385-.543c-.424-.92-.506-2.286-.208-3.451.124-.486.329-.918.544-1.154a.787.787 0 0 0 .223-.531c0-.195-.07-.355-.224-.522a3.136 3.136 0 0 1-.817-1.729c-.14-.96.114-2.005.69-2.834.563-.814 1.353-1.336 2.237-1.475.199-.033.57-.028.776.01.226.04.367.028.512-.041.179-.085.268-.19.374-.431.093-.215.165-.333.36-.576.234-.29.46-.489.822-.729.413-.27.884-.467 1.352-.561.17-.035.25-.04.569-.04.319 0 .398.005.569.04a4.07 4.07 0 0 1 1.914.997c.117.109.398.457.488.602.034.057.095.177.132.267.105.241.195.346.374.43.14.068.286.082.503.045.343-.058.607-.053.943.016 1.144.23 2.14 1.173 2.581 2.437.385 1.108.276 2.267-.296 3.153-.097.15-.193.27-.333.419-.301.322-.301.722-.001 1.053.493.539.801 1.866.708 3.036-.062.772-.26 1.463-.533 1.854a2.096 2.096 0 0 1-.224.258.916.916 0 0 0-.194.25c-.054.109-.057.128-.057.293v.178l.148.29c.248.476.38.823.498 1.295.253 1.008.231 2.01-.059 2.581a.845.845 0 0 0-.044.098c0 .006.329.009.732.009h.73l.02-.074.036-.134c.019-.076.057-.3.088-.516.029-.217.029-1.016 0-1.258-.11-.875-.295-1.57-.597-2.226-.032-.074-.053-.138-.046-.141.008-.005.057-.074.108-.152.376-.569.607-1.284.724-2.228.031-.26.031-1.378 0-1.628-.083-.645-.182-1.082-.348-1.525a6.083 6.083 0 0 0-.329-.7l-.038-.064.131-.194c.402-.604.636-1.262.727-2.04a6.625 6.625 0 0 0-.024-1.358 5.512 5.512 0 0 0-.939-2.339 5.325 5.325 0 0 0-.95-1.02 8.097 8.097 0 0 1-.186-.152.692.692 0 0 1 .023-.208c.208-1.087.201-2.443-.017-3.503-.19-.924-.535-1.658-.98-2.082-.354-.338-.716-.482-1.15-.455-.996.059-1.8 1.205-2.116 3.01a6.805 6.805 0 0 0-.097.726c0 .036-.007.066-.015.066a.96.96 0 0 1-.149-.078A4.857 4.857 0 0 0 12 3.03c-.832 0-1.687.243-2.456.698a.958.958 0 0 1-.148.078c-.008 0-.015-.03-.015-.066a6.71 6.71 0 0 0-.097-.725C8.997 1.392 8.337.319 7.46.048a2.096 2.096 0 0 0-.585-.041Zm.293 1.402c.248.197.523.759.682 1.388.03.113.06.244.069.292.007.047.026.152.041.233.067.365.098.76.102 1.24l.002.475-.12.175-.118.178h-.278c-.324 0-.646.041-.954.124l-.238.06c-.033.007-.038-.003-.057-.144a8.438 8.438 0 0 1 .016-2.323c.124-.788.413-1.501.696-1.711.067-.05.079-.049.157.013zm9.825-.012c.17.126.358.46.498.888.28.854.36 2.028.212 3.145-.019.14-.024.151-.057.144l-.238-.06a3.693 3.693 0 0 0-.954-.124h-.278l-.119-.178-.119-.175.002-.474c.004-.669.066-1.19.214-1.772.157-.623.434-1.185.68-1.382.078-.062.09-.063.159-.012z',
+  'n8n':
+      'M4.8 16.8c.45 0 .6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4H9c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c.45 0 .6-.15.6-.6s-.15-.6-.6-.6h-1.2c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H15c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H7.8c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H.6c-.45 0-.6.15-.6.6s.15.6.6.6h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6',
+  'notion_ai':
+      'M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z',
+  'poe':
+      'M24 12.513V8.36c0-.888-.717-1.608-1.603-1.615h-.013c-.498-.009-1.194-.123-1.688-.619-.44-.439-.584-1.172-.622-1.783l-.001.003c-.002-.014-.002-.03-.003-.044l-.001-.03a1.616 1.616 0 0 0-1.607-1.45H5.54a1.59 1.59 0 0 0-.164.008l-.055.009c-.034.004-.068.008-.102.015l-.069.017c-.028.008-.056.013-.083.022-.024.007-.045.015-.07.024-.026.01-.053.018-.08.03-.021.008-.042.02-.063.029-.027.013-.054.024-.08.038l-.059.034c-.025.015-.052.03-.077.047a.967.967 0 0 0-.061.045c-.021.015-.044.03-.065.05a1.21 1.21 0 0 0-.099.09c-.006.005-.013.01-.018.016l-.014.016a1.59 1.59 0 0 0-.094.102c-.017.02-.03.042-.046.062-.016.021-.033.042-.047.063l-.045.074-.037.062-.036.076a.682.682 0 0 0-.058.143l-.027.075-.02.074a.773.773 0 0 0-.018.078c-.006.03-.009.058-.013.088-.003.022-.008.045-.01.069-.003.022-.003.045-.004.068l-.002-.002c-.036.61-.182 1.345-.62 1.784-.496.495-1.191.61-1.69.618h-.012c-.05 0-.1.003-.147.007a1.27 1.27 0 0 0-.072.012c-.029.004-.057.007-.084.012l-.082.02-.072.018c-.026.009-.052.019-.079.027-.024.009-.048.016-.07.026-.024.01-.048.022-.072.034a.767.767 0 0 0-.072.033l-.068.04-.068.041a1.228 1.228 0 0 0-.072.054c-.018.014-.037.026-.053.04a1.627 1.627 0 0 0-.226.227c-.015.016-.027.036-.041.053a1.398 1.398 0 0 0-.054.074c-.016.022-.028.045-.041.067L.19 7.6c-.012.023-.022.047-.033.07l-.034.073c-.01.024-.017.046-.026.07-.01.027-.02.053-.027.08-.007.023-.012.047-.018.071l-.02.082-.012.084c-.003.024-.009.048-.01.072-.007.052-.01.106-.01.16v4.152c0 .888.717 1.609 1.603 1.616h.01c.5.008 1.196.123 1.69.618.43.43.577 1.143.618 1.746v4.13c0 .524.66.754.986.346l2.333-2.92h11.22c.861 0 1.563-.675 1.611-1.524l.001.003c.037-.61.183-1.344.622-1.783.495-.496 1.19-.61 1.689-.619h.012c.044 0 .088-.003.132-.007l.022-.001A1.613 1.613 0 0 0 24 12.513zm-3.85 1.69c-.502.503-1.215.613-1.717.619H5.566c-.501-.006-1.215-.114-1.717-.618-.408-.409-.565-1.117-.618-1.744V8.415c.052-.627.209-1.337.618-1.745.503-.503 1.216-.613 1.717-.619h12.867c.502.006 1.216.115 1.718.619.409.41.564 1.117.618 1.744v4.041c-.052.63-.209 1.339-.618 1.749zM8.424 7.99c-.892 0-1.615.723-1.615 1.615v1.616a1.615 1.615 0 1 0 3.23 0V9.604c0-.892-.723-1.615-1.615-1.615Zm7.154 0c-.893 0-1.616.723-1.616 1.615v1.616a1.615 1.615 0 1 0 3.231 0V9.604c0-.892-.723-1.615-1.615-1.615z',
+  'replit_agent':
+      'M2 1.5A1.5 1.5 0 0 1 3.5 0h7A1.5 1.5 0 0 1 12 1.5V8H3.5A1.5 1.5 0 0 1 2 6.5ZM12 8h8.5A1.5 1.5 0 0 1 22 9.5v5a1.5 1.5 0 0 1-1.5 1.5H12ZM2 17.5A1.5 1.5 0 0 1 3.5 16H12v6.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 2 22.5Z',
+  'github_models':
+      'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12',
+  'vertex_ai':
+      'M12.19 2.38a9.344 9.344 0 0 0-9.234 6.893c.053-.02-.055.013 0 0-3.875 2.551-3.922 8.11-.247 10.941l.006-.007-.007.03a6.717 6.717 0 0 0 4.077 1.356h5.173l.03.03h5.192c6.687.053 9.376-8.605 3.835-12.35a9.365 9.365 0 0 0-2.821-4.552l-.043.043.006-.05A9.344 9.344 0 0 0 12.19 2.38zm-.358 4.146c1.244-.04 2.518.368 3.486 1.15a5.186 5.186 0 0 1 1.862 4.078v.518c3.53-.07 3.53 5.262 0 5.193h-5.193l-.008.009v-.04H6.785a2.59 2.59 0 0 1-1.067-.23h.001a2.597 2.597 0 1 1 3.437-3.437l3.013-3.012A6.747 6.747 0 0 0 8.11 8.24c.018-.01.04-.026.054-.023a5.186 5.186 0 0 1 3.67-1.69z',
+  'zapier_agents':
+      'M4.157 0A4.151 4.151 0 0 0 0 4.161v15.678A4.151 4.151 0 0 0 4.157 24h15.682A4.152 4.152 0 0 0 24 19.839V4.161A4.152 4.152 0 0 0 19.839 0H4.157Zm10.61 8.761h.03a.577.577 0 0 1 .23.038.585.585 0 0 1 .201.124.63.63 0 0 1 .162.431.612.612 0 0 1-.162.435.58.58 0 0 1-.201.128.58.58 0 0 1-.23.042.529.529 0 0 1-.235-.042.585.585 0 0 1-.332-.328.559.559 0 0 1-.038-.235.613.613 0 0 1 .17-.431.59.59 0 0 1 .405-.162Zm2.853 1.572c.03.004.061.004.095.004.325-.011.646.064.937.219.238.144.431.355.552.609.128.279.189.582.185.888v.193a2 2 0 0 1 0 .219h-2.498c.003.227.075.45.204.642a.78.78 0 0 0 .646.265.714.714 0 0 0 .484-.136.642.642 0 0 0 .23-.318l.915.257a1.398 1.398 0 0 1-.28.537c-.14.159-.321.284-.521.355a2.234 2.234 0 0 1-.836.136 1.923 1.923 0 0 1-1.001-.245 1.618 1.618 0 0 1-.665-.703 2.221 2.221 0 0 1-.227-1.036 1.95 1.95 0 0 1 .48-1.398 1.9 1.9 0 0 1 1.3-.488Zm-9.607.023c.162.004.325.026.48.079.207.065.4.174.563.314.26.302.393.692.366 1.088v2.276H8.53l-.109-.711h-.065c-.064.163-.155.31-.272.439a1.122 1.122 0 0 1-.374.264 1.023 1.023 0 0 1-.453.083 1.334 1.334 0 0 1-.866-.264.965.965 0 0 1-.329-.801.993.993 0 0 1 .076-.431 1.02 1.02 0 0 1 .242-.363 1.478 1.478 0 0 1 1.043-.303h.952v-.181a.696.696 0 0 0-.136-.454.553.553 0 0 0-.438-.154.695.695 0 0 0-.378.086.48.48 0 0 0-.193.254l-.99-.144a1.26 1.26 0 0 1 .257-.563c.14-.174.321-.302.533-.378.261-.091.54-.136.82-.129.053-.003.106-.007.163-.007Zm4.384.007c.174 0 .347.038.506.114.182.083.34.211.458.374.257.423.377.911.351 1.406a2.53 2.53 0 0 1-.355 1.448 1.148 1.148 0 0 1-1.009.517c-.204 0-.401-.045-.582-.136a1.052 1.052 0 0 1-.48-.457 1.298 1.298 0 0 1-.114-.234h-.045l.004 1.784h-1.059v-4.713h.904l.117.805h.057c.068-.208.177-.401.328-.56a1.129 1.129 0 0 1 .843-.344h.076v-.004Zm7.559.084h.903l.113.805h.053a1.37 1.37 0 0 1 .235-.484.813.813 0 0 1 .313-.242.82.82 0 0 1 .39-.076h.234v1.051h-.401a.662.662 0 0 0-.313.008.623.623 0 0 0-.272.155.663.663 0 0 0-.174.26.683.683 0 0 0-.027.314v1.875h-1.054v-3.666Zm-17.515.003h3.262v.896L3.73 13.104l.034.113h1.973l.042.9H2.4v-.9l1.931-1.754-.045-.117H2.441v-.896Zm11.815 0h1.055v3.659h-1.055V10.45Zm3.443.684.019.016a.69.69 0 0 0-.351.045.756.756 0 0 0-.287.204c-.11.155-.174.336-.189.522h1.545c-.034-.526-.257-.787-.74-.787h.003Zm-5.718.163c-.026 0-.057 0-.083.004a.78.78 0 0 0-.31.053.746.746 0 0 0-.257.189 1.016 1.016 0 0 0-.204.695v.064c-.015.257.057.507.204.711a.634.634 0 0 0 .253.196.638.638 0 0 0 .314.061.644.644 0 0 0 .578-.265c.14-.223.204-.48.189-.74a1.216 1.216 0 0 0-.181-.711.677.677 0 0 0-.503-.257Zm-4.509 1.266a.464.464 0 0 0-.268.102.373.373 0 0 0-.114.276c0 .053.008.106.027.155a.375.375 0 0 0 .087.132.576.576 0 0 0 .397.11v.004a.863.863 0 0 0 .563-.182.573.573 0 0 0 .211-.457v-.14h-.903Z',
+  'make':
+      'M13.38 3.498c-.27 0-.511.19-.566.465L9.85 18.986a.578.578 0 0 0 .453.678l4.095.826a.58.58 0 0 0 .682-.455l2.963-15.021a.578.578 0 0 0-.453-.678l-4.096-.826a.589.589 0 0 0-.113-.012zm-5.876.098a.576.576 0 0 0-.516.318L.062 17.697a.575.575 0 0 0 .256.774l3.733 1.877a.578.578 0 0 0 .775-.258l6.926-13.781a.577.577 0 0 0-.256-.776L7.762 3.658a.571.571 0 0 0-.258-.062zm11.74.115a.576.576 0 0 0-.576.576v15.426c0 .318.258.578.576.578h4.178a.58.58 0 0 0 .578-.578V4.287a.578.578 0 0 0-.578-.576Z',
+  'langchain':
+      'M13.796 0a6.93 6.93 0 0 0-4.91 2.019L5.451 5.455l3.273 3.27 3.432-3.432a2.284 2.284 0 0 1 3.277 0 2.28 2.28 0 0 1 0 3.275L12 12.001l3.273 3.273 3.433-3.435c2.692-2.692 2.692-7.127 0-9.82A6.92 6.92 0 0 0 13.796 0m-5.07 8.728-3.433 3.434c-2.692 2.693-2.692 7.126 0 9.819A6.92 6.92 0 0 0 10.203 24a6.93 6.93 0 0 0 4.911-2.02l3.432-3.432-3.271-3.272-3.433 3.433a2.284 2.284 0 0 1-3.277 0 2.28 2.28 0 0 1 0-3.276L12 12z',
   'muse': 'M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z',
   'instinct': 'M13 2L4.5 13.5H11L9.5 22 19 10h-6.5z',
   'copilot': 'M12 3a9 9 0 1 0 9 9h-4.2a4.8 4.8 0 1 1-4.8-4.8z',
-  'openclaw': 'M6.5 2.5C5.4 8.6 6.2 14.8 9.5 21 5.2 16.8 3.4 9.6 6.5 2.5zM12.5 1.8c-1.1 6.8-.2 13.8 3.2 20.4-4.5-4.6-6.4-12.6-3.2-20.4zM18.5 2.5C17.4 8.6 18.2 14.8 21.5 21c-4.3-4.2-6.1-11.4-3-18.5z',
-  'custom_api': 'M15.5 3a6.5 6.5 0 1 0 3.4 11.7L21.5 17v-4h-4v-4h-3.2A6.5 6.5 0 0 0 15.5 3z',
-  'bridge': 'M10.6 13.4a4 4 0 0 0 5.7 0l3-3a4 4 0 1 0-5.7-5.7l-1.5 1.5 1.4 1.4 1.5-1.5a2 2 0 1 1 2.9 2.9l-3 3a2 2 0 0 1-2.9 0zM13.4 10.6a4 4 0 0 0-5.7 0l-3 3a4 4 0 1 0 5.7 5.7l1.5-1.5-1.4-1.4-1.5 1.5a2 2 0 1 1-2.9-2.9l3-3a2 2 0 0 1 2.9 0z',
-  'demo': 'M10 2.5h4V5h-1v4.6l5.2 9.2A2.2 2.2 0 0 1 16.3 22H7.7a2.2 2.2 0 0 1-1.9-3.2L11 9.6V5h-1z',
+  'openclaw':
+      'M6.5 2.5C5.4 8.6 6.2 14.8 9.5 21 5.2 16.8 3.4 9.6 6.5 2.5zM12.5 1.8c-1.1 6.8-.2 13.8 3.2 20.4-4.5-4.6-6.4-12.6-3.2-20.4zM18.5 2.5C17.4 8.6 18.2 14.8 21.5 21c-4.3-4.2-6.1-11.4-3-18.5z',
+  'custom_api':
+      'M15.5 3a6.5 6.5 0 1 0 3.4 11.7L21.5 17v-4h-4v-4h-3.2A6.5 6.5 0 0 0 15.5 3z',
+  'bridge':
+      'M10.6 13.4a4 4 0 0 0 5.7 0l3-3a4 4 0 1 0-5.7-5.7l-1.5 1.5 1.4 1.4 1.5-1.5a2 2 0 1 1 2.9 2.9l-3 3a2 2 0 0 1-2.9 0zM13.4 10.6a4 4 0 0 0-5.7 0l-3 3a4 4 0 1 0 5.7 5.7l1.5-1.5-1.4-1.4-1.5 1.5a2 2 0 1 1-2.9-2.9l3-3a2 2 0 0 1 2.9 0z',
+  'demo':
+      'M10 2.5h4V5h-1v4.6l5.2 9.2A2.2 2.2 0 0 1 16.3 22H7.7a2.2 2.2 0 0 1-1.9-3.2L11 9.6V5h-1z',
   'cohere': 'M12.5 3a9 9 0 1 0 8.5 12h-4.6a4.4 4.4 0 1 1-3.9-7.4z',
-  'replicate': 'M12 2.8l9.2 5L12 12.8 2.8 7.8zM3.6 12.4l8.4 4.6 8.4-4.6 1.8 1.8L12 19.8 1.8 14.2zM3.6 17.2l8.4 4.6 8.4-4.6 1.8 1.8L12 24.6 1.8 19z',
-  'azure_openai': 'M13.8 2.8L22 21h-4.8l-2.1-4.4H9.4L7.4 21H2.8l7.7-18.2zM12.3 8.4l-1.7 5h3.3z',
-  'bedrock': 'M3.2 14.6c4.9 4.2 12.8 4.2 17.6-.6l-1.9-1.1 4.1-1.2-1.1 4.2-1.2-2c-5 5.1-13 5.2-17.5.7zM15.8 3.5l1.2 3.4 3.4 1.2-3.4 1.2-1.2 3.4-1.2-3.4-3.4-1.2 3.4-1.2z',
-  'watsonx': 'M4 3.5h16v2.4H4zM4 7.8h16v2.4H4zM4 12.1h16v2.4H4zM4 16.4h16v2.4H4zM4 20.7h10v1.8H4z',
-  'cloudflare_workers_ai': 'M7.2 19a4.8 4.8 0 0 1-.7-9.5A6.4 6.4 0 0 1 18.9 11 4 4 0 0 1 18 19z',
+  'replicate':
+      'M12 2.8l9.2 5L12 12.8 2.8 7.8zM3.6 12.4l8.4 4.6 8.4-4.6 1.8 1.8L12 19.8 1.8 14.2zM3.6 17.2l8.4 4.6 8.4-4.6 1.8 1.8L12 24.6 1.8 19z',
+  'azure_openai':
+      'M13.8 2.8L22 21h-4.8l-2.1-4.4H9.4L7.4 21H2.8l7.7-18.2zM12.3 8.4l-1.7 5h3.3z',
+  'bedrock':
+      'M3.2 14.6c4.9 4.2 12.8 4.2 17.6-.6l-1.9-1.1 4.1-1.2-1.1 4.2-1.2-2c-5 5.1-13 5.2-17.5.7zM15.8 3.5l1.2 3.4 3.4 1.2-3.4 1.2-1.2 3.4-1.2-3.4-3.4-1.2 3.4-1.2z',
+  'watsonx':
+      'M4 3.5h16v2.4H4zM4 7.8h16v2.4H4zM4 12.1h16v2.4H4zM4 16.4h16v2.4H4zM4 20.7h10v1.8H4z',
+  'cloudflare_workers_ai':
+      'M7.2 19a4.8 4.8 0 0 1-.7-9.5A6.4 6.4 0 0 1 18.9 11 4 4 0 0 1 18 19z',
   'pi': 'M3.5 4.5h17v3.2h-3.2v11.8h-3.6V7.7h-3.4v11.8H6.7V7.7H3.5z',
-  'windsurf': 'M2.2 15.8C6 7.6 10.2 7.4 12.4 12.2c1.7 3.8 5.2 4.6 9.4-2.4-1.8 8.2-6.8 11.4-11.2 8.4-3.4-2.3-6.2-.6-8.4-2.4z',
-  'kiro': 'M12 2.8a7.2 7.2 0 0 1 7.2 7.2v9.2l-3.6-2.6-3.6 2.6-3.6-2.6L4.8 19.2V10A7.2 7.2 0 0 1 12 2.8z',
-  'lovable': 'M12 21.2S3.6 15.6 3.6 9.6A4.6 4.6 0 0 1 12 6.4a4.6 4.6 0 0 1 8.4 3.2c0 6-8.4 11.6-8.4 11.6z',
+  'windsurf':
+      'M2.2 15.8C6 7.6 10.2 7.4 12.4 12.2c1.7 3.8 5.2 4.6 9.4-2.4-1.8 8.2-6.8 11.4-11.2 8.4-3.4-2.3-6.2-.6-8.4-2.4z',
+  'kiro':
+      'M12 2.8a7.2 7.2 0 0 1 7.2 7.2v9.2l-3.6-2.6-3.6 2.6-3.6-2.6L4.8 19.2V10A7.2 7.2 0 0 1 12 2.8z',
+  'lovable':
+      'M12 21.2S3.6 15.6 3.6 9.6A4.6 4.6 0 0 1 12 6.4a4.6 4.6 0 0 1 8.4 3.2c0 6-8.4 11.6-8.4 11.6z',
   'bolt': 'M13.2 1.8L4.2 14h5.9l-1.1 8.2L18.4 10h-6z',
   'stability': 'M12 2.5a9.5 9.5 0 1 0 9.5 9.5h-4.2a5.3 5.3 0 1 1-5.3-5.3z',
   'elevenlabs': 'M7 3h3.2v18H7zM13.8 3H17v18h-3.2z',
-  'deepgram': 'M3.5 10h2.4v4H3.5zM7.8 7h2.4v10H7.8zM12.1 4h2.4v16h-2.4zM16.4 8h2.4v8h-2.4zM20.7 10.8h1.8v2.4h-1.8z',
-  'assemblyai': 'M4 9h2.6v6H4zM8.4 6h2.6v12H8.4zM12.8 3.5h2.6v17h-2.6zM17.2 7.5h2.6v9h-2.6z',
-  'midjourney': 'M13.2 2.8L19.6 15h-6.4zM10.8 5.6L5.2 15h5.6zM3.5 17.8h17l-2.2 3.4H5.7z',
-  'black_forest': 'M12 1.8l5.2 7h-3.1l4.3 6.2H5.6l4.3-6.2H6.8zM10.9 15h2.2v7.2h-2.2z',
-  'cartesia': 'M4.5 11h2.2v2H4.5zM8.2 8h2.2v8H8.2zM11.9 5h2.2v14h-2.2zM15.6 8.8h2.2v6.4h-2.2zM19.3 11h2.2v2h-2.2z',
+  'deepgram':
+      'M3.5 10h2.4v4H3.5zM7.8 7h2.4v10H7.8zM12.1 4h2.4v16h-2.4zM16.4 8h2.4v8h-2.4zM20.7 10.8h1.8v2.4h-1.8z',
+  'assemblyai':
+      'M4 9h2.6v6H4zM8.4 6h2.6v12H8.4zM12.8 3.5h2.6v17h-2.6zM17.2 7.5h2.6v9h-2.6z',
+  'midjourney':
+      'M13.2 2.8L19.6 15h-6.4zM10.8 5.6L5.2 15h5.6zM3.5 17.8h17l-2.2 3.4H5.7z',
+  'black_forest':
+      'M12 1.8l5.2 7h-3.1l4.3 6.2H5.6l4.3-6.2H6.8zM10.9 15h2.2v7.2h-2.2z',
+  'cartesia':
+      'M4.5 11h2.2v2H4.5zM8.2 8h2.2v8H8.2zM11.9 5h2.2v14h-2.2zM15.6 8.8h2.2v6.4h-2.2zM19.3 11h2.2v2h-2.2z',
   'playht': 'M6 4.5v15l13-7.5zM3 8h2v8H3z',
   'genspark': 'M12 1.8l2.4 8 8 2.2-8 2.2-2.4 8-2.4-8-8-2.2 8-2.2z',
-  'botpress': 'M10.8 1.8h2.4v3h-2.4zM6 6.5h12A3.5 3.5 0 0 1 21.5 10v6A3.5 3.5 0 0 1 18 19.5H6A3.5 3.5 0 0 1 2.5 16v-6A3.5 3.5 0 0 1 6 6.5zM8 21h8v1.8H8z',
-  'manychat': 'M5.5 3h13A3.5 3.5 0 0 1 22 6.5v7A3.5 3.5 0 0 1 18.5 17H11l-6.2 4.6V17A3.5 3.5 0 0 1 2 13.5v-7A3.5 3.5 0 0 1 5.5 3z',
-  'landbot': 'M5.5 3h13A3.5 3.5 0 0 1 22 6.5v7A3.5 3.5 0 0 1 18.5 17H11l-6.2 4.6V17A3.5 3.5 0 0 1 2 13.5v-7A3.5 3.5 0 0 1 5.5 3z',
-  'voiceflow': 'M4 10.5h2.4v3H4zM8 7h2.4v10H8zM12 4h2.4v16H12zM16 8.5h2.4v7H16zM20 11h1.8v2H20z',
-  'hermes': 'M2.8 19.2c6.2-.8 12.6-5.6 18.4-15.4-.8 8.6-5.8 14.8-14.2 16.8l3.8-5.2c-2.8 2-5.6 3.2-8 3.8z',
-  'langgraph': 'M13.796 0a6.93 6.93 0 0 0-4.91 2.019L5.451 5.455l3.273 3.27 3.432-3.432a2.284 2.284 0 0 1 3.277 0 2.28 2.28 0 0 1 0 3.275L12 12.001l3.273 3.273 3.433-3.435c2.692-2.692 2.692-7.127 0-9.82A6.92 6.92 0 0 0 13.796 0m-5.07 8.728-3.433 3.434c-2.692 2.693-2.692 7.126 0 9.819A6.92 6.92 0 0 0 10.203 24a6.93 6.93 0 0 0 4.911-2.02l3.432-3.432-3.271-3.272-3.433 3.433a2.284 2.284 0 0 1-3.277 0 2.28 2.28 0 0 1 0-3.276L12 12z',
-  'meta_llama': 'M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 .81-.973c.542-.939.861-2.127.861-3.745 0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 1.308-.652.57-1.257 1.29-1.82 2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z',
+  'botpress':
+      'M10.8 1.8h2.4v3h-2.4zM6 6.5h12A3.5 3.5 0 0 1 21.5 10v6A3.5 3.5 0 0 1 18 19.5H6A3.5 3.5 0 0 1 2.5 16v-6A3.5 3.5 0 0 1 6 6.5zM8 21h8v1.8H8z',
+  'manychat':
+      'M5.5 3h13A3.5 3.5 0 0 1 22 6.5v7A3.5 3.5 0 0 1 18.5 17H11l-6.2 4.6V17A3.5 3.5 0 0 1 2 13.5v-7A3.5 3.5 0 0 1 5.5 3z',
+  'landbot':
+      'M5.5 3h13A3.5 3.5 0 0 1 22 6.5v7A3.5 3.5 0 0 1 18.5 17H11l-6.2 4.6V17A3.5 3.5 0 0 1 2 13.5v-7A3.5 3.5 0 0 1 5.5 3z',
+  'voiceflow':
+      'M4 10.5h2.4v3H4zM8 7h2.4v10H8zM12 4h2.4v16H12zM16 8.5h2.4v7H16zM20 11h1.8v2H20z',
+  'hermes':
+      'M2.8 19.2c6.2-.8 12.6-5.6 18.4-15.4-.8 8.6-5.8 14.8-14.2 16.8l3.8-5.2c-2.8 2-5.6 3.2-8 3.8z',
+  'langgraph':
+      'M13.796 0a6.93 6.93 0 0 0-4.91 2.019L5.451 5.455l3.273 3.27 3.432-3.432a2.284 2.284 0 0 1 3.277 0 2.28 2.28 0 0 1 0 3.275L12 12.001l3.273 3.273 3.433-3.435c2.692-2.692 2.692-7.127 0-9.82A6.92 6.92 0 0 0 13.796 0m-5.07 8.728-3.433 3.434c-2.692 2.693-2.692 7.126 0 9.819A6.92 6.92 0 0 0 10.203 24a6.93 6.93 0 0 0 4.911-2.02l3.432-3.432-3.271-3.272-3.433 3.433a2.284 2.284 0 0 1-3.277 0 2.28 2.28 0 0 1 0-3.276L12 12z',
+  'meta_llama':
+      'M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 .81-.973c.542-.939.861-2.127.861-3.745 0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 1.308-.652.57-1.257 1.29-1.82 2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z',
   'ai21': 'M5 20 11 4h3l6 16h-3.6l-1.2-3.5H9.8L8.6 20zm6-6.5h3L12.5 9z',
-  'anthropic': 'M13.7 3h3.1l4.4 18h-3.5l-1-4.4H8.5L7.5 21H4L9.2 3h3l-2.7 10.4h5.9z',
-  'azure': 'M13.5 3 5 20h4.2l1.6-3.4h5L17.4 20H22L15.2 5.2zM12.2 13.6l1.5-3.2 1.2 3.2z',
+  'anthropic':
+      'M13.7 3h3.1l4.4 18h-3.5l-1-4.4H8.5L7.5 21H4L9.2 3h3l-2.7 10.4h5.9z',
+  'azure':
+      'M13.5 3 5 20h4.2l1.6-3.4h5L17.4 20H22L15.2 5.2zM12.2 13.6l1.5-3.2 1.2 3.2z',
   'baseten': 'M4 20 12 4l8 16h-4.5L12 12.5 8.5 20z',
   'cline': 'M17.5 5.5A8 8 0 1 0 17.5 18.5l-2.8-2.8a4.2 4.2 0 1 1 0-7.4z',
   'continue_dev': 'M7 4v16l13-8z',
   'dify': 'M5 3h8a9 9 0 0 1 0 18H5zm4 4v10h4a5 5 0 0 0 0-10z',
   'exa': 'M5 4h14v4H9v3h8v4H9v5h10v4H5z',
   'firebase': 'M7 20 9.5 5l3 6 2.5-4L19 18c-3.5 2.5-8.5 3-12 2z',
-  'flux': 'M4 6c5-3 11-3 16 0-5 3-11 3-16 0zM4 12c5-3 11-3 16 0-5 3-11 3-16 0zM4 18c5-3 11-3 16 0-5 3-11 3-16 0z',
+  'flux':
+      'M4 6c5-3 11-3 16 0-5 3-11 3-16 0zM4 12c5-3 11-3 16 0-5 3-11 3-16 0zM4 18c5-3 11-3 16 0-5 3-11 3-16 0z',
   'glm': 'M12 2a10 10 0 1 0 10 10h-8.5v-3.5H22A10 10 0 0 0 12 2z',
   'groq': 'M13.2 1.5 4.5 13.4h5.4L8.6 22.5l8.7-11.9h-5.4z',
   'hailuo': 'M4 18c3-6 6-9 8-13 2 4 5 7 8 13-3-1.5-5.5-2-8-2s-5 .5-8 2z',
   'kling': 'M6 3v18h4v-7l7 7h5l-8.5-8L21 4h-5l-6 6V3z',
   'manus': 'M3 20V5l6 8 3-5 3 5 6-8v15h-4v-8l-5 6-5-6v8z',
-  'microsoft': 'M3 3h8.5v8.5H3zM12.5 3H21v8.5h-8.5zM3 12.5h8.5V21H3zM12.5 12.5H21V21h-8.5z',
+  'microsoft':
+      'M3 3h8.5v8.5H3zM12.5 3H21v8.5h-8.5zM3 12.5h8.5V21H3zM12.5 12.5H21V21h-8.5z',
   'minimax': 'M3 18V7l5 6 4-6 4 6 5-6v11h-4v-5l-5 5-5-5v5z',
-  'minimax_hailuo': 'M4 18c3-6 6-9 8-13 2 4 5 7 8 13-3-1.5-5.5-2-8-2s-5 .5-8 2z',
+  'minimax_hailuo':
+      'M4 18c3-6 6-9 8-13 2 4 5 7 8 13-3-1.5-5.5-2-8-2s-5 .5-8 2z',
   'novita': 'm12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z',
   'phind': 'M6 21V4h7a6 6 0 0 1 0 12H9.5v5zM9.5 7v6H13a3 3 0 0 0 0-6z',
   'pika': 'm12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z',
   'runway': 'M4 20 10 4h4L8 20zM14 20l6-16h-4l-6 16z',
-  'salesforce': 'M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.2 4.8 4.8 0 0 1 17.5 18z',
+  'salesforce':
+      'M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.2 4.8 4.8 0 0 1 17.5 18z',
   'siliconflow': 'M5 3h14v5H10v3h7v5h-7v5H5z',
-  'slack': 'M9 3a2 2 0 0 1 2 2v6H9a2 2 0 0 1 0-4h2V5a2 2 0 0 1-2-2zM21 9a2 2 0 0 1-2 2h-6V9a2 2 0 0 1 4 0v2h2a2 2 0 0 1 2-2zM15 21a2 2 0 0 1-2-2v-6h2a2 2 0 0 1 0 4h-2v2a2 2 0 0 1 2 2zM3 15a2 2 0 0 1 2-2h6v2a2 2 0 0 1-4 0v-2H5a2 2 0 0 1-2-2z',
+  'slack':
+      'M9 3a2 2 0 0 1 2 2v6H9a2 2 0 0 1 0-4h2V5a2 2 0 0 1-2-2zM21 9a2 2 0 0 1-2 2h-6V9a2 2 0 0 1 4 0v2h2a2 2 0 0 1 2-2zM15 21a2 2 0 0 1-2-2v-6h2a2 2 0 0 1 0 4h-2v2a2 2 0 0 1 2 2zM3 15a2 2 0 0 1 2-2h6v2a2 2 0 0 1-4 0v-2H5a2 2 0 0 1-2-2z',
   'supabase': 'M13.2 1.5 4.5 13.4h5.4L8.6 22.5l8.7-11.9h-5.4z',
   'tabnine': 'M4 5h16v4h-6v11h-4V9H4z',
   'v0': 'm3 4 6 16h3L6 4zM13 4l6 16h-3L10 4z',
   'vercel': 'M12 4 22 20H2z',
   'vllm': 'm3 4 6 16h3L6 4zM12 4l6 16h3L15 4z',
-  'whatsapp': 'M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.3z',
-
+  'whatsapp':
+      'M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.3z',
 };
 
 /// لوجو حقيقي للخدمة (مسار SVG مرسوم، من غير حرف أول)
@@ -4773,7 +5377,7 @@ class BrandLogo extends StatelessWidget {
       {super.key, this.size = 28, this.color = Colors.white});
   @override
   Widget build(BuildContext context) {
-    final d = kServiceLogoPaths[serviceId];
+    final d = kRealServiceLogoPaths[serviceId] ?? kServiceLogoPaths[serviceId];
     if (d == null) return const SizedBox.shrink();
     return SizedBox(
         width: size,
@@ -4795,13 +5399,13 @@ class _SvgPathPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SvgPathPainter old) =>
-      old.d != d || old.color != color;
+  bool shouldRepaint(_SvgPathPainter old) => old.d != d || old.color != color;
 }
 
 Path parseSvgPath(String d) {
   final path = Path();
-  final tokens = RegExp(r'[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?')
+  final tokens = RegExp(
+          r'[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?')
       .allMatches(d)
       .map((m) => m.group(0)!)
       .toList();
@@ -4922,7 +5526,8 @@ Widget serviceAvatar(AiService s, {double radius = 24}) {
       border: Border.all(color: color.withValues(alpha: 0.55)),
     ),
     alignment: Alignment.center,
-    child: kServiceLogoPaths.containsKey(s.id)
+    child: (kRealServiceLogoPaths.containsKey(s.id) ||
+            kServiceLogoPaths.containsKey(s.id))
         ? BrandLogo(s.id, size: radius * 1.12)
         : SizedBox(
             width: radius * 1.25,
@@ -4969,7 +5574,8 @@ class _ServiceSymbolPainter extends CustomPainter {
               ..lineTo(15.5, 18),
             stroke);
         if (variant == 0) {
-          canvas.drawLine(const Offset(13.5, 5.5), const Offset(10.5, 18.5), stroke);
+          canvas.drawLine(
+              const Offset(13.5, 5.5), const Offset(10.5, 18.5), stroke);
         } else if (variant == 1) {
           canvas.drawCircle(const Offset(12, 12), 1.7, fill);
         } else if (variant == 2) {
@@ -4983,8 +5589,8 @@ class _ServiceSymbolPainter extends CustomPainter {
         if (variant.isEven) {
           // زر تشغيل في إطار
           canvas.drawRRect(
-              RRect.fromRectAndRadius(
-                  const Rect.fromLTWH(3.5, 5.5, 17, 13), const Radius.circular(3.5)),
+              RRect.fromRectAndRadius(const Rect.fromLTWH(3.5, 5.5, 17, 13),
+                  const Radius.circular(3.5)),
               stroke);
           canvas.drawPath(
               Path()
@@ -4999,13 +5605,19 @@ class _ServiceSymbolPainter extends CustomPainter {
           for (var i = 0; i < heights.length; i++) {
             final x = 4.5 + i * 3.8;
             final h = heights[(i + variant) % heights.length];
-            canvas.drawLine(Offset(x, 12 - h / 2), Offset(x, 12 + h / 2), stroke);
+            canvas.drawLine(
+                Offset(x, 12 - h / 2), Offset(x, 12 + h / 2), stroke);
           }
         }
         break;
       case 'platform':
         // عقد متصلة
-        const nodes = [Offset(6, 6), Offset(18, 8), Offset(9, 18), Offset(18.5, 17.5)];
+        const nodes = [
+          Offset(6, 6),
+          Offset(18, 8),
+          Offset(9, 18),
+          Offset(18.5, 17.5)
+        ];
         canvas.drawLine(nodes[0], nodes[1], stroke);
         canvas.drawLine(nodes[0], nodes[2], stroke);
         canvas.drawLine(nodes[1], nodes[3], stroke);
@@ -5021,7 +5633,8 @@ class _ServiceSymbolPainter extends CustomPainter {
             RRect.fromRectAndRadius(
                 const Rect.fromLTWH(7, 7, 10, 10), const Radius.circular(2)),
             stroke);
-        canvas.drawCircle(const Offset(12, 12), variant.isEven ? 2.4 : 1.6, fill);
+        canvas.drawCircle(
+            const Offset(12, 12), variant.isEven ? 2.4 : 1.6, fill);
         for (final x in [9.5, 12.0, 14.5]) {
           canvas.drawLine(Offset(x, 3.5), Offset(x, 7), stroke);
           canvas.drawLine(Offset(x, 17), Offset(x, 20.5), stroke);
@@ -5049,9 +5662,11 @@ class _ServiceSymbolPainter extends CustomPainter {
             final hex = Path();
             for (var i = 0; i < 6; i++) {
               final angle = i * 3.14159265 / 3 - 3.14159265 / 2;
-              final point = Offset(
-                  12 + 8.5 * cos(angle), 12 + 8.5 * sin(angle));
-              i == 0 ? hex.moveTo(point.dx, point.dy) : hex.lineTo(point.dx, point.dy);
+              final point =
+                  Offset(12 + 8.5 * cos(angle), 12 + 8.5 * sin(angle));
+              i == 0
+                  ? hex.moveTo(point.dx, point.dy)
+                  : hex.lineTo(point.dx, point.dy);
             }
             hex.close();
             canvas.drawPath(hex, stroke);
@@ -5082,8 +5697,7 @@ class _ServiceSymbolPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ServiceSymbolPainter old) =>
-      old.service.id != service.id;
+  bool shouldRepaint(_ServiceSymbolPainter old) => old.service.id != service.id;
 }
 
 /// أفاتار AI محفوظ: بنعرف خدمته من service أو provider أو الاسم
@@ -5167,8 +5781,7 @@ Widget agentAvatar(Map<dynamic, dynamic> a, {double radius = 24}) {
     final merged = <dynamic, dynamic>{...agent, ...data};
     if (data['agent'] is Map) merged.addAll(data['agent'] as Map);
     final detail = firstText(data, ['detail', 'message', 'error', 'reason']);
-    final state =
-        (merged['connection_state'] ?? merged['health'])?.toString();
+    final state = (merged['connection_state'] ?? merged['health'])?.toString();
     final ok = data['ok'] == true ||
         data['success'] == true ||
         state == 'connected' ||
@@ -5434,12 +6047,11 @@ class _AddAiPageState extends State<AddAiPage> {
       color = result.$2;
       detail = result.$3;
       if (data is Map) {
-        lastTest = formatLastTest(
-            data['last_test_at'] ??
-                (data['agent'] is Map
-                    ? (data['agent'] as Map)['last_test_at']
-                    : null) ??
-                agent['last_test_at']);
+        lastTest = formatLastTest(data['last_test_at'] ??
+            (data['agent'] is Map
+                ? (data['agent'] as Map)['last_test_at']
+                : null) ??
+            agent['last_test_at']);
       }
     } catch (e) {
       // 502 هنا معناها النفق/البوابة، مش إن الـAI ما اتعملش
@@ -6533,25 +7145,100 @@ class _VaultPageState extends State<VaultPage> {
 // ---------- الجدولة ----------
 class SchedulesPage extends StatefulWidget {
   final List<dynamic> conversations;
-  const SchedulesPage({super.key, required this.conversations});
+  final List<dynamic> agents;
+  final Stream<Map<String, dynamic>>? events;
+  const SchedulesPage(
+      {super.key,
+      required this.conversations,
+      this.agents = const [],
+      this.events});
   @override
   State<SchedulesPage> createState() => _SchedulesPageState();
 }
 
 class _SchedulesPageState extends State<SchedulesPage> {
   List<dynamic> schedules = [];
+  String _filter = 'all'; // all | active | done
+  StreamSubscription? _sub;
+  Timer? _reloadTimer;
 
   @override
   void initState() {
     super.initState();
     load();
+    // جداول الـAI/الفريق بتتحدث لوحدها لما ييجي حدث من السيرفر
+    _sub = widget.events?.listen((e) {
+      if (e['type'] == 'notification' ||
+          e['type'] == 'message' ||
+          e['type'] == 'schedule' ||
+          e['type'] == 'conversation_updated') {
+        _reloadTimer?.cancel();
+        _reloadTimer = Timer(const Duration(milliseconds: 500), () {
+          if (mounted) load();
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _reloadTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> load() async {
     try {
       final data = await api.get('/api/schedules');
-      if (mounted) setState(() => schedules = data);
+      final items = asList(data, ['schedules'])
+        ..sort((a, b) => '${a is Map ? a['run_at'] ?? '' : ''}'
+            .compareTo('${b is Map ? b['run_at'] ?? '' : ''}'));
+      if (mounted) setState(() => schedules = items);
     } catch (_) {}
+  }
+
+  Map<dynamic, dynamic>? _conversationOf(Map<dynamic, dynamic> sched) {
+    final convId = asInt(sched['conv_id'] ?? sched['conversation_id']);
+    for (final cv in widget.conversations) {
+      if (cv is Map && asInt(cv['id']) == convId) return cv;
+    }
+    return null;
+  }
+
+  /// الـAI المرتبطين بالجدولة: صاحبها لو السيرفر بيبعت agent_id،
+  /// وإلا AI المحادثة اللي هتتبعت لها الرسالة.
+  List<dynamic> _agentsOf(Map<dynamic, dynamic> sched) {
+    final agentId = sched['agent_id'] ?? sched['created_by_agent_id'];
+    if (agentId != null) {
+      for (final a in widget.agents) {
+        if (a is Map && asInt(a['id']) == asInt(agentId)) return [a];
+      }
+    }
+    final cv = _conversationOf(sched);
+    if (cv == null) return const [];
+    final ids = {for (final id in (cv['agent_ids'] as List? ?? [])) asInt(id)};
+    return [
+      for (final a in widget.agents)
+        if (a is Map && ids.contains(asInt(a['id']))) a,
+    ];
+  }
+
+  String _whenLabel(dynamic runAt) {
+    final dt = DateTime.tryParse('${runAt ?? ''}')?.toLocal();
+    if (dt == null) return '${runAt ?? ''}';
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${dt.year}-${two(dt.month)}-${two(dt.day)} '
+        '${two(dt.hour)}:${two(dt.minute)}';
+  }
+
+  Future<void> _toggleEnabled(Map<dynamic, dynamic> sched, bool enabled) async {
+    try {
+      await api
+          .patch('/api/schedules/${sched['id']}', {'enabled': enabled ? 1 : 0});
+      await load();
+    } catch (e) {
+      if (mounted) snack(context, errText(e));
+    }
   }
 
   Future<void> _add() async {
@@ -6747,76 +7434,186 @@ class _SchedulesPageState extends State<SchedulesPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: schedules.isEmpty
-            ? Center(child: Text(t('مفيش مهام مجدولة')))
-            : RefreshIndicator(
-                onRefresh: load,
-                child: ListView.builder(
-                  itemCount: schedules.length,
-                  itemBuilder: (_, i) {
-                    final s = schedules[i];
-                    return Card(
-                        child: ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.schedule)),
-                      title: Text(s['title'] ?? ''),
-                      subtitle: Text(
-                          '${s['text']}\n${s['run_at']}${s['repeat_minutes'] != null ? ' • ${t('كل')} ${s['repeat_minutes']} ${t('دقيقة')}' : ''} • ${s['enabled'] == 1 ? t('شغالة') : t('خلصت')}'),
-                      isThreeLine: true,
-                      trailing: editDeleteMenu(
-                        onEdit: () => _edit(s),
-                        onDelete: () async {
-                          if (!await confirmDelete(
-                              context, '${s['title'] ?? ''}')) {
-                            return;
-                          }
-                          try {
-                            await api.delete('/api/schedules/${s['id']}');
-                            load();
-                            if (context.mounted) snack(context, t('اتحذف'));
-                          } catch (e) {
-                            if (context.mounted) snack(context, errText(e));
-                          }
-                        },
-                      ),
-                    ));
-                  },
+  Widget build(BuildContext context) {
+    final shown = [
+      for (final item in schedules)
+        if (item is Map &&
+            (_filter == 'all' ||
+                (_filter == 'active' && truthy(item['enabled'])) ||
+                (_filter == 'done' && !truthy(item['enabled']))))
+          item,
+    ];
+    return Scaffold(
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: Row(children: [
+            Expanded(
+              child: Text(t('جداول الـAI والفريق'),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold)),
+            ),
+            for (final (value, label) in [
+              ('all', t('الكل')),
+              ('active', t('شغالة')),
+              ('done', t('خلصت')),
+            ])
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 6),
+                child: ChoiceChip(
+                  label: Text(label),
+                  selected: _filter == value,
+                  onSelected: (_) => setState(() => _filter = value),
                 ),
               ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _add,
-          icon: const Icon(Icons.add),
-          label: Text(t('مهمة')),
+          ]),
         ),
-      );
+        Expanded(
+          child: shown.isEmpty
+              ? Center(child: Text(t('مفيش مهام مجدولة')))
+              : RefreshIndicator(
+                  onRefresh: load,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.only(top: 6, bottom: 88),
+                    itemCount: shown.length,
+                    itemBuilder: (_, i) {
+                      final sched = shown[i];
+                      final cv = _conversationOf(sched);
+                      final schedAgents = _agentsOf(sched);
+                      final enabled = truthy(sched['enabled']);
+                      return Card(
+                        child: ListTile(
+                          leading: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (cv != null)
+                                groupAvatar(cv, schedAgents, radius: 20)
+                              else
+                                const CircleAvatar(child: Icon(Icons.schedule)),
+                              if (schedAgents.isNotEmpty) ...[
+                                const SizedBox(height: 3),
+                                miniMemberIcons(schedAgents, radius: 8),
+                              ],
+                            ],
+                          ),
+                          title: Text('${sched['title'] ?? ''}',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: enabled ? null : Colors.grey)),
+                          subtitle: Text([
+                            '${sched['text'] ?? ''}',
+                            if (cv != null)
+                              '${t('المحادثة')}: ${cv['title'] ?? ''}'
+                                  '${schedAgents.isNotEmpty ? ' • ${schedAgents.map((a) => '${a['name'] ?? ''}').join(t('، '))}' : ''}',
+                            '${t('الوقت')}: ${_whenLabel(sched['run_at'])}'
+                                '${sched['repeat_minutes'] != null ? ' • ${t('كل')} ${sched['repeat_minutes']} ${t('دقيقة')}' : ''}'
+                                ' • ${enabled ? t('شغالة') : t('خلصت')}',
+                            if (sched['last_run'] != null)
+                              '${t('آخر تشغيل')}: ${_whenLabel(sched['last_run'])}',
+                          ].where((x) => x.trim().isNotEmpty).join('\n')),
+                          isThreeLine: true,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Switch(
+                                value: enabled,
+                                onChanged: (v) => _toggleEnabled(sched, v),
+                              ),
+                              editDeleteMenu(
+                                onEdit: () => _edit(sched),
+                                onDelete: () async {
+                                  if (!await confirmDelete(
+                                      context, '${sched['title'] ?? ''}')) {
+                                    return;
+                                  }
+                                  try {
+                                    await api.delete(
+                                        '/api/schedules/${sched['id']}');
+                                    load();
+                                    if (context.mounted) {
+                                      snack(context, t('اتحذف'));
+                                    }
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      snack(context, errText(e));
+                                    }
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+        ),
+      ]),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _add,
+        icon: const Icon(Icons.add),
+        label: Text(t('مهمة')),
+      ),
+    );
+  }
 }
 
 // ---------- الموافقات ----------
 class ApprovalsPage extends StatefulWidget {
-  const ApprovalsPage({super.key});
+  final Stream<Map<String, dynamic>>? events;
+  const ApprovalsPage({super.key, this.events});
   @override
   State<ApprovalsPage> createState() => _ApprovalsPageState();
 }
 
 class _ApprovalsPageState extends State<ApprovalsPage> {
   List<dynamic> approvals = [];
+  StreamSubscription? _sub;
+  Timer? _reloadTimer;
 
   @override
   void initState() {
     super.initState();
     load();
+    // طلب/قرار/حذف جديد وانت فاتح التاب: القائمة تتحدث لوحدها
+    _sub = widget.events?.listen((e) {
+      final type = '${e['type'] ?? ''}';
+      if (type == 'approval' ||
+          type == 'approval_decided' ||
+          type == 'approval_deleted') {
+        _reloadTimer?.cancel();
+        _reloadTimer = Timer(const Duration(milliseconds: 400), () {
+          if (mounted) load();
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _reloadTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> load() async {
     try {
       final data = await api.get('/api/approvals');
-      if (mounted) setState(() => approvals = data);
+      final items = asList(data, ['approvals']);
+      // العدّاد من القائمة نفسها كمان، عشان البادج يفضل مظبوط
+      setApprovalsPending(
+          items.where((a) => a is Map && a['status'] == 'pending').length);
+      if (mounted) setState(() => approvals = items);
     } catch (_) {}
   }
 
   Future<void> decide(int id, String decision) async {
     try {
-      await api.post('/api/approvals/$id/decide', {'decision': decision});
+      final res =
+          await api.post('/api/approvals/$id/decide', {'decision': decision});
+      if (res is Map) setApprovalsPending(res['approvals_pending']);
       load();
     } catch (e) {
       if (mounted) snack(context, errText(e));
@@ -6825,12 +7622,27 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: approvals.isEmpty
-            ? Center(child: Text(t('مفيش طلبات موافقة')))
-            : RefreshIndicator(
-                onRefresh: load,
-                child: ListView.builder(
-                  itemCount: approvals.length,
+        body: Column(children: [
+          Card(
+            margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(children: [
+                const Icon(Icons.verified_outlined, color: kOrange),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: Text(t(
+                        'ليه الموافقات مفيدة؟ قبل أي خطوة مهمة أو حساسة — زي النشر أو الحذف أو الدفع أو تغيير حاجة في حساب — المساعد بيوقف ويطلب إذنك هنا الأول بدل ما ينفذ على طول. كده إنت اللي بتقرر: توافق فيكمل، أو ترفض فيقف. والرقم اللي بيظهر على تاب الموافقات هو عدد الطلبات المستنية قرارك.'))),
+              ]),
+            ),
+          ),
+          Expanded(
+            child: approvals.isEmpty
+                ? Center(child: Text(t('مفيش طلبات موافقة')))
+                : RefreshIndicator(
+                    onRefresh: load,
+                    child: ListView.builder(
+                      itemCount: approvals.length,
                   itemBuilder: (_, i) {
                     final a = approvals[i];
                     final pending = a['status'] == 'pending';
@@ -6858,10 +7670,12 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
                               ])
                             : null,
                       ),
-                    );
-                  },
-                ),
-              ),
+                      );
+                    },
+                    ),
+                  ),
+          ),
+        ]),
       );
 }
 
@@ -6917,11 +7731,10 @@ class _SearchPageState extends State<SearchPage> {
                         leading: m['sender_type'] == 'user'
                             ? CircleAvatar(
                                 backgroundColor: kTeal.withValues(alpha: 0.13),
-                                child:
-                                    const Icon(Icons.person_outline, color: kTeal),
+                                child: const Icon(Icons.person_outline,
+                                    color: kTeal),
                               )
-                            : agentAvatar(
-                                {'name': m['sender_name'] ?? ''},
+                            : agentAvatar({'name': m['sender_name'] ?? ''},
                                 radius: 20),
                         title: Text(m['sender_name'] ?? ''),
                         subtitle: Text(m['text'] ?? ''),
@@ -7281,6 +8094,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         notifications = items;
         unread = notifUnreadOf(data, items);
       });
+      notifUnreadNotifier.value = unread; // البادج يقل فورًا بعد القراءة
     } catch (e) {
       if (mounted) snack(context, errText(e));
     }
