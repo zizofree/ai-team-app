@@ -17,19 +17,24 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Generate platform folders (keep our code)
+      - name: Generate platform folders (keep our code + assets)
         working-directory: flutter
         shell: bash
         run: |
           cp lib/main.dart /tmp/main.dart.bak
           cp pubspec.yaml /tmp/pubspec.yaml.bak
+          rm -rf /tmp/assets.bak && cp -R assets /tmp/assets.bak
           flutter create --platforms=ios --project-name ai_team_app .
           cp /tmp/main.dart.bak lib/main.dart
           cp /tmp/pubspec.yaml.bak pubspec.yaml
+          rm -rf assets && cp -R /tmp/assets.bak assets
+          ls -la assets
+          test -f assets/icon.png
+          test -f assets/logo.png
           flutter pub get
       # تنبيه: البناء من غير توقيع Apple، للتجربة والفحص بس.
       # التثبيت على آيفون حقيقي محتاج حساب Apple Developer وتوقيع.
-      - name: Platform fixes (network entitlements/permissions, name, icon)
+      - name: Platform fixes (name AI Team.app, icon, mic/speech, ATS local)
         shell: bash
         run: |
           python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
@@ -37,17 +42,27 @@ jobs:
       - name: Build iOS without code signing
         working-directory: flutter
         run: flutter build ios --release --no-codesign
-      - name: Zip the app
+      - name: Verify "AI Team.app" + icon (fail if template name/icon survived)
         shell: bash
         run: |
-          cd flutter/build/ios/iphoneos
-          ls -la
-          APP=$(find . -maxdepth 1 -name "*.app" -print -quit)
-          if [ -z "$APP" ]; then echo "No .app bundle found"; exit 1; fi
-          echo "Zipping $APP"
-          ditto -c -k --keepParent "$APP" "$GITHUB_WORKSPACE/ai-team-app-ios-unsigned.zip"
+          set -e
+          OUT="flutter/build/ios/iphoneos"
+          APP="$OUT/AI Team.app"
+          ls -la "$OUT"
+          if [ ! -d "$APP" ]; then
+            echo "ERROR: expected 'AI Team.app' in $OUT (PRODUCT_NAME fix did not apply)"
+            exit 1
+          fi
+          echo "CFBundleName: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$APP/Info.plist")"
+          ls "$APP" | grep -i '^AppIcon' \
+            || { echo "ERROR: no AppIcon*.png inside AI Team.app"; exit 1; }
+          # Stage the .app itself (no inner zip: GitHub zips the artifact,
+          # so the download unzips straight to "AI Team.app").
+          rm -rf artifact-ios && mkdir artifact-ios
+          ditto "$APP" "artifact-ios/AI Team.app"
       - uses: actions/upload-artifact@v4
         with:
           name: ai-team-app-ios-unsigned
-          path: ai-team-app-ios-unsigned.zip
-          compression-level: 0
+          path: artifact-ios
+          if-no-files-found: error
+          compression-level: 9

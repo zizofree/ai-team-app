@@ -17,17 +17,22 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Generate platform folders (keep our code)
+      - name: Generate platform folders (keep our code + assets)
         working-directory: flutter
         shell: bash
         run: |
           cp lib/main.dart /tmp/main.dart.bak
           cp pubspec.yaml /tmp/pubspec.yaml.bak
+          rm -rf /tmp/assets.bak && cp -R assets /tmp/assets.bak
           flutter create --platforms=macos --project-name ai_team_app .
           cp /tmp/main.dart.bak lib/main.dart
           cp /tmp/pubspec.yaml.bak pubspec.yaml
+          rm -rf assets && cp -R /tmp/assets.bak assets
+          ls -la assets
+          test -f assets/icon.png
+          test -f assets/logo.png
           flutter pub get
-      - name: Platform fixes (network entitlements/permissions, name, icon)
+      - name: Platform fixes (name AI Team.app, icon, entitlements)
         shell: bash
         run: |
           python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
@@ -35,17 +40,32 @@ jobs:
       - name: Build macOS release
         working-directory: flutter
         run: flutter build macos --release
-      - name: Zip the app
+      - name: Verify "AI Team.app" + icon (fail if template name/icon survived)
         shell: bash
         run: |
-          cd flutter/build/macos/Build/Products/Release
-          ls -la
-          APP=$(find . -maxdepth 1 -name "*.app" -print -quit)
-          if [ -z "$APP" ]; then echo "No .app bundle found"; exit 1; fi
-          echo "Zipping $APP"
-          ditto -c -k --keepParent "$APP" "$GITHUB_WORKSPACE/ai-team-app-macos.zip"
+          set -e
+          RELEASE="flutter/build/macos/Build/Products/Release"
+          APP="$RELEASE/AI Team.app"
+          ls -la "$RELEASE"
+          if [ ! -d "$APP" ]; then
+            echo "ERROR: expected 'AI Team.app' in $RELEASE (PRODUCT_NAME fix did not apply)"
+            exit 1
+          fi
+          echo "CFBundleName: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$APP/Contents/Info.plist")"
+          ls -la "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          find "$APP/Contents/MacOS" -maxdepth 1 -type f -perm +111 | grep -q . \
+            || { echo "ERROR: no executable in AI Team.app/Contents/MacOS"; exit 1; }
+          if [ ! -f "$APP/Contents/Resources/AppIcon.icns" ] && [ ! -f "$APP/Contents/Resources/Assets.car" ]; then
+            echo "ERROR: no AppIcon.icns/Assets.car in AI Team.app"
+            exit 1
+          fi
+          # Stage the .app itself (no inner zip: GitHub zips the artifact,
+          # so the download unzips straight to "AI Team.app").
+          rm -rf artifact-macos && mkdir artifact-macos
+          ditto "$APP" "artifact-macos/AI Team.app"
       - uses: actions/upload-artifact@v4
         with:
           name: ai-team-app-macos
-          path: ai-team-app-macos.zip
-          compression-level: 0
+          path: artifact-macos
+          if-no-files-found: error
+          compression-level: 9

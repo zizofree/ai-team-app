@@ -17,17 +17,22 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Generate platform folders (keep our code)
+      - name: Generate platform folders (keep our code + assets)
         working-directory: flutter
         shell: bash
         run: |
           cp lib/main.dart /tmp/main.dart.bak
           cp pubspec.yaml /tmp/pubspec.yaml.bak
+          rm -rf /tmp/assets.bak && cp -R assets /tmp/assets.bak
           flutter create --platforms=android --project-name ai_team_app .
           cp /tmp/main.dart.bak lib/main.dart
           cp /tmp/pubspec.yaml.bak pubspec.yaml
+          rm -rf assets && cp -R /tmp/assets.bak assets
+          ls -la assets
+          test -f assets/icon.png
+          test -f assets/logo.png
           flutter pub get
-      - name: Platform fixes (network entitlements/permissions, name, icon)
+      - name: Platform fixes (label AI Team, permissions, adaptive icon)
         shell: bash
         run: |
           python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
@@ -38,6 +43,17 @@ jobs:
       - name: Build AppBundle (for Google Play later)
         working-directory: flutter
         run: flutter build appbundle --release
+      - name: Verify APK/AAB outputs exist
+        shell: bash
+        run: |
+          set -e
+          for f in \
+            flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            flutter/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+            flutter/build/app/outputs/bundle/release/app-release.aab; do
+            if [ ! -s "$f" ]; then echo "ERROR: missing/empty $f"; exit 1; fi
+            ls -lh "$f"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: ai-team-app-android
@@ -45,4 +61,5 @@ jobs:
             flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             flutter/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
             flutter/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
           compression-level: 9

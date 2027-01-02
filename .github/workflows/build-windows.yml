@@ -17,17 +17,22 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Generate platform folders (keep our code)
+      - name: Generate platform folders (keep our code + assets)
         working-directory: flutter
         shell: bash
         run: |
           cp lib/main.dart /tmp/main.dart.bak
           cp pubspec.yaml /tmp/pubspec.yaml.bak
+          rm -rf /tmp/assets.bak && cp -R assets /tmp/assets.bak
           flutter create --platforms=windows --project-name ai_team_app .
           cp /tmp/main.dart.bak lib/main.dart
           cp /tmp/pubspec.yaml.bak pubspec.yaml
+          rm -rf assets && cp -R /tmp/assets.bak assets
+          ls -la assets
+          test -f assets/icon.png
+          test -f assets/logo.png
           flutter pub get
-      - name: Platform fixes (network entitlements/permissions, name, icon)
+      - name: Platform fixes (title/ProductName AI Team, AI_Team.exe, icon)
         shell: bash
         run: |
           python3 -m pip install --quiet pillow || python -m pip install --quiet pillow
@@ -35,21 +40,29 @@ jobs:
       - name: Build Windows release
         working-directory: flutter
         run: flutter build windows --release
-      - name: Zip the app
+      - name: Verify AI_Team.exe + stage Release contents (no inner zip)
         shell: bash
         run: |
-          # Do not assume the exe name or arch folder: find any .exe under
-          # build/windows/*/runner/Release and zip that whole folder.
-          exe="$(find flutter/build/windows -path '*/runner/Release/*.exe' | head -n 1)"
-          echo "Found exe: $exe"
+          set -e
           ls -la flutter/build/windows/*/runner/Release/ || true
-          if [ -z "$exe" ]; then echo "ERROR: no .exe found in Release"; exit 1; fi
+          exe="$(find flutter/build/windows -path '*/runner/Release/AI_Team.exe' | head -n 1)"
+          if [ -z "$exe" ]; then
+            echo "ERROR: AI_Team.exe not found (BINARY_NAME fix did not apply). Exes found:"
+            find flutter/build/windows -path '*/runner/Release/*.exe' || true
+            exit 1
+          fi
+          echo "Found exe: $exe"
           release_dir="$(dirname "$exe")"
-          cd "$release_dir"
-          7z a -tzip "$GITHUB_WORKSPACE/ai-team-app-windows.zip" . >/dev/null
-          echo "Zipped $release_dir"
+          test -f "$release_dir/flutter_windows.dll"
+          test -d "$release_dir/data"
+          # Upload the Release contents directly: GitHub zips the artifact,
+          # so the download unzips straight to AI_Team.exe + dlls + data/.
+          rm -rf artifact-windows && mkdir artifact-windows
+          cp -R "$release_dir"/. artifact-windows/
+          ls -la artifact-windows
       - uses: actions/upload-artifact@v4
         with:
           name: ai-team-app-windows
-          path: ai-team-app-windows.zip
-          compression-level: 0
+          path: artifact-windows
+          if-no-files-found: error
+          compression-level: 9
