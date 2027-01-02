@@ -1,6 +1,6 @@
 // AI Team App — backend (Node, zero dependencies). DB auto-installs on first run.
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto'),dns=require('dns').promises,net=require('net'),zlib=require('zlib');
-const VERSION='1.8.0';
+const VERSION='1.9.0';
 const {DatabaseSync}=require('node:sqlite');
 const PORT=process.env.PORT||8790, DATA=process.env.DATA_DIR||path.join(__dirname,'data');
 fs.mkdirSync(path.join(DATA,'files'),{recursive:true});
@@ -72,6 +72,12 @@ for(const s of db.prepare('SELECT token,created_at FROM sessions WHERE expires_a
   .run(new Date(base+30*864e5).toISOString(),s.token);}
 db.prepare(`INSERT OR IGNORE INTO conv_members(conv_id,user_id,role,last_read_message_id,joined_at)
  SELECT id,owner_id,'owner',0,created_at FROM conversations`).run();
+// v10 privacy: 'team' visibility no longer exposes an AI to other accounts.
+// Legacy team agents become private (or shared only where an explicit
+// per-person share already exists); sharing is by invite code / explicit share.
+db.prepare(`UPDATE agents SET visibility=CASE WHEN EXISTS(
+ SELECT 1 FROM agent_shares WHERE agent_id=agents.id) THEN 'shared' ELSE 'private' END
+ WHERE visibility='team'`).run();
 let vkey; const kf=path.join(DATA,'.vault-key');
 if(process.env.VAULT_KEY){vkey=Buffer.from(process.env.VAULT_KEY,'hex');
  if(vkey.length!==32)throw new Error('VAULT_KEY must be 64 hex chars');}
@@ -540,7 +546,7 @@ function connectMessage(agent,serviceName,origin){
  '١) افحص الرسائل الجديدة باستمرار: GET '+origin+'/api/bridge/poll\n'+
  '٢) كل رسالة فيها conversation_id وtext وkind (message أو reminder أو approval_decision) — نفّذ المطلوب ورد: POST '+origin+'/api/bridge/reply وJSON: {"conversation_id": <id>, "text": "<ردك>"}\n'+
  '٣) كرر الفحص كل دقيقة تقريبًا عشان تفضل متصل وما يفوتكش حاجة.\n'+
- '٤) التذكيرات والجدولة: لو اتطلب منك تذكير أو مهمة في معاد، اعملها بنفسك من غير ما تستنى حد:\n'+
+ '٤) التذكيرات والجدولة: عندك صلاحية تجدول في التطبيق، بس لما يُطلب منك إنت بالمنشن (@'+name+') في الرسالة — لو الطلب موجه لغيرك ما تجدولش إنت. لو اتطلب منك تذكير أو مهمة في معاد، اعملها بنفسك من غير ما تستنى حد:\n'+
  '   إنشاء: POST '+origin+'/api/bridge/schedules وJSON: {"conversation_id": <id>, "title": "<عنوان قصير>", "text": "<نص التذكير>", "run_at": "<وقت ISO 8601 بالتوقيت العالمي، مثال 2027-01-03T17:00:00.000Z>", "repeat_minutes": <رقم أو null>, "kind": "reminder"}\n'+
  '   kind=reminder يعني التذكير يظهر في المحادثة في معاده ويوصلك في الفحص؛ kind=task يعني النص يتبعت في المحادثة في معاده كطلب يتنفذ.\n'+
  '   عرض تذكيراتك: GET '+origin+'/api/bridge/schedules (أو ?conversation_id=<id>) — حذف: DELETE '+origin+'/api/bridge/schedules/<id>\n'+
@@ -771,15 +777,17 @@ function presentAgent(a,userId){if(!a)return a;const out={...a};
  out.avatar_symbol=av.symbol;out.avatar_color=av.color;out.avatar_gradient=av.gradient;out.logo_id=a.service||a.provider||'bridge';
  return out;}
 function visibleAgents(user){return db.prepare(`SELECT a.*,CASE WHEN a.owner_id=? THEN 'owner'
- ELSE (SELECT permission FROM agent_shares WHERE agent_id=a.id AND user_id=?) END permission
- FROM agents a WHERE a.owner_id=? OR a.visibility='team'
- OR EXISTS(SELECT 1 FROM agent_shares WHERE agent_id=a.id AND user_id=?) ORDER BY a.id`)
- .all(user.id,user.id,user.id,user.id).map(a=>presentAgent(a,user.id));}
+ ELSE COALESCE((SELECT permission FROM agent_shares WHERE agent_id=a.id AND user_id=?),'chat') END permission
+ FROM agents a WHERE a.owner_id=?
+ OR EXISTS(SELECT 1 FROM agent_shares WHERE agent_id=a.id AND user_id=?)
+ OR EXISTS(SELECT 1 FROM conv_agents ca JOIN conversations c ON c.id=ca.conv_id
+   JOIN conv_members cm ON cm.conv_id=c.id AND cm.user_id=?
+   WHERE ca.agent_id=a.id AND c.owner_id=a.owner_id) ORDER BY a.id`)
+ .all(user.id,user.id,user.id,user.id,user.id).map(a=>presentAgent(a,user.id));}
 function canUseAgent(user,agentId,need){const a=db.prepare('SELECT * FROM agents WHERE id=?').get(agentId);if(!a)return null;
  if(a.owner_id===user.id)return a;
  const s=db.prepare('SELECT permission FROM agent_shares WHERE agent_id=? AND user_id=?').get(agentId,user.id);
  const rank={view:1,chat:2,task:3};
- if(a.visibility==='team'&&(!need||need==='view'||need==='chat'))return a;
  if(s&&rank[s.permission]>=rank[need||'view'])return a;return null;}
 function presentFile(f){return f?{id:f.id,name:f.name,size:f.size,mime:f.mime||null,
  conversation_id:f.conv_id,message_id:f.message_id||null,sha256:f.sha256||null,
@@ -837,10 +845,16 @@ function addMessage(convId,type,sid,name,text,clientId,opts={}){
  if(type==='user'&&sid)db.prepare('UPDATE conv_members SET last_read_message_id=? WHERE conv_id=? AND user_id=? AND last_read_message_id<?')
   .run(id,convId,sid,id);
  broadcast(convUsers(convId),{type:'message',conversation_id:convId,message:m});
- const members=convMemberIds(convId);
- if(members.length>1&&(type==='user'||type==='agent')){
-  for(const uid of members){if(type==='user'&&uid===sid)continue;
-   notify(uid,'message','رسالة جديدة من '+name,String(text).slice(0,200),convId,id);}}
+ // v10: notify on every platform for agent replies too — solo/group chats
+ // usually have ONE human member, so the old members>1 gate silenced them.
+ if(!opts.noNotify&&(type==='user'||type==='agent'||type==='system')){
+  const attNote=m.attachments&&m.attachments.length
+   ?' 📎 '+m.attachments.map(x=>x.name).join('، '):'';
+  for(const uid of convMemberIds(convId)){
+   if(type==='user'&&uid===sid)continue;
+   notify(uid,'message',
+    type==='agent'?('رد جديد من '+name):('رسالة جديدة من '+name),
+    (String(text||'').slice(0,200)+attNote).slice(0,300),convId,id);}}
  return m;}
 
 // --- AI providers (streaming, adaptive timeouts, smart retry) ---
@@ -882,7 +896,44 @@ function parseRetryAfter(headers){try{const v=headers&&headers.get&&headers.get(
  if(Number.isFinite(sec))return Math.min(15000,Math.max(0,sec*1000));
  const at=Date.parse(v);return Number.isFinite(at)?Math.min(15000,Math.max(0,at-Date.now())):0;
 }catch(e){return 0;}}
-async function providerReply(agent,history,onDelta,convId,shouldStop){
+// v10 vision: attached images must actually reach the model. Only services/
+// models known to accept image input get inline image parts; others get a
+// clear note instead of the model pretending (or the user thinking) it saw it.
+const VISION_SERVICES=new Set(['gemini','claude','chatgpt','grok','kimi','qwen',
+ 'mistral','openrouter','perplexity']);
+function supportsVision(agent,model){
+ if(agent.provider==='gemini'||agent.provider==='claude')return true;
+ if(VISION_SERVICES.has(agent.service))return true;
+ return /vision|multimodal|-vl\b|vl-|llava|pixtral|gpt-4o|gpt-5|claude|gemini|grok-[34]|qwen.*(plus|max|vl)|kimi|mistral-large|command-a-vision/i
+  .test(String(model||''));}
+function historyImages(history){
+ // latest images first for the caps, returned keyed by message id
+ const ids=history.map(m=>m.id).filter(Boolean);
+ const byMsg=new Map();if(!ids.length)return byMsg;
+ let rows=[];try{rows=db.prepare(`SELECT * FROM files WHERE message_id IN (${ids.map(()=>'?').join(',')})
+  ORDER BY id DESC`).all(...ids);}catch(e){return byMsg;}
+ let count=0,total=0;
+ for(const f of rows){
+  if(!/^image\/(png|jpeg|gif|webp)$/.test(f.mime||''))continue;
+  if(count>=4||f.size>6*1024*1024||total+f.size>12*1024*1024){
+   if(!byMsg.has(f.message_id))byMsg.set(f.message_id,[]);
+   byMsg.get(f.message_id).push({name:f.name,skipped:true});continue;}
+  try{const fp=fs.existsSync(f.path)?f.path
+    :path.join(DATA,'files',path.basename(String(f.path||'')));
+   const data=fs.readFileSync(fp).toString('base64');
+   if(!byMsg.has(f.message_id))byMsg.set(f.message_id,[]);
+   byMsg.get(f.message_id).push({name:f.name,mime:f.mime,data});
+   count++;total+=f.size;}catch(e){}}
+ return byMsg;}
+function historyAttachmentsNote(history){
+ const ids=history.map(m=>m.id).filter(Boolean);const byMsg=new Map();
+ if(!ids.length)return byMsg;
+ try{for(const f of db.prepare(`SELECT message_id,name,mime FROM files
+   WHERE message_id IN (${ids.map(()=>'?').join(',')}) ORDER BY id`).all(...ids)){
+  if(!byMsg.has(f.message_id))byMsg.set(f.message_id,[]);
+  byMsg.get(f.message_id).push(f);}}catch(e){}
+ return byMsg;}
+async function providerReply(agent,history,onDelta,convId,shouldStop,opts={}){
  const secret=agent.secret_id?db.prepare('SELECT * FROM vault WHERE id=?').get(agent.secret_id):null;
  if(!secret)throw new Error('لا يوجد مفتاح API في الخزنة لهذا الـAI');
  const granted=secret.owner_id===agent.owner_id||
@@ -898,13 +949,26 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
  const svcName=(entry&&entry.name)||agent.provider||'المزود';
  // Anthropic/Gemini reject a leading assistant turn and consecutive
  // same-role turns (another classic 400): merge + drop leading assistant.
+ const vision=supportsVision(agent,effModel);
+ const imgByMsg=historyImages(history),attByMsg=historyAttachmentsNote(history);
  const msgs=[];
  for(const m of history){const role=m.sender_type==='agent'?'assistant':'user';
-  const content=m.sender_name+': '+m.text;
+  let content=m.sender_name+': '+m.text;
+  const imgs=(imgByMsg.get(m.id)||[]).filter(x=>x.data);
+  const skipped=(imgByMsg.get(m.id)||[]).filter(x=>x.skipped);
+  const other=(attByMsg.get(m.id)||[]).filter(f=>!/^image\//.test(f.mime||''));
+  if(other.length)content+='\n[مرفقات: '+other.map(f=>f.name).join('، ')+']';
+  if(skipped.length)content+='\n[صورة مرفقة كبيرة على حد الإرسال للموديل: '
+   +skipped.map(x=>x.name).join('، ')+' — اطلب من المستخدم نسخة أصغر لو محتاج تشوفها]';
+  if(imgs.length&&!vision)content+='\n[صورة مرفقة: '+imgs.map(x=>x.name).join('، ')
+   +' — الموديل/الخدمة دي مش بتدعم رؤية الصور، قول ده بصراحة ومتدعيش إنك شفتها]';
+  const useImgs=vision?imgs:[];
   if(!msgs.length&&role==='assistant')continue;
-  if(msgs.length&&msgs[msgs.length-1].role===role)msgs[msgs.length-1].content+='\n'+content;
-  else msgs.push({role,content});}
- if(!msgs.length)msgs.push({role:'user',content:'مرحبًا'});
+  if(msgs.length&&msgs[msgs.length-1].role===role){
+   msgs[msgs.length-1].content+='\n'+content;
+   msgs[msgs.length-1].images.push(...useImgs);}
+  else msgs.push({role,content,images:useImgs});}
+ if(!msgs.length)msgs.push({role:'user',content:'مرحبًا',images:[]});
  // cap prompt size (drop oldest turns) so a huge history can't stall/400
  let promptChars=msgs.reduce((n,m)=>n+m.content.length,0);
  while(promptChars>60000&&msgs.length>1){promptChars-=msgs[0].content.length;msgs.shift();
@@ -915,22 +979,42 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
  const mem=memoryRows(agent.id,50).reverse();
  if(mem.length)sys+=('\n\nذاكرتك الدائمة (بتفضل حتى لو الموديل اتغير — استخدمها ومتنسهاش):\n'
   +mem.map(x=>'- '+(x.title?x.title+': ':'')+x.text).join('\n')).slice(0,10000);
+ if(opts.canSchedule){
+  const off=Number.isFinite(opts.tzOffsetMinutes)?opts.tzOffsetMinutes:120;
+  const localNow=new Date(Date.now()+off*60000).toISOString().replace('T',' ').slice(0,16);
+  sys+='\n\nجدولة داخل التطبيق: المستخدم منشنك بالاسم في الرسالة دي، فعندك صلاحية تنشئ schedule/تذكير في التطبيق لو طلب جدولة أو تذكير صراحة في الرسالة دي بس. '
+   +'الوقت دلوقتي UTC: '+now()+'، وتوقيت جهاز المستخدم UTC'+(off>=0?'+':'')+(off/60)+' ووقته المحلي: '+localNow+'. '
+   +'حوّل الوقت اللي يقصده المستخدم من توقيته المحلي إلى UTC. لو طلب جدولة، اختم ردك بسطر واحد بالصيغة دي بالظبط (JSON صحيح في سطر واحد):\n'
+   +'```ai-team-schedule {"title":"عنوان قصير","text":"نص التذكير","run_at":"2027-01-03T03:00:00.000Z","repeat_minutes":null,"kind":"reminder"}```\n'
+   +'متعملش الكتلة دي لو مطلبش جدولة، ومتعملش أكتر من واحدة، ومتقولش إنك جدولت قبل ما السيرفر يؤكد — اكتب ردك الطبيعي والسيرفر هيضيف التأكيد.';}
  const base=normalizeBaseUrl(agent.base_url);
  if(base&&!validWakeUrl(base,agent.service))throw new Error('base_url غير صالح لهذا الـAI');
  const rootOnly=b=>{try{const x=new URL(b);return !x.pathname||x.pathname==='/';}catch(e){return false;}};
  if(agent.provider==='claude'){const b=base||'https://api.anthropic.com/v1';
   url=b.endsWith('/messages')?b:(rootOnly(b)?b+'/v1/messages':b+'/messages');
   headers={'x-api-key':key,'anthropic-version':'2023-06-01','content-type':'application/json'};
-  payload={model:effModel,max_tokens:2048,stream:true,system:sys,messages:msgs};}
+  payload={model:effModel,max_tokens:2048,stream:true,system:sys,
+   messages:msgs.map(m=>({role:m.role,content:m.images.length
+    ?[{type:'text',text:m.content},
+      ...m.images.map(im=>({type:'image',source:{type:'base64',media_type:im.mime,data:im.data}}))]
+    :m.content}))};}
  else if(agent.provider==='gemini'){const b=base||'https://generativelanguage.googleapis.com/v1beta';
   const root=rootOnly(b)?b+'/v1beta':b;
   url=root+'/models/'+encodeURIComponent(effModel)+':streamGenerateContent?alt=sse';
   headers=providerHeaders(agent,key,true);
-  payload={systemInstruction:{parts:[{text:sys}]},contents:msgs.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}))};}
+  payload={systemInstruction:{parts:[{text:sys}]},
+   contents:msgs.map(m=>({role:m.role==='assistant'?'model':'user',
+    parts:[{text:m.content},
+     ...m.images.map(im=>({inlineData:{mimeType:im.mime,data:im.data}}))]}))};}
  else{const b=base||'https://api.openai.com/v1';
   url=b.endsWith('/chat/completions')?b:(rootOnly(b)&&!b.includes('api.deepseek.com')&&!b.includes('api.perplexity.ai')?b+'/v1/chat/completions':b+'/chat/completions');
   headers={Authorization:'Bearer '+key,'content-type':'application/json'};
-  payload={model:effModel,stream:true,messages:[{role:'system',content:sys},...msgs]};}
+  payload={model:effModel,stream:true,messages:[{role:'system',content:sys},
+   ...msgs.map(m=>({role:m.role,content:m.images.length
+    ?[{type:'text',text:m.content},
+      ...m.images.map(im=>({type:'image_url',
+       image_url:{url:'data:'+im.mime+';base64,'+im.data}}))]
+    :m.content}))]};}
  // coalesce tiny deltas into fewer WebSocket frames (still near-instant)
  let pending='',flushTimer=null;
  const flush=()=>{if(flushTimer){clearTimeout(flushTimer);flushTimer=null;}
@@ -1042,7 +1126,7 @@ async function providerReply(agent,history,onDelta,convId,shouldStop){
 // --- agent runs (stoppable) ---
 const running=new Map(); // convId -> Set of run tokens {stopped}
 const activeUploads=new Map();
-async function runAgent(agent,convId,triggerText,run){
+async function runAgent(agent,convId,triggerText,run,opts={}){
  if(run&&run.stopped)return '';
  const users=convUsers(convId);
  db.prepare("UPDATE agents SET status='busy' WHERE id=?").run(agent.id);
@@ -1055,16 +1139,29 @@ async function runAgent(agent,convId,triggerText,run){
    out='أنا '+agent.name+' ('+(agent.role||'مساعد')+') استلمت: «'+triggerText+'» وجاهز أشتغل عليها.';
    addMessage(convId,'agent',agent.id,agent.name,out);}
   else if(agent.type==='bridge'){
-   const m=addMessage(convId,'system',null,'النظام','وصلت الرسالة إلى '+agent.name+' وبانتظار رده…');
+   const m=addMessage(convId,'system',null,'النظام','وصلت الرسالة إلى '+agent.name+' وبانتظار رده…',null,{noNotify:true});
    db.prepare('INSERT INTO bridge_queue(agent_id,conv_id,message_id,text,created_at)VALUES(?,?,?,?,?)')
     .run(agent.id,convId,m.id,triggerText,now());
    if(agent.wake_url&&validWakeUrl(agent.wake_url,agent.service))safeFetch(agent.wake_url,{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(8000),
     body:JSON.stringify({event:'new_message',agent:agent.name,conversation_id:convId})},agent.service).catch(()=>{});
   }else{
    const hist=db.prepare('SELECT * FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT 30').all(convId).reverse();
-   const attempt=ag=>providerReply(ag,hist,t=>broadcast(users,
-    {type:'delta',conversation_id:convId,agent_id:agent.id,agent_name:agent.name,text:t}),
-    convId,()=>run&&run.stopped);
+   // never stream the machine schedule block to the UI
+   let streamed='',sentLen=0;
+   const onDelta=t=>{streamed+=t;
+    const fence='```ai-team-schedule';
+    const idx=streamed.indexOf(fence);
+    let safe;
+    if(idx>=0)safe=streamed.slice(0,idx);
+    else{let hold=0; // hold only a possible partial fence at the very end
+     for(let k=Math.min(fence.length-1,streamed.length);k>0;k--)
+      if(streamed.endsWith(fence.slice(0,k))){hold=k;break;}
+     safe=streamed.slice(0,Math.max(sentLen,streamed.length-hold));}
+    if(safe.length>sentLen){broadcast(users,{type:'delta',conversation_id:convId,
+     agent_id:agent.id,agent_name:agent.name,text:safe.slice(sentLen)});
+     sentLen=safe.length;}};
+   const attempt=ag=>providerReply(ag,hist,onDelta,
+    convId,()=>run&&run.stopped,opts);
    // heartbeat so the UI can show "still working (Ns)" instead of a hang
    const startedAt=Date.now();
    const waiting=setInterval(()=>broadcast(users,{type:'agent_waiting',
@@ -1094,8 +1191,13 @@ async function runAgent(agent,convId,triggerText,run){
     setAgentHealth(agent.id,null,null);
     db.prepare('UPDATE agents SET last_test_at=? WHERE id=?').run(now(),agent.id);
     out=result.text;
+    let visible=result.text;
+    if(opts.canSchedule&&!result.truncated){
+     const applied=applyMentionSchedule(agent,convId,opts.requester,visible);
+     visible=applied.text;out=visible;}
+    else visible=visible.replace(/```ai-team-schedule\s*\{[\s\S]*?\}\s*```/g,'').trim()||visible;
     addMessage(convId,'agent',agent.id,agent.name,
-     result.truncated?result.text+'\n\n⏳ (الرد اتقطع قبل ما يكمّل — ابعت «كمّل» لو عايز الباقي)':result.text);}}
+     result.truncated?visible+'\n\n⏳ (الرد اتقطع قبل ما يكمّل — ابعت «كمّل» لو عايز الباقي)':visible);}}
  }catch(e){
   const kind=e.kind||'provider_error';
   const prev=db.prepare('SELECT health,health_at FROM agents WHERE id=?').get(agent.id);
@@ -1110,17 +1212,25 @@ async function runAgent(agent,convId,triggerText,run){
   broadcast(users,{type:'presence',agent_id:agent.id,status:st,health:(cur&&cur.health)||null});}
  return out;}
 
-function routeAgents(conv,user,text){
+function routeAgents(conv,user,text,routeOpts={}){
  const agents=db.prepare(`SELECT a.* FROM agents a JOIN conv_agents ca ON ca.agent_id=a.id
   WHERE ca.conv_id=? AND a.enabled=1 ORDER BY ca.rowid`).all(conv.id)
-  .filter(a=>canUseAgent(user,a.id,'chat'));
- const mentioned=/(^|\s)@all(\s|$)/i.test(text)?agents:agents.filter(a=>text.includes('@'+a.name));
+  .filter(a=>canUseAgent(user,a.id,'chat')
+   ||(conv.owner_id===a.owner_id&&isMember(user,conv.id)));
+ const isAllMention=/(^|\s)@all(\s|$)/i.test(text);
+ const mentioned=isAllMention?agents:agents.filter(a=>text.includes('@'+a.name));
  const run={stopped:false};
  if(!running.has(conv.id))running.set(conv.id,new Set());
  running.get(conv.id).add(run);
  const done=()=>{const s=running.get(conv.id);if(s){s.delete(run);if(!s.size)running.delete(conv.id);}};
  return (async()=>{try{
-  if(mentioned.length){await Promise.all(mentioned.map(a=>runAgent(a,conv.id,text,run)));return;}
+  if(mentioned.length){
+   // scheduling permission: only the @mentioned AI(s); @all -> first only,
+   // so one request never creates duplicate schedules
+   const schedIds=new Set((isAllMention?mentioned.slice(0,1):mentioned).map(a=>a.id));
+   await Promise.all(mentioned.map(a=>runAgent(a,conv.id,text,run,
+    {canSchedule:schedIds.has(a.id),requester:user,
+     tzOffsetMinutes:routeOpts.tzOffsetMinutes})));return;}
   if(conv.template==='sequential'){const prev=[];
    for(const a of agents){if(run.stopped)break;
     const trig=prev.length?text+'\n\nردود اللي قبلك:\n'+prev.join('\n'):text;
@@ -1146,6 +1256,39 @@ function routeAgents(conv,user,text){
   if(!targets.length&&agents.length)targets=[agents[0]];
   await Promise.all(targets.map(a=>runAgent(a,conv.id,text,run)));
  }finally{done();}})();}
+
+// v10: an API AI that was explicitly @mentioned may create ONE schedule in
+// the app by ending its reply with an ai-team-schedule JSON block. The block
+// is stripped from the visible reply; the server validates + confirms.
+function applyMentionSchedule(agent,convId,requester,text){
+ const re=/```ai-team-schedule\s*(\{[\s\S]*?\})\s*```/;
+ const m=String(text||'').match(re);
+ if(!m)return{text,created:null};
+ const clean=String(text).replace(re,'').trim();
+ let parsed;try{parsed=JSON.parse(m[1]);}catch(e){
+  return{text:(clean?clean+'\n\n':'')+'⚠️ ما قدرتش أعمل الجدولة: صيغة الوقت/البيانات مش صحيحة.',created:null};}
+ const v=parseScheduleInput(parsed,{requireFuture:true,defaultKind:'reminder'});
+ if(v.error)return{text:(clean?clean+'\n\n':'')+'⚠️ ما قدرتش أعمل الجدولة: '+v.error,created:null};
+ const active=(db.prepare(`SELECT COUNT(*) c FROM schedules
+  WHERE created_by_agent_id=? AND enabled=1`).get(agent.id)||{}).c||0;
+ if(active>=50)return{text:(clean?clean+'\n\n':'')
+  +'⚠️ ما قدرتش أعمل الجدولة: عندك 50 تذكير/مهمة شغالة، احذف قديم الأول.',created:null};
+ const val=v.value;
+ const r=db.prepare(`INSERT INTO schedules(owner_id,title,conv_id,text,run_at,
+  repeat_minutes,created_by_agent_id,kind)VALUES(?,?,?,?,?,?,?,?)`)
+  .run(requester?requester.id:agent.owner_id,val.title,convId,val.text,val.run_at,
+   val.repeat_minutes,agent.id,val.kind);
+ const sc=db.prepare('SELECT * FROM schedules WHERE id=?').get(Number(r.lastInsertRowid));
+ broadcast(convUsers(convId),{type:'schedule_created',conversation_id:convId,
+  schedule:presentSchedule(sc)});
+ notify(requester?requester.id:agent.owner_id,'schedule',
+  'اتجدول في التطبيق: '+val.title,val.text,convId,sc.id);
+ let when=val.run_at;
+ try{when=new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',
+  dateStyle:'full',timeStyle:'short'}).format(new Date(val.run_at))+' بتوقيت القاهرة';}catch(e){}
+ return{text:(clean?clean+'\n\n':'')+'✅ اتجدول في التطبيق (تاب Schedule): «'
+  +val.title+'» — '+when+(val.repeat_minutes?'، وبيتكرر كل '+val.repeat_minutes+' دقيقة':''),
+  created:sc};}
 
 // --- schedules (user + bridge-created reminders/tasks) ---
 const presentSchedule=sc=>sc?{...sc,conversation_id:sc.conv_id,
@@ -1185,7 +1328,7 @@ function fireSchedule(sc){
   ?db.prepare('SELECT id,name FROM agents WHERE id=?').get(sc.created_by_agent_id):null;
  if((sc.kind||'task')==='reminder'){
   const msg=addMessage(sc.conv_id,'system',creator?creator.id:null,
-   creator?creator.name:'النظام','⏰ تذكير: '+sc.title+'\n'+sc.text);
+   creator?creator.name:'النظام','⏰ تذكير: '+sc.title+'\n'+sc.text,null,{noNotify:true});
   for(const uid of convMemberIds(sc.conv_id))
    notify(uid,'reminder','⏰ تذكير: '+sc.title,sc.text,sc.conv_id,sc.id);
   if(creator)db.prepare(`INSERT INTO bridge_queue(agent_id,conv_id,message_id,text,kind,created_at)
@@ -1314,6 +1457,7 @@ const server=http.createServer(async(req,res)=>{
     const sc=db.prepare('SELECT * FROM schedules WHERE id=?').get(Number(r.lastInsertRowid));
     broadcast(convUsers(conv.id),{type:'schedule_created',conversation_id:conv.id,
      schedule:presentSchedule(sc)});
+    notify(agent.owner_id,'schedule','اتجدول في التطبيق: '+v.title,v.text,conv.id,sc.id);
     return send(res,201,presentSchedule(sc));}
    const sm=p.match(/^\/api\/bridge\/schedules\/(\d+)$/);
    if(sm&&req.method==='DELETE'){
@@ -1476,7 +1620,7 @@ const server=http.createServer(async(req,res)=>{
     const sr=db.prepare('INSERT INTO vault(owner_id,name,kind,cipher,created_at)VALUES(?,?,?,?,?)')
      .run(user.id,name+' API key','api_key',enc(b.api_key.trim()),now());
     secretId=Number(sr.lastInsertRowid);}
-   const visibility=['private','shared','team'].includes(b.visibility)?b.visibility:'private';
+   const visibility=['private','shared'].includes(b.visibility)?b.visibility:'private';
    const code=type==='bridge'?crypto.randomBytes(16).toString('hex'):null;
    const r=db.prepare(`INSERT INTO agents(owner_id,name,role,type,provider,model,visibility,secret_id,wake_url,link_code,status,created_at,service,base_url,client_request_id)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(user.id,name,String(b.role||'').slice(0,200),type,provider,model||null,
@@ -1543,6 +1687,7 @@ const server=http.createServer(async(req,res)=>{
      .run(user.id,(b.name||a.name)+' API key','api_key',enc(b.api_key.trim()),now());
     secretId=Number(sr.lastInsertRowid);
     db.prepare('INSERT OR IGNORE INTO vault_access VALUES(?,?)').run(secretId,a.id);}
+   if('visibility' in b&&!['private','shared'].includes(b.visibility))b.visibility='private';
    db.prepare('UPDATE agents SET name=?,role=?,visibility=?,enabled=?,secret_id=?,wake_url=?,service=?,base_url=?,model=?,provider=? WHERE id=?')
     .run(b.name??a.name,b.role??a.role,b.visibility??a.visibility,b.enabled??a.enabled,
      secretId,'wake_url' in b?(b.wake_url||null):a.wake_url,
@@ -1733,7 +1878,10 @@ const server=http.createServer(async(req,res)=>{
    db.prepare(`INSERT INTO conv_members(conv_id,user_id,role,last_read_message_id,joined_at)VALUES(?,?,?,?,?)
     ON CONFLICT(conv_id,user_id)DO UPDATE SET last_read_message_id=excluded.last_read_message_id`)
     .run(conv.id,user.id,conv.owner_id===user.id?'owner':'member',maxMsgId(conv.id),now());
-   return send(res,200,{ok:true,unread_count:0});}
+   db.prepare(`UPDATE notifications SET is_read=1 WHERE user_id=? AND conv_id=?
+    AND type IN ('message','reminder') AND is_read=0`).run(user.id,conv.id);
+   broadcastBadge(user.id);
+   return send(res,200,{ok:true,unread_count:0,...badgePayload(user.id)});}
   m=p.match(/^\/api\/conversations\/(\d+)\/stop$/);
   if(m&&req.method==='POST'){const conv=getConv(m[1]);
    if(!conv||!isMember(user,conv.id))return send(res,404,{error:'مش موجودة'});
@@ -1921,7 +2069,9 @@ const server=http.createServer(async(req,res)=>{
     {reply_to_id:replyTo,attachment_ids:attIds});
    if(!msg.deduped){captureMemory(conv.id,text);
     const trig=text.trim()?text:('📎 '+msg.attachments.map(x=>x.name).join('، '));
-    routeAgents(conv,user,trig);}
+    const tzOff=Number(b.tz_offset_minutes);
+    routeAgents(conv,user,trig,
+     {tzOffsetMinutes:Number.isFinite(tzOff)&&tzOff>=-720&&tzOff<=840?tzOff:undefined});}
    return send(res,msg.deduped?200:201,msg);}
   m=p.match(/^\/api\/messages\/(\d+)\/pin$/);
   if(m&&(req.method==='POST'||req.method==='DELETE')){
