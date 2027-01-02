@@ -1,6 +1,6 @@
 // AI Team App — backend (Node, zero dependencies). DB auto-installs on first run.
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto'),dns=require('dns').promises,net=require('net'),zlib=require('zlib');
-const VERSION='1.9.0';
+const VERSION='1.10.0';
 const {DatabaseSync}=require('node:sqlite');
 const PORT=process.env.PORT||8790, DATA=process.env.DATA_DIR||path.join(__dirname,'data');
 fs.mkdirSync(path.join(DATA,'files'),{recursive:true});
@@ -906,6 +906,13 @@ function supportsVision(agent,model){
  if(VISION_SERVICES.has(agent.service))return true;
  return /vision|multimodal|-vl\b|vl-|llava|pixtral|gpt-4o|gpt-5|claude|gemini|grok-[34]|qwen.*(plus|max|vl)|kimi|mistral-large|command-a-vision/i
   .test(String(model||''));}
+function sniffImageMime(buf){
+ if(!buf||buf.length<12)return null;
+ if(buf[0]===0x89&&buf[1]===0x50&&buf[2]===0x4e&&buf[3]===0x47)return 'image/png';
+ if(buf[0]===0xff&&buf[1]===0xd8&&buf[2]===0xff)return 'image/jpeg';
+ if(buf.toString('ascii',0,6)==='GIF87a'||buf.toString('ascii',0,6)==='GIF89a')return 'image/gif';
+ if(buf.toString('ascii',0,4)==='RIFF'&&buf.toString('ascii',8,12)==='WEBP')return 'image/webp';
+ return null;}
 function historyImages(history){
  // latest images first for the caps, returned keyed by message id
  const ids=history.map(m=>m.id).filter(Boolean);
@@ -914,7 +921,12 @@ function historyImages(history){
   ORDER BY id DESC`).all(...ids);}catch(e){return byMsg;}
  let count=0,total=0;
  for(const f of rows){
-  if(!/^image\/(png|jpeg|gif|webp)$/.test(f.mime||''))continue;
+  let mime=/^image\/(png|jpeg|gif|webp)$/.test(f.mime||'')?f.mime:null;
+  if(!mime){try{const fp0=fs.existsSync(f.path)?f.path
+    :path.join(DATA,'files',path.basename(String(f.path||'')));
+   const fd=fs.openSync(fp0,'r');const head=Buffer.alloc(16);
+   fs.readSync(fd,head,0,16,0);fs.closeSync(fd);mime=sniffImageMime(head);}catch(e){}}
+  if(!mime)continue;
   if(count>=4||f.size>6*1024*1024||total+f.size>12*1024*1024){
    if(!byMsg.has(f.message_id))byMsg.set(f.message_id,[]);
    byMsg.get(f.message_id).push({name:f.name,skipped:true});continue;}
@@ -922,7 +934,7 @@ function historyImages(history){
     :path.join(DATA,'files',path.basename(String(f.path||'')));
    const data=fs.readFileSync(fp).toString('base64');
    if(!byMsg.has(f.message_id))byMsg.set(f.message_id,[]);
-   byMsg.get(f.message_id).push({name:f.name,mime:f.mime,data});
+   byMsg.get(f.message_id).push({name:f.name,mime,data});
    count++;total+=f.size;}catch(e){}}
  return byMsg;}
 function historyAttachmentsNote(history){
@@ -2377,10 +2389,14 @@ const server=http.createServer(async(req,res)=>{
      req.on('error',done);out.on('error',done);out.on('finish',()=>done());
      req.pipe(out);});
     fs.renameSync(tmp,fp);
+    let mimeFinal=mime;
+    try{const fd=fs.openSync(fp,'r');const head=Buffer.alloc(16);
+     fs.readSync(fd,head,0,16,0);fs.closeSync(fd);
+     const sniffed=sniffImageMime(head);if(sniffed)mimeFinal=sniffed;}catch(e){}
     const sha=hash.digest('hex');
     const r=db.prepare('INSERT INTO files(owner_id,conv_id,name,size,path,created_at,mime,sha256)VALUES(?,?,?,?,?,?,?,?)')
-     .run(user.id,cid,name,size,fp,now(),mime,sha);
-    const file={id:Number(r.lastInsertRowid),name,size,conversation_id:cid,mime,sha256:sha,url:'/api/files/'+Number(r.lastInsertRowid)+'/download'};
+     .run(user.id,cid,name,size,fp,now(),mimeFinal,sha);
+    const file={id:Number(r.lastInsertRowid),name,size,conversation_id:cid,mime:mimeFinal,sha256:sha,url:'/api/files/'+Number(r.lastInsertRowid)+'/download'};
     act(user.id,'رفعت ملف: '+name);
     return send(res,201,file);
    }catch(e){try{fs.unlinkSync(tmp);}catch(_){}try{fs.unlinkSync(fp);}catch(_){}
